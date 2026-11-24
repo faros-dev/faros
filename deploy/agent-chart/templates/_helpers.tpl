@@ -6,7 +6,8 @@
 app.kubernetes.io/name: reagent-agent
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
-helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+{{- /* "+" is not allowed in a label value, and Flux appends "+<digest>" to the version of a chart it installs from an OCI repository. */}}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 {{- end -}}
 
 {{- define "agent.selector" -}}
