@@ -1,0 +1,83 @@
+image:
+  repository: ghcr.io/railgrid/reagent
+  tag: ""          # defaults to the chart appVersion
+  pullPolicy: IfNotPresent
+
+replicas: 1        # runner tunnels are not yet routed between replicas; keep at 1
+
+# URL browsers and runners use to reach the server.
+externalURL: http://localhost:8080
+
+# Insecure development login. Never enable outside local development.
+dev: false
+
+# Base64-encoded 32-byte key that seals stored credentials such as GitHub App
+# private keys. Generate with `openssl rand -base64 32` and keep it: losing it
+# makes every connected app unusable. Not needed when dev is true.
+encryptionKey: ""
+# Name of a Secret with an `encryption-key` key, instead of the value above.
+encryptionKeySecret: ""
+
+# Public URL GitHub sends webhooks to. Defaults to <externalURL>/webhooks/github.
+webhookURL: ""
+
+database:
+  # Postgres connection string. Ignored when existingSecret is set or
+  # postgres.enabled is true.
+  url: ""
+  # Name of a Secret with a `database-url` key.
+  existingSecret: ""
+
+github:
+  # GitHub App OAuth credentials for sign-in.
+  clientId: ""
+  clientSecret: ""
+  # Name of a Secret with `github-client-id` and `github-client-secret` keys.
+  existingSecret: ""
+  # Set both for GitHub Enterprise Server.
+  url: ""
+  apiURL: ""
+
+oidc:
+  # OpenID Connect sign-in (Dex, Keycloak, Okta, ...). Register the redirect
+  # URI <externalURL>/auth/oidc/callback with the issuer.
+  issuerURL: ""
+  clientId: ""
+  clientSecret: ""
+  # Name of a Secret with `oidc-client-id` and `oidc-client-secret` keys.
+  existingSecret: ""
+  # Label on the sign-in button.
+  name: SSO
+
+# Dex with fixed test users, for local development only. It runs as a sidecar
+# in the server pod so that http://localhost:5556/dex is the issuer both for
+# the server and, through a port-forward, for your browser. Enabling it
+# configures `oidc` automatically.
+dex:
+  enabled: false
+  image: ghcr.io/dexidp/dex:v2.41.1
+  # Every user's password is "password".
+  users:
+    - alice
+    - bob
+
+service:
+  type: ClusterIP
+  port: 8080
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: ""
+  tls: []
+
+resources: {}
+
+# A single-instance Postgres for development and evaluation. It has no backups
+# and no high availability; use a managed database in production.
+postgres:
+  enabled: false
+  image: postgres:17-alpine
+  password: reagent
+  storage: 1Gi

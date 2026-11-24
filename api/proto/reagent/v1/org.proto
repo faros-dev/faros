@@ -1,0 +1,137 @@
+syntax = "proto3";
+
+package reagent.v1;
+
+option go_package = "github.com/railgrid/reagent/api/gen/reagent/v1;reagentv1";
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "reagent/v1/auth.proto";
+
+// Organizations and their members.
+service OrgService {
+  // Organizations the signed-in user belongs to.
+  rpc ListOrgs(ListOrgsRequest) returns (ListOrgsResponse) {
+    option (google.api.http) = {get: "/api/v1/orgs"};
+  }
+  rpc CreateOrg(CreateOrgRequest) returns (Org) {
+    option (google.api.http) = {post: "/api/v1/orgs" body: "*"};
+  }
+  rpc GetOrg(GetOrgRequest) returns (Org) {
+    option (google.api.http) = {get: "/api/v1/orgs/{org}"};
+  }
+  // Changes an organization's settings. Owners only.
+  rpc UpdateOrg(UpdateOrgRequest) returns (Org) {
+    option (google.api.http) = {patch: "/api/v1/orgs/{org}" body: "*"};
+  }
+  // Deletes an organization with everything in it: runners, connections,
+  // repositories, rules and runs. Owners only. A personal organization
+  // cannot be deleted.
+  rpc DeleteOrg(DeleteOrgRequest) returns (DeleteOrgResponse) {
+    option (google.api.http) = {delete: "/api/v1/orgs/{org}"};
+  }
+  rpc ListMembers(ListMembersRequest) returns (ListMembersResponse) {
+    option (google.api.http) = {get: "/api/v1/orgs/{org}/members"};
+  }
+  // Adds a user who has already signed in to this instance. Owners only.
+  rpc AddMember(AddMemberRequest) returns (Member) {
+    option (google.api.http) = {post: "/api/v1/orgs/{org}/members" body: "*"};
+  }
+  // Changes a member's role. Owners only.
+  rpc UpdateMember(UpdateMemberRequest) returns (Member) {
+    option (google.api.http) = {patch: "/api/v1/orgs/{org}/members/{user_id}" body: "*"};
+  }
+  // Removes a member. Owners only. The last owner cannot be removed.
+  rpc RemoveMember(RemoveMemberRequest) returns (RemoveMemberResponse) {
+    option (google.api.http) = {delete: "/api/v1/orgs/{org}/members/{user_id}"};
+  }
+}
+
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  ROLE_MEMBER = 1;
+  ROLE_ADMIN = 2;
+  ROLE_OWNER = 3;
+}
+
+message Org {
+  string id = 1;
+  // URL-safe unique name.
+  string slug = 2;
+  string name = 3;
+  // True for the org created automatically at first sign-in.
+  bool personal = 4;
+  // The signed-in user's role in this org.
+  Role role = 5;
+  // How many reviews run at once across all of the organization's runners.
+  int32 max_concurrent_runs = 6;
+  google.protobuf.Timestamp created_at = 7;
+  // How long a review may wait for a runner before it is given up, in seconds.
+  int32 queue_timeout_seconds = 8;
+  // Largest max_concurrent_runs this instance allows.
+  int32 max_concurrent_runs_limit = 9;
+}
+
+message UpdateOrgRequest {
+  // Org slug. The slug itself cannot be changed.
+  string org = 1;
+  string name = 2;
+  // Between 1 and the instance limit.
+  int32 max_concurrent_runs = 3;
+  // Between 5 minutes and 7 days.
+  int32 queue_timeout_seconds = 4;
+}
+
+message DeleteOrgRequest {
+  string org = 1;
+  // Must equal the org slug, to guard against deleting the wrong one.
+  string confirm_slug = 2;
+}
+message DeleteOrgResponse {}
+
+message ListOrgsRequest {}
+message ListOrgsResponse {
+  repeated Org orgs = 1;
+}
+
+message CreateOrgRequest {
+  string slug = 1;
+  string name = 2;
+}
+
+message GetOrgRequest {
+  // Org slug.
+  string org = 1;
+}
+
+message Member {
+  User user = 1;
+  Role role = 2;
+  google.protobuf.Timestamp joined_at = 3;
+}
+
+message ListMembersRequest {
+  string org = 1;
+}
+message ListMembersResponse {
+  repeated Member members = 1;
+}
+
+message AddMemberRequest {
+  string org = 1;
+  // Login of the user to add.
+  string login = 2;
+  Role role = 3;
+}
+
+message UpdateMemberRequest {
+  string org = 1;
+  string user_id = 2;
+  Role role = 3;
+}
+
+message RemoveMemberRequest {
+  string org = 1;
+  string user_id = 2;
+}
+message RemoveMemberResponse {}

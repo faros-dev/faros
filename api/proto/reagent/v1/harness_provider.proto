@@ -1,0 +1,207 @@
+syntax = "proto3";
+
+package reagent.v1;
+
+option go_package = "github.com/railgrid/reagent/api/gen/reagent/v1;reagentv1";
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+// Harness providers and the runners that belong to them. Not to be confused
+// with code providers, which host the repositories being reviewed.
+service HarnessProviderService {
+  rpc ListRunners(ListRunnersRequest) returns (ListRunnersResponse) {
+    option (google.api.http) = {get: "/api/v1/orgs/{org}/runners"};
+  }
+  // Creates a pending runner and returns its single-use registration token. Admins only.
+  rpc CreateRunner(CreateRunnerRequest) returns (CreateRunnerResponse) {
+    option (google.api.http) = {post: "/api/v1/orgs/{org}/runners" body: "*"};
+  }
+  rpc GetRunner(GetRunnerRequest) returns (Runner) {
+    option (google.api.http) = {get: "/api/v1/orgs/{org}/runners/{id}"};
+  }
+  // Replaces a runner's name, labels and parallelism. Takes effect for the
+  // next run that is queued or dispatched; runs in progress are not touched.
+  // Admins only.
+  rpc UpdateRunner(UpdateRunnerRequest) returns (Runner) {
+    option (google.api.http) = {patch: "/api/v1/orgs/{org}/runners/{id}" body: "*"};
+  }
+  // Issues a new registration token for a runner that has not registered yet. Admins only.
+  rpc RegenerateRunnerToken(RegenerateRunnerTokenRequest) returns (CreateRunnerResponse) {
+    option (google.api.http) = {post: "/api/v1/orgs/{org}/runners/{id}:regenerateToken" body: "*"};
+  }
+  // Model credentials of the organization. Secrets are never included.
+  rpc ListModelCredentials(ListModelCredentialsRequest) returns (ListModelCredentialsResponse) {
+    option (google.api.http) = {get: "/api/v1/orgs/{org}/model-credentials"};
+  }
+  // Admins only.
+  rpc CreateModelCredential(CreateModelCredentialRequest) returns (ModelCredential) {
+    option (google.api.http) = {post: "/api/v1/orgs/{org}/model-credentials" body: "*"};
+  }
+  // Replaces every field. The secret is kept unless a new one is given. Admins only.
+  rpc UpdateModelCredential(UpdateModelCredentialRequest) returns (ModelCredential) {
+    option (google.api.http) = {patch: "/api/v1/orgs/{org}/model-credentials/{id}" body: "*"};
+  }
+  // Rules naming the credential fall back to the organization's default, or
+  // to each runner's own login when there is none. Admins only.
+  rpc DeleteModelCredential(DeleteModelCredentialRequest) returns (DeleteModelCredentialResponse) {
+    option (google.api.http) = {delete: "/api/v1/orgs/{org}/model-credentials/{id}"};
+  }
+  // Revokes a runner's credential, drops its connection and deletes it. Admins only.
+  rpc DeleteRunner(DeleteRunnerRequest) returns (DeleteRunnerResponse) {
+    option (google.api.http) = {delete: "/api/v1/orgs/{org}/runners/{id}"};
+  }
+}
+
+// Where a harness gets its model from when the organization does not want to
+// rely on whatever each runner machine is logged in to: an API endpoint and a
+// secret. The secret is write-only: it can be set and replaced, never read.
+//
+// A credential is sent to the organization's own runners for the duration of a
+// review. It is not used by the server itself.
+message ModelCredential {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    // The Anthropic API, or a gateway that speaks it.
+    KIND_ANTHROPIC = 1;
+  }
+  enum AuthScheme {
+    AUTH_SCHEME_UNSPECIFIED = 0;
+    // Sent as an API key (x-api-key). What api.anthropic.com expects.
+    AUTH_SCHEME_API_KEY = 1;
+    // Sent as "Authorization: Bearer". What most gateways expect.
+    AUTH_SCHEME_BEARER = 2;
+  }
+  string id = 1;
+  string name = 2;
+  Kind kind = 3;
+  // Endpoint the harness talks to. Empty means the provider's public API.
+  string base_url = 4;
+  AuthScheme auth_scheme = 5;
+  // Model the harness should use. Empty leaves the harness's default.
+  string model = 6;
+  // Last four characters of the secret, to tell credentials apart.
+  string secret_hint = 7;
+  // The default is used by every review whose rule does not name a credential.
+  bool is_default = 8;
+  google.protobuf.Timestamp created_at = 9;
+  google.protobuf.Timestamp updated_at = 10;
+  // When a review last used it.
+  google.protobuf.Timestamp last_used_at = 11;
+  // Number of rules that name this credential.
+  int32 rule_count = 12;
+}
+
+message ListModelCredentialsRequest {
+  string org = 1;
+}
+message ListModelCredentialsResponse {
+  repeated ModelCredential credentials = 1;
+}
+
+message CreateModelCredentialRequest {
+  string org = 1;
+  string name = 2;
+  ModelCredential.Kind kind = 3;
+  string base_url = 4;
+  ModelCredential.AuthScheme auth_scheme = 5;
+  string model = 6;
+  // The API key or token. Stored encrypted and never returned.
+  string secret = 7;
+  bool is_default = 8;
+}
+
+message UpdateModelCredentialRequest {
+  string org = 1;
+  string id = 2;
+  string name = 3;
+  string base_url = 4;
+  ModelCredential.AuthScheme auth_scheme = 5;
+  string model = 6;
+  // Empty keeps the stored secret; a value replaces it.
+  string secret = 7;
+  bool is_default = 8;
+}
+
+message DeleteModelCredentialRequest {
+  string org = 1;
+  string id = 2;
+}
+message DeleteModelCredentialResponse {}
+
+message Runner {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    // Created, not yet registered.
+    STATUS_PENDING = 1;
+    // Registered and connected.
+    STATUS_ONLINE = 2;
+    // Registered, not connected.
+    STATUS_OFFLINE = 3;
+  }
+  string id = 1;
+  string name = 2;
+  repeated string labels = 3;
+  // How many runs this runner takes at once. 1 means single-threaded.
+  int32 max_parallel = 4;
+  Status status = 5;
+  // Reported by the runner.
+  string hostname = 6;
+  // Harnesses found on the runner, such as claude-code or codex.
+  repeated string harnesses = 7;
+  string version = 8;
+  google.protobuf.Timestamp last_seen_at = 9;
+  google.protobuf.Timestamp created_at = 10;
+  // When the unused registration token stops working. Unset once registered.
+  google.protobuf.Timestamp registration_expires_at = 11;
+}
+
+message ListRunnersRequest {
+  string org = 1;
+}
+message ListRunnersResponse {
+  repeated Runner runners = 1;
+}
+
+message CreateRunnerRequest {
+  string org = 1;
+  string name = 2;
+  repeated string labels = 3;
+  // Defaults to 1.
+  int32 max_parallel = 4;
+}
+
+message CreateRunnerResponse {
+  Runner runner = 1;
+  // Shown once. Single use.
+  string registration_token = 2;
+  // Ready-to-copy command that starts the runner on a machine.
+  string start_command = 3;
+  // Ready-to-copy command that installs it as a cluster agent instead, which
+  // runs each review in a pod of its own.
+  string agent_install_command = 4;
+}
+
+message UpdateRunnerRequest {
+  string org = 1;
+  string id = 2;
+  string name = 3;
+  repeated string labels = 4;
+  int32 max_parallel = 5;
+}
+
+message GetRunnerRequest {
+  string org = 1;
+  string id = 2;
+}
+
+message RegenerateRunnerTokenRequest {
+  string org = 1;
+  string id = 2;
+}
+
+message DeleteRunnerRequest {
+  string org = 1;
+  string id = 2;
+}
+message DeleteRunnerResponse {}

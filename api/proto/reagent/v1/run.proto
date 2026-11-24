@@ -1,0 +1,164 @@
+syntax = "proto3";
+
+package reagent.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "reagent/v1/runner.proto";
+
+option go_package = "github.com/railgrid/reagent/api/gen/reagent/v1;reagentv1";
+
+// Review runs. A run is one review of one pull request at one commit.
+service RunService {
+  // Most recent runs of the organization, newest first.
+  rpc ListRuns(ListRunsRequest) returns (ListRunsResponse) {
+    option (google.api.http) = {get: "/api/v1/orgs/{org}/runs"};
+  }
+  // One run, including its findings.
+  rpc GetRun(GetRunRequest) returns (Run) {
+    option (google.api.http) = {get: "/api/v1/orgs/{org}/runs/{id}"};
+  }
+  // Log of a run. Poll with after_seq set to the last sequence number seen.
+  rpc ListRunLog(ListRunLogRequest) returns (ListRunLogResponse) {
+    option (google.api.http) = {get: "/api/v1/orgs/{org}/runs/{id}/log"};
+  }
+  // Starts a review of a pull request by hand. Admins only.
+  rpc CreateRun(CreateRunRequest) returns (Run) {
+    option (google.api.http) = {post: "/api/v1/orgs/{org}/runs" body: "*"};
+  }
+  // Stops a queued or running run. Admins only.
+  rpc CancelRun(CancelRunRequest) returns (Run) {
+    option (google.api.http) = {post: "/api/v1/orgs/{org}/runs/{id}:cancel" body: "*"};
+  }
+  // Queues a new run for the same pull request at its current head commit. Admins only.
+  rpc RetryRun(RetryRunRequest) returns (Run) {
+    option (google.api.http) = {post: "/api/v1/orgs/{org}/runs/{id}:retry" body: "*"};
+  }
+}
+
+message Run {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    // Waiting for a runner. status_detail says why.
+    STATUS_QUEUED = 1;
+    STATUS_RUNNING = 2;
+    // The review was posted.
+    STATUS_SUCCEEDED = 3;
+    // The review could not be produced or posted. status_detail says why.
+    STATUS_FAILED = 4;
+    // Stopped by a person.
+    STATUS_CANCELLED = 5;
+    // Replaced by a run for a newer commit of the same pull request.
+    STATUS_SUPERSEDED = 6;
+  }
+  enum Trigger {
+    TRIGGER_UNSPECIFIED = 0;
+    // A pull request was opened or updated.
+    TRIGGER_WEBHOOK = 1;
+    // Started by a person.
+    TRIGGER_MANUAL = 2;
+    TRIGGER_RETRY = 3;
+    // Asked for with a "/review" comment on the pull request.
+    TRIGGER_COMMENT = 4;
+  }
+  string id = 1;
+  string repository_id = 2;
+  // owner/name
+  string repository = 3;
+  int32 pull_request_number = 4;
+  string pull_request_title = 5;
+  string pull_request_url = 6;
+  string head_sha = 7;
+  string base_sha = 8;
+  Trigger trigger = 9;
+  Status status = 10;
+  // Why the run is waiting, or why it failed.
+  string status_detail = 11;
+  // Name of the runner that took the run. Empty while queued.
+  string runner_name = 12;
+  // claude-code | codex | opencode
+  string harness = 13;
+  // The reviewer's overall summary.
+  string summary = 14;
+  int32 finding_count = 15;
+  // Set by GetRun only.
+  repeated RunFinding findings = 16;
+  // Link to the posted review at the code provider.
+  string review_url = 17;
+  google.protobuf.Timestamp created_at = 18;
+  google.protobuf.Timestamp started_at = 19;
+  google.protobuf.Timestamp finished_at = 20;
+  // Name of the rule that decided how to review. Empty for the built-in behaviour.
+  string rule_name = 21;
+  // Name and version of the prompt used. Empty name means the built-in instructions.
+  string prompt_name = 22;
+  int32 prompt_version = 23;
+  repeated string skill_names = 24;
+  // Labels a runner needed to take this run.
+  repeated string runner_labels = 25;
+  // Model credential the run used. Empty means the runner's own login.
+  string model_credential_name = 26;
+}
+
+message RunFinding {
+  string path = 1;
+  int32 start_line = 2;
+  int32 end_line = 3;
+  Finding.Severity severity = 4;
+  string body = 5;
+  string suggestion = 6;
+  // True when posted as a comment on the line. False when the line is not
+  // part of the pull request's diff, in which case the finding is listed in
+  // the review summary instead.
+  bool inline = 7;
+}
+
+message RunLogEntry {
+  int64 seq = 1;
+  // phase | log | tool | error
+  string kind = 2;
+  string text = 3;
+  google.protobuf.Timestamp created_at = 4;
+}
+
+message ListRunsRequest {
+  string org = 1;
+  // Only runs of this repository.
+  string repository_id = 2;
+  // Defaults to 50, at most 200.
+  int32 page_size = 3;
+}
+message ListRunsResponse {
+  repeated Run runs = 1;
+}
+
+message GetRunRequest {
+  string org = 1;
+  string id = 2;
+}
+
+message ListRunLogRequest {
+  string org = 1;
+  string id = 2;
+  // Return entries with a sequence number greater than this.
+  int64 after_seq = 3;
+}
+message ListRunLogResponse {
+  repeated RunLogEntry entries = 1;
+}
+
+message CreateRunRequest {
+  string org = 1;
+  string repository_id = 2;
+  int32 pull_request_number = 3;
+}
+
+message CancelRunRequest {
+  string org = 1;
+  string id = 2;
+}
+
+message RetryRunRequest {
+  string org = 1;
+  string id = 2;
+}

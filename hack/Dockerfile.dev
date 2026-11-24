@@ -1,0 +1,9 @@
+# Development image for Tilt: wraps a binary compiled on the host so a code
+# change is a file sync and a process restart, not an image build.
+FROM alpine:3.21
+# The chart runs the container as this non-root user, which must be able to
+# replace the binary during a live update.
+RUN mkdir /app && chown 65532:65532 /app
+COPY --chown=65532:65532 build/reagent /app/reagent
+ENTRYPOINT ["/app/reagent"]
+CMD ["server"]

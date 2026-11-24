@@ -1,0 +1,1041 @@
+/* eslint-disable */
+/* tslint:disable */
+// @ts-nocheck
+/*
+ * ---------------------------------------------------------------
+ * ## THIS FILE WAS GENERATED VIA SWAGGER-TYPESCRIPT-API        ##
+ * ##                                                           ##
+ * ## AUTHOR: acacode                                           ##
+ * ## SOURCE: https://github.com/acacode/swagger-typescript-api ##
+ * ---------------------------------------------------------------
+ */
+
+/**
+ *  - STATUS_PROCESSED: Acted on.
+ *  - STATUS_IGNORED: Valid, but nothing to do for this event.
+ * @default "STATUS_UNSPECIFIED"
+ */
+export type V1WebhookDeliveryStatus =
+  | "STATUS_UNSPECIFIED"
+  | "STATUS_PROCESSED"
+  | "STATUS_IGNORED"
+  | "STATUS_FAILED";
+
+/**
+ *  - STATUS_PENDING: Created, not yet registered.
+ *  - STATUS_ONLINE: Registered and connected.
+ *  - STATUS_OFFLINE: Registered, not connected.
+ * @default "STATUS_UNSPECIFIED"
+ */
+export type V1RunnerStatus =
+  | "STATUS_UNSPECIFIED"
+  | "STATUS_PENDING"
+  | "STATUS_ONLINE"
+  | "STATUS_OFFLINE";
+
+/**
+ *  - STATUS_QUEUED: Waiting for a runner. status_detail says why.
+ *  - STATUS_SUCCEEDED: The review was posted.
+ *  - STATUS_FAILED: The review could not be produced or posted. status_detail says why.
+ *  - STATUS_CANCELLED: Stopped by a person.
+ *  - STATUS_SUPERSEDED: Replaced by a run for a newer commit of the same pull request.
+ * @default "STATUS_UNSPECIFIED"
+ */
+export type V1RunStatus =
+  | "STATUS_UNSPECIFIED"
+  | "STATUS_QUEUED"
+  | "STATUS_RUNNING"
+  | "STATUS_SUCCEEDED"
+  | "STATUS_FAILED"
+  | "STATUS_CANCELLED"
+  | "STATUS_SUPERSEDED";
+
+/** @default "ROLE_UNSPECIFIED" */
+export type V1Role =
+  | "ROLE_UNSPECIFIED"
+  | "ROLE_MEMBER"
+  | "ROLE_ADMIN"
+  | "ROLE_OWNER";
+
+/** @default "STATUS_UNSPECIFIED" */
+export type V1PollCLILoginResponseStatus =
+  | "STATUS_UNSPECIFIED"
+  | "STATUS_PENDING"
+  | "STATUS_APPROVED"
+  | "STATUS_EXPIRED";
+
+/**
+ *  - CONNECTION_SCOPE_INSTANCE: Shared by every organization on the instance.
+ *  - CONNECTION_SCOPE_ORG: Owned by one organization.
+ * @default "CONNECTION_SCOPE_UNSPECIFIED"
+ */
+export type V1ConnectionScope =
+  | "CONNECTION_SCOPE_UNSPECIFIED"
+  | "CONNECTION_SCOPE_INSTANCE"
+  | "CONNECTION_SCOPE_ORG";
+
+/**
+ * A code provider hosts repositories and pull requests: GitHub today, others
+ * later. Everything in the API that refers to one carries its kind, so adding
+ * a provider adds an enum value and not a parallel set of messages.
+ * @default "CODE_PROVIDER_KIND_UNSPECIFIED"
+ */
+export type V1CodeProviderKind =
+  | "CODE_PROVIDER_KIND_UNSPECIFIED"
+  | "CODE_PROVIDER_KIND_GITHUB";
+
+/**
+ *  - TRIGGER_WEBHOOK: A pull request was opened or updated.
+ *  - TRIGGER_MANUAL: Started by a person.
+ *  - TRIGGER_COMMENT: Asked for with a "/review" comment on the pull request.
+ * @default "TRIGGER_UNSPECIFIED"
+ */
+export type RunTrigger =
+  | "TRIGGER_UNSPECIFIED"
+  | "TRIGGER_WEBHOOK"
+  | "TRIGGER_MANUAL"
+  | "TRIGGER_RETRY"
+  | "TRIGGER_COMMENT";
+
+/**
+ *  - KIND_ANTHROPIC: The Anthropic API, or a gateway that speaks it.
+ * @default "KIND_UNSPECIFIED"
+ */
+export type ModelCredentialKind = "KIND_UNSPECIFIED" | "KIND_ANTHROPIC";
+
+/**
+ *  - AUTH_SCHEME_API_KEY: Sent as an API key (x-api-key). What api.anthropic.com expects.
+ *  - AUTH_SCHEME_BEARER: Sent as "Authorization: Bearer". What most gateways expect.
+ * @default "AUTH_SCHEME_UNSPECIFIED"
+ */
+export type ModelCredentialAuthScheme =
+  | "AUTH_SCHEME_UNSPECIFIED"
+  | "AUTH_SCHEME_API_KEY"
+  | "AUTH_SCHEME_BEARER";
+
+/** @default "SEVERITY_UNSPECIFIED" */
+export type FindingSeverity =
+  | "SEVERITY_UNSPECIFIED"
+  | "SEVERITY_INFO"
+  | "SEVERITY_WARNING"
+  | "SEVERITY_ERROR";
+
+export type AuthServiceApproveCLILoginBody = object;
+
+export interface CodeProviderServiceConnectGitHubAppBody {
+  /**
+   *  - CONNECTION_SCOPE_INSTANCE: Shared by every organization on the instance.
+   *  - CONNECTION_SCOPE_ORG: Owned by one organization.
+   */
+  scope?: V1ConnectionScope;
+  /** The app's ID or its client ID, from the app's settings page. */
+  appId?: string;
+  /** A private key generated on the app's settings page, in PEM form. */
+  privateKey?: string;
+  /**
+   * OAuth credentials of the app. Used to confirm that whoever installs the
+   * app can see the installation, and for GitHub sign-in on the shared app.
+   */
+  clientId?: string;
+  clientSecret?: string;
+  /**
+   * The secret set on the app's webhook. Empty when the app has no webhook;
+   * pull requests then do not trigger reviews.
+   */
+  webhookSecret?: string;
+  /** For GitHub Enterprise Server. Empty means github.com. */
+  baseUrl?: string;
+}
+
+export interface CodeProviderServiceStartGitHubAppManifestBody {
+  /**
+   *  - CONNECTION_SCOPE_INSTANCE: Shared by every organization on the instance.
+   *  - CONNECTION_SCOPE_ORG: Owned by one organization.
+   */
+  scope?: V1ConnectionScope;
+  /**
+   * GitHub organization that should own the app. Empty means the personal
+   * account of whoever completes the flow on GitHub.
+   */
+  githubOwner?: string;
+  /**
+   * Proposed app name; GitHub lets the user change it. App names are unique
+   * across GitHub.
+   */
+  appName?: string;
+  /** For GitHub Enterprise Server. Empty means github.com. */
+  baseUrl?: string;
+}
+
+export type CodeProviderServiceStartInstallationBody = object;
+
+export type CodeProviderServiceSyncInstallationBody = object;
+
+export interface CodeProviderServiceUpdateGitHubAppBody {
+  /** Each of these replaces the stored value when set and keeps it when empty. */
+  privateKey?: string;
+  clientId?: string;
+  clientSecret?: string;
+  webhookSecret?: string;
+}
+
+export interface CodeProviderServiceUpdateRepositoryBody {
+  enabled?: boolean;
+}
+
+export interface ConfigServiceCreatePromptBody {
+  name?: string;
+  instructions?: string;
+}
+
+export interface ConfigServiceCreateRuleBody {
+  name?: string;
+  enabled?: boolean;
+  /**
+   * Every non-empty list must match for the rule to apply. An empty list
+   * matches everything. Patterns are globs: * matches within a path segment,
+   * ** matches across segments.
+   */
+  match?: V1RuleMatch;
+  action?: V1RuleAction;
+}
+
+export interface ConfigServiceCreateSkillBody {
+  name?: string;
+  description?: string;
+  files?: V1SkillSource[];
+}
+
+export interface ConfigServicePreviewReviewBody {
+  repositoryId?: string;
+  /** @format int32 */
+  pullRequestNumber?: number;
+}
+
+export interface ConfigServiceReorderRulesBody {
+  /** Every rule ID, in the new order. */
+  ids?: string[];
+}
+
+export interface ConfigServiceUpdatePromptBody {
+  /** Empty keeps the current name. */
+  name?: string;
+  instructions?: string;
+}
+
+export interface ConfigServiceUpdateRuleBody {
+  name?: string;
+  enabled?: boolean;
+  /**
+   * Every non-empty list must match for the rule to apply. An empty list
+   * matches everything. Patterns are globs: * matches within a path segment,
+   * ** matches across segments.
+   */
+  match?: V1RuleMatch;
+  action?: V1RuleAction;
+}
+
+export interface ConfigServiceUpdateSkillBody {
+  description?: string;
+  files?: V1SkillSource[];
+}
+
+export interface HarnessProviderServiceCreateModelCredentialBody {
+  name?: string;
+  /**  - KIND_ANTHROPIC: The Anthropic API, or a gateway that speaks it. */
+  kind?: ModelCredentialKind;
+  baseUrl?: string;
+  /**
+   *  - AUTH_SCHEME_API_KEY: Sent as an API key (x-api-key). What api.anthropic.com expects.
+   *  - AUTH_SCHEME_BEARER: Sent as "Authorization: Bearer". What most gateways expect.
+   */
+  authScheme?: ModelCredentialAuthScheme;
+  model?: string;
+  /** The API key or token. Stored encrypted and never returned. */
+  secret?: string;
+  isDefault?: boolean;
+}
+
+export interface HarnessProviderServiceCreateRunnerBody {
+  name?: string;
+  labels?: string[];
+  /**
+   * Defaults to 1.
+   * @format int32
+   */
+  maxParallel?: number;
+}
+
+export type HarnessProviderServiceRegenerateRunnerTokenBody = object;
+
+export interface HarnessProviderServiceUpdateModelCredentialBody {
+  name?: string;
+  baseUrl?: string;
+  /**
+   *  - AUTH_SCHEME_API_KEY: Sent as an API key (x-api-key). What api.anthropic.com expects.
+   *  - AUTH_SCHEME_BEARER: Sent as "Authorization: Bearer". What most gateways expect.
+   */
+  authScheme?: ModelCredentialAuthScheme;
+  model?: string;
+  /** Empty keeps the stored secret; a value replaces it. */
+  secret?: string;
+  isDefault?: boolean;
+}
+
+export interface HarnessProviderServiceUpdateRunnerBody {
+  name?: string;
+  labels?: string[];
+  /** @format int32 */
+  maxParallel?: number;
+}
+
+export interface OrgServiceAddMemberBody {
+  /** Login of the user to add. */
+  login?: string;
+  role?: V1Role;
+}
+
+export interface OrgServiceUpdateMemberBody {
+  role?: V1Role;
+}
+
+export interface OrgServiceUpdateOrgBody {
+  name?: string;
+  /**
+   * Between 1 and the instance limit.
+   * @format int32
+   */
+  maxConcurrentRuns?: number;
+  /**
+   * Between 5 minutes and 7 days.
+   * @format int32
+   */
+  queueTimeoutSeconds?: number;
+}
+
+export type RunServiceCancelRunBody = object;
+
+export interface RunServiceCreateRunBody {
+  repositoryId?: string;
+  /** @format int32 */
+  pullRequestNumber?: number;
+}
+
+export type RunServiceRetryRunBody = object;
+
+export interface GoogleRpcStatus {
+  /** @format int32 */
+  code?: number;
+  message?: string;
+  details?: ProtobufAny[];
+}
+
+export interface ProtobufAny {
+  "@type"?: string;
+  [key: string]: any;
+}
+
+export interface V1APIToken {
+  id?: string;
+  name?: string;
+  /** @format date-time */
+  createdAt?: string;
+  /** @format date-time */
+  lastUsedAt?: string;
+}
+
+export interface V1AuthConfig {
+  /** Sign-in methods to offer, in display order. Empty when none is configured. */
+  identityProviders?: V1IdentityProvider[];
+  /** Insecure development login is enabled. Never true in production. */
+  devLoginEnabled?: boolean;
+}
+
+export interface V1CLILogin {
+  userCode?: string;
+  machineName?: string;
+  approved?: boolean;
+  /** @format date-time */
+  expiresAt?: string;
+}
+
+export interface V1Connection {
+  id?: string;
+  /**
+   * A code provider hosts repositories and pull requests: GitHub today, others
+   * later. Everything in the API that refers to one carries its kind, so adding
+   * a provider adds an enum value and not a parallel set of messages.
+   */
+  kind?: V1CodeProviderKind;
+  /**
+   *  - CONNECTION_SCOPE_INSTANCE: Shared by every organization on the instance.
+   *  - CONNECTION_SCOPE_ORG: Owned by one organization.
+   */
+  scope?: V1ConnectionScope;
+  /** Display name. For GitHub, the app's name. */
+  name?: string;
+  /** Web URL of the provider. https://github.com unless self-hosted. */
+  baseUrl?: string;
+  /**
+   * False when the provider cannot reach this server, so changes are only
+   * picked up by a manual sync and pull requests do not trigger reviews.
+   */
+  webhooksActive?: boolean;
+  /** Where the provider sends webhooks for this connection. */
+  webhookUrl?: string;
+  /** @format date-time */
+  createdAt?: string;
+  /** Whether the caller may delete this connection. */
+  canManage?: boolean;
+  github?: V1GitHubApp;
+}
+
+export interface V1ConnectionCheck {
+  /** True when nothing below needs attention. */
+  ok?: boolean;
+  permissions?: V1PermissionCheck[];
+  events?: V1EventCheck[];
+  /** The webhook URL set at the provider. Empty when it has none. */
+  webhookUrl?: string;
+  /** Whether that is this server's webhook URL. */
+  webhookUrlOk?: boolean;
+  installations?: V1InstallationCheck[];
+  /** Everything that needs attention, as sentences. */
+  problems?: string[];
+  /** The page at the provider where permissions and events are changed. */
+  settingsUrl?: string;
+}
+
+export interface V1CreateCLILoginRequest {
+  /** Shown to the user on the approval page. */
+  machineName?: string;
+}
+
+export interface V1CreateCLILoginResponse {
+  /** Short code the user confirms in the browser. */
+  userCode?: string;
+  /** Secret the CLI uses to poll. Never shown to the user. */
+  pollToken?: string;
+  /** Page to open in the browser. */
+  verificationUrl?: string;
+  /** @format date-time */
+  expiresAt?: string;
+}
+
+export interface V1CreateOrgRequest {
+  slug?: string;
+  name?: string;
+}
+
+export interface V1CreateRunnerResponse {
+  runner?: V1Runner;
+  /** Shown once. Single use. */
+  registrationToken?: string;
+  /** Ready-to-copy command that starts the runner on a machine. */
+  startCommand?: string;
+  /**
+   * Ready-to-copy command that installs it as a cluster agent instead, which
+   * runs each review in a pod of its own.
+   */
+  agentInstallCommand?: string;
+}
+
+export type V1DeleteAPITokenResponse = object;
+
+export type V1DeleteConnectionResponse = object;
+
+export type V1DeleteInstallationResponse = object;
+
+export type V1DeleteModelCredentialResponse = object;
+
+export type V1DeleteOrgResponse = object;
+
+export type V1DeletePromptResponse = object;
+
+export type V1DeleteRuleResponse = object;
+
+export type V1DeleteRunnerResponse = object;
+
+export type V1DeleteSkillResponse = object;
+
+export interface V1EventCheck {
+  name?: string;
+  subscribed?: boolean;
+  /** What stops working without it. */
+  purpose?: string;
+}
+
+export interface V1GitHubApp {
+  appId?: string;
+  slug?: string;
+  /** The app's settings page on GitHub. */
+  htmlUrl?: string;
+  /** Account that owns the app. */
+  ownerLogin?: string;
+}
+
+export interface V1GitHubAppRequirements {
+  /**
+   * "Callback URL". "Request user authorization (OAuth) during installation"
+   * must be switched on as well.
+   */
+  callbackUrl?: string;
+  /** "Webhook URL". Empty when this server cannot be reached by the provider. */
+  webhookUrl?: string;
+  permissions?: V1PermissionCheck[];
+  events?: V1EventCheck[];
+  /** Additional callback URL, needed only for signing in with the shared app. */
+  signInCallbackUrl?: string;
+}
+
+/**
+ * A way to sign in: a code provider such as GitHub, or a generic OpenID
+ * Connect issuer.
+ */
+export interface V1IdentityProvider {
+  /** Stable identifier, also the path segment of its sign-in URL. Examples: "github", "oidc". */
+  id?: string;
+  /** Set when signing in goes through a code provider. Unspecified for generic single sign-on. */
+  codeProviderKind?: V1CodeProviderKind;
+  /** Name to show on the sign-in button. Examples: "GitHub", "Dex". */
+  displayName?: string;
+  /** Path to send the browser to. Accepts a `redirect` query parameter. */
+  loginPath?: string;
+}
+
+export interface V1Installation {
+  id?: string;
+  connectionId?: string;
+  /**
+   * A code provider hosts repositories and pull requests: GitHub today, others
+   * later. Everything in the API that refers to one carries its kind, so adding
+   * a provider adds an enum value and not a parallel set of messages.
+   */
+  kind?: V1CodeProviderKind;
+  /** The provider's own ID for the installation. */
+  externalId?: string;
+  /** Account the integration is installed on, such as a GitHub user or organization. */
+  accountName?: string;
+  /** "User" or "Organization" on GitHub. */
+  accountType?: string;
+  accountAvatarUrl?: string;
+  /** Page at the provider where repository access is changed. */
+  htmlUrl?: string;
+  /**
+   * True when the installation covers every repository of the account,
+   * including future ones.
+   */
+  allRepositories?: boolean;
+  suspended?: boolean;
+  /** @format int32 */
+  repositoryCount?: number;
+  /** @format date-time */
+  createdAt?: string;
+}
+
+/**
+ * An installation can lag behind its app: when an app asks for more, each
+ * account has to accept before the installation gets it.
+ */
+export interface V1InstallationCheck {
+  installationId?: string;
+  accountName?: string;
+  permissions?: V1PermissionCheck[];
+  ok?: boolean;
+  /** Set when the installation could not be read from the provider. */
+  error?: string;
+  /** Where the account's owner reviews and accepts permissions. */
+  htmlUrl?: string;
+}
+
+export interface V1ListAPITokensResponse {
+  tokens?: V1APIToken[];
+}
+
+export interface V1ListConnectionsResponse {
+  connections?: V1Connection[];
+  /**
+   * What an existing GitHub App must be set to before it is connected by its
+   * credentials: the values to enter on its settings page.
+   */
+  githubRequirements?: V1GitHubAppRequirements;
+  /** Whether the caller may create an instance-wide connection. */
+  canCreateInstanceConnection?: boolean;
+  /** Whether the caller may create a connection owned by this organization. */
+  canCreateOrgConnection?: boolean;
+}
+
+export interface V1ListInstallationsResponse {
+  installations?: V1Installation[];
+}
+
+export interface V1ListMembersResponse {
+  members?: V1Member[];
+}
+
+export interface V1ListModelCredentialsResponse {
+  credentials?: V1ModelCredential[];
+}
+
+export interface V1ListOrgsResponse {
+  orgs?: V1Org[];
+}
+
+export interface V1ListPromptsResponse {
+  prompts?: V1Prompt[];
+  /**
+   * The built-in instructions, used when no rule names a prompt. Useful as a
+   * starting point for a new one.
+   */
+  defaultInstructions?: string;
+}
+
+export interface V1ListRepositoriesResponse {
+  repositories?: V1Repository[];
+}
+
+export interface V1ListRulesResponse {
+  rules?: V1Rule[];
+}
+
+export interface V1ListRunLogResponse {
+  entries?: V1RunLogEntry[];
+}
+
+export interface V1ListRunnersResponse {
+  runners?: V1Runner[];
+}
+
+export interface V1ListRunsResponse {
+  runs?: V1Run[];
+}
+
+export interface V1ListSkillsResponse {
+  skills?: V1Skill[];
+}
+
+export interface V1ListWebhookDeliveriesResponse {
+  deliveries?: V1WebhookDelivery[];
+}
+
+export type V1LogoutRequest = object;
+
+export type V1LogoutResponse = object;
+
+export interface V1Member {
+  user?: V1User;
+  role?: V1Role;
+  /** @format date-time */
+  joinedAt?: string;
+}
+
+/**
+ * Where a harness gets its model from when the organization does not want to
+ * rely on whatever each runner machine is logged in to: an API endpoint and a
+ * secret. The secret is write-only: it can be set and replaced, never read.
+ *
+ * A credential is sent to the organization's own runners for the duration of a
+ * review. It is not used by the server itself.
+ */
+export interface V1ModelCredential {
+  id?: string;
+  name?: string;
+  /**  - KIND_ANTHROPIC: The Anthropic API, or a gateway that speaks it. */
+  kind?: ModelCredentialKind;
+  /** Endpoint the harness talks to. Empty means the provider's public API. */
+  baseUrl?: string;
+  /**
+   *  - AUTH_SCHEME_API_KEY: Sent as an API key (x-api-key). What api.anthropic.com expects.
+   *  - AUTH_SCHEME_BEARER: Sent as "Authorization: Bearer". What most gateways expect.
+   */
+  authScheme?: ModelCredentialAuthScheme;
+  /** Model the harness should use. Empty leaves the harness's default. */
+  model?: string;
+  /** Last four characters of the secret, to tell credentials apart. */
+  secretHint?: string;
+  /** The default is used by every review whose rule does not name a credential. */
+  isDefault?: boolean;
+  /** @format date-time */
+  createdAt?: string;
+  /** @format date-time */
+  updatedAt?: string;
+  /**
+   * When a review last used it.
+   * @format date-time
+   */
+  lastUsedAt?: string;
+  /**
+   * Number of rules that name this credential.
+   * @format int32
+   */
+  ruleCount?: number;
+}
+
+export interface V1Org {
+  id?: string;
+  /** URL-safe unique name. */
+  slug?: string;
+  name?: string;
+  /** True for the org created automatically at first sign-in. */
+  personal?: boolean;
+  /** The signed-in user's role in this org. */
+  role?: V1Role;
+  /**
+   * How many reviews run at once across all of the organization's runners.
+   * @format int32
+   */
+  maxConcurrentRuns?: number;
+  /** @format date-time */
+  createdAt?: string;
+  /**
+   * How long a review may wait for a runner before it is given up, in seconds.
+   * @format int32
+   */
+  queueTimeoutSeconds?: number;
+  /**
+   * Largest max_concurrent_runs this instance allows.
+   * @format int32
+   */
+  maxConcurrentRunsLimit?: number;
+}
+
+/** One permission reviews need, against what is granted. */
+export interface V1PermissionCheck {
+  /** The provider's name for it, such as "pull_requests". */
+  name?: string;
+  /** "read" or "write". */
+  required?: string;
+  /** "read", "write", "admin", or empty when not granted at all. */
+  granted?: string;
+  ok?: boolean;
+  /** What stops working without it. */
+  purpose?: string;
+}
+
+export interface V1PollCLILoginRequest {
+  pollToken?: string;
+}
+
+export interface V1PollCLILoginResponse {
+  status?: V1PollCLILoginResponseStatus;
+  /** Set once, when status first becomes APPROVED. */
+  apiToken?: string;
+  user?: V1User;
+}
+
+export interface V1PreviewReviewResponse {
+  /** True when a review would start for this pull request on its next update. */
+  wouldReview?: boolean;
+  /** Why not, when would_review is false. */
+  skipReason?: string;
+  /** Name of the rule that decided. Empty when no rule matched and the built-in behaviour applies. */
+  ruleName?: string;
+  promptName?: string;
+  skillNames?: string[];
+  runnerLabels?: string[];
+  harness?: string;
+  /**
+   * Whether the repository's base branch has a .reagent/review.md, whose
+   * content is appended to the instructions.
+   */
+  repositoryInstructions?: boolean;
+  /** The complete prompt the harness would receive. */
+  prompt?: string;
+  /** Model credential the review would use. Empty means the runner's own login. */
+  modelCredentialName?: string;
+}
+
+/**
+ * Review instructions. They say what to look for; how the harness reads the
+ * diff and how it must answer are fixed by the server and cannot be changed
+ * from a prompt.
+ */
+export interface V1Prompt {
+  id?: string;
+  name?: string;
+  instructions?: string;
+  /**
+   * Starts at 1 and increases with every saved change.
+   * @format int32
+   */
+  version?: number;
+  /** @format date-time */
+  updatedAt?: string;
+  /**
+   * Number of rules using this prompt.
+   * @format int32
+   */
+  ruleCount?: number;
+}
+
+export type V1RemoveMemberResponse = object;
+
+export interface V1Repository {
+  id?: string;
+  installationId?: string;
+  /**
+   * A code provider hosts repositories and pull requests: GitHub today, others
+   * later. Everything in the API that refers to one carries its kind, so adding
+   * a provider adds an enum value and not a parallel set of messages.
+   */
+  kind?: V1CodeProviderKind;
+  externalId?: string;
+  /** owner/name */
+  fullName?: string;
+  defaultBranch?: string;
+  private?: boolean;
+  htmlUrl?: string;
+  /** Whether pull requests in this repository are reviewed. */
+  enabled?: boolean;
+}
+
+export interface V1Rule {
+  id?: string;
+  name?: string;
+  enabled?: boolean;
+  /**
+   * 1 is tried first.
+   * @format int32
+   */
+  position?: number;
+  /**
+   * Every non-empty list must match for the rule to apply. An empty list
+   * matches everything. Patterns are globs: * matches within a path segment,
+   * ** matches across segments.
+   */
+  match?: V1RuleMatch;
+  action?: V1RuleAction;
+  /** @format date-time */
+  updatedAt?: string;
+}
+
+export interface V1RuleAction {
+  /** Do not review matching pull requests. The other fields are then unused. */
+  skip?: boolean;
+  /** Prompt to use. Empty means the built-in instructions. */
+  promptId?: string;
+  skillIds?: string[];
+  /** Review draft pull requests too. By default drafts wait until marked ready. */
+  reviewDrafts?: boolean;
+  /** Only runners that have all of these labels take the review. */
+  runnerLabels?: string[];
+  /** Harness to run. Empty means claude-code, currently the only one. */
+  harness?: string;
+  /**
+   * Model credential the harness uses. Empty means the organization's default
+   * credential, or the runner's own login when there is no default.
+   */
+  modelCredentialId?: string;
+}
+
+/**
+ * Every non-empty list must match for the rule to apply. An empty list
+ * matches everything. Patterns are globs: * matches within a path segment,
+ * ** matches across segments.
+ */
+export interface V1RuleMatch {
+  /** owner/name patterns, such as acme/api or acme/*. */
+  repositories?: string[];
+  /** Target branch patterns, such as main or release/*. */
+  baseBranches?: string[];
+  /**
+   * The rule applies when at least one changed file matches one of these,
+   * such as src/** or **\/*.go.
+   */
+  paths?: string[];
+}
+
+export interface V1Run {
+  id?: string;
+  repositoryId?: string;
+  /** owner/name */
+  repository?: string;
+  /** @format int32 */
+  pullRequestNumber?: number;
+  pullRequestTitle?: string;
+  pullRequestUrl?: string;
+  headSha?: string;
+  baseSha?: string;
+  /**
+   *  - TRIGGER_WEBHOOK: A pull request was opened or updated.
+   *  - TRIGGER_MANUAL: Started by a person.
+   *  - TRIGGER_COMMENT: Asked for with a "/review" comment on the pull request.
+   */
+  trigger?: RunTrigger;
+  /**
+   *  - STATUS_QUEUED: Waiting for a runner. status_detail says why.
+   *  - STATUS_SUCCEEDED: The review was posted.
+   *  - STATUS_FAILED: The review could not be produced or posted. status_detail says why.
+   *  - STATUS_CANCELLED: Stopped by a person.
+   *  - STATUS_SUPERSEDED: Replaced by a run for a newer commit of the same pull request.
+   */
+  status?: V1RunStatus;
+  /** Why the run is waiting, or why it failed. */
+  statusDetail?: string;
+  /** Name of the runner that took the run. Empty while queued. */
+  runnerName?: string;
+  /** claude-code | codex | opencode */
+  harness?: string;
+  /** The reviewer's overall summary. */
+  summary?: string;
+  /** @format int32 */
+  findingCount?: number;
+  /** Set by GetRun only. */
+  findings?: V1RunFinding[];
+  /** Link to the posted review at the code provider. */
+  reviewUrl?: string;
+  /** @format date-time */
+  createdAt?: string;
+  /** @format date-time */
+  startedAt?: string;
+  /** @format date-time */
+  finishedAt?: string;
+  /** Name of the rule that decided how to review. Empty for the built-in behaviour. */
+  ruleName?: string;
+  /** Name and version of the prompt used. Empty name means the built-in instructions. */
+  promptName?: string;
+  /** @format int32 */
+  promptVersion?: number;
+  skillNames?: string[];
+  /** Labels a runner needed to take this run. */
+  runnerLabels?: string[];
+  /** Model credential the run used. Empty means the runner's own login. */
+  modelCredentialName?: string;
+}
+
+export interface V1RunFinding {
+  path?: string;
+  /** @format int32 */
+  startLine?: number;
+  /** @format int32 */
+  endLine?: number;
+  severity?: FindingSeverity;
+  body?: string;
+  suggestion?: string;
+  /**
+   * True when posted as a comment on the line. False when the line is not
+   * part of the pull request's diff, in which case the finding is listed in
+   * the review summary instead.
+   */
+  inline?: boolean;
+}
+
+export interface V1RunLogEntry {
+  /** @format int64 */
+  seq?: string;
+  /** phase | log | tool | error */
+  kind?: string;
+  text?: string;
+  /** @format date-time */
+  createdAt?: string;
+}
+
+export interface V1Runner {
+  id?: string;
+  name?: string;
+  labels?: string[];
+  /**
+   * How many runs this runner takes at once. 1 means single-threaded.
+   * @format int32
+   */
+  maxParallel?: number;
+  /**
+   *  - STATUS_PENDING: Created, not yet registered.
+   *  - STATUS_ONLINE: Registered and connected.
+   *  - STATUS_OFFLINE: Registered, not connected.
+   */
+  status?: V1RunnerStatus;
+  /** Reported by the runner. */
+  hostname?: string;
+  /** Harnesses found on the runner, such as claude-code or codex. */
+  harnesses?: string[];
+  version?: string;
+  /** @format date-time */
+  lastSeenAt?: string;
+  /** @format date-time */
+  createdAt?: string;
+  /**
+   * When the unused registration token stops working. Unset once registered.
+   * @format date-time
+   */
+  registrationExpiresAt?: string;
+}
+
+/**
+ * Reference material the harness can read during a review: coding standards,
+ * architecture notes, checklists. The main file is SKILL.md.
+ */
+export interface V1Skill {
+  id?: string;
+  name?: string;
+  /** One line on when the reviewer should consult this skill. */
+  description?: string;
+  /** Set by GetSkill, CreateSkill and UpdateSkill; empty in lists. */
+  files?: V1SkillSource[];
+  /** @format int32 */
+  fileCount?: number;
+  /** @format int32 */
+  totalBytes?: number;
+  /** @format int32 */
+  version?: number;
+  /** @format date-time */
+  updatedAt?: string;
+  /** @format int32 */
+  ruleCount?: number;
+}
+
+export interface V1SkillSource {
+  /** Relative path inside the skill, such as SKILL.md or docs/errors.md. */
+  path?: string;
+  /** UTF-8 text. */
+  content?: string;
+}
+
+export interface V1StartGitHubAppManifestResponse {
+  /** URL to POST the form to. */
+  actionUrl?: string;
+  /** Value of the form field named "manifest". */
+  manifest?: string;
+}
+
+export interface V1StartInstallationResponse {
+  /** Send the browser here. */
+  url?: string;
+}
+
+export interface V1User {
+  id?: string;
+  login?: string;
+  name?: string;
+  email?: string;
+  avatarUrl?: string;
+  instanceAdmin?: boolean;
+  /** @format date-time */
+  createdAt?: string;
+}
+
+export interface V1WebhookDelivery {
+  id?: string;
+  connectionId?: string;
+  /**
+   * A code provider hosts repositories and pull requests: GitHub today, others
+   * later. Everything in the API that refers to one carries its kind, so adding
+   * a provider adds an enum value and not a parallel set of messages.
+   */
+  kind?: V1CodeProviderKind;
+  /** Event name as the provider calls it, such as "pull_request". */
+  event?: string;
+  /** Sub-type of the event, such as "opened". May be empty. */
+  action?: string;
+  /** owner/name when the event concerns a repository. */
+  repository?: string;
+  /**
+   *  - STATUS_PROCESSED: Acted on.
+   *  - STATUS_IGNORED: Valid, but nothing to do for this event.
+   */
+  status?: V1WebhookDeliveryStatus;
+  /** What was done, or why nothing was. */
+  detail?: string;
+  /** @format date-time */
+  receivedAt?: string;
+}

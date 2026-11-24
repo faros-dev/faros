@@ -1,0 +1,6 @@
+apiVersion: v2
+name: reagent-agent
+description: Runs reagent reviews in pods of your own cluster
+type: application
+version: 0.1.0
+appVersion: "dev"

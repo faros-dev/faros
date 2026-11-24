@@ -1,0 +1,35 @@
+{{- if .Values.dex.enabled }}
+# Development only: fixed users with a well-known password and a client secret
+# committed to the chart.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "reagent.name" . }}-dex
+  labels:
+    {{- include "reagent.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    issuer: http://localhost:5556/dex
+    storage:
+      type: memory
+    web:
+      http: 0.0.0.0:5556
+    oauth2:
+      skipApprovalScreen: true
+    enablePasswordDB: true
+    staticClients:
+      - id: reagent-dev
+        name: reagent
+        secret: reagent-dev-secret
+        redirectURIs:
+          - {{ .Values.externalURL }}/auth/oidc/callback
+    staticPasswords:
+      {{- range $i, $user := .Values.dex.users }}
+      - email: {{ $user }}@example.com
+        username: {{ $user }}
+        # A fixed ID keeps the OIDC subject stable across Dex restarts.
+        userID: {{ printf "00000000-0000-4000-8000-%012d" (add $i 1) | quote }}
+        # bcrypt of "password"
+        hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+      {{- end }}
+{{- end }}

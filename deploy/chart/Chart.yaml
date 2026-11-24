@@ -1,0 +1,6 @@
+apiVersion: v2
+name: reagent
+description: Code review bot that runs your own coding harness
+type: application
+version: 0.1.0
+appVersion: "dev"

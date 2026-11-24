@@ -1,0 +1,790 @@
+# reagent design
+
+Status: draft, 2026-11-23
+
+reagent is a code review bot where the reviewer is a coding harness (Claude Code,
+Codex, OpenCode) running against a real checkout of the pull request. It connects
+to GitHub through a GitHub App, and runs the harness either on a machine you own
+or in a pod in a cluster you own, using your own model.
+
+It is offered as a hosted service and as the same software self-hosted.
+
+## Goals
+
+- The shortest path from "I have a repo and a model" to a free review on a PR.
+- Multi-tenant: every user gets an organization and can invite others.
+- The harness is the only thing that reviews code. The control plane never calls
+  a model itself.
+- Three ways to bring a harness, in increasing order of trust placed in the
+  service: a runner on your device, an agent in your cluster, or model
+  credentials handed to the service, which then runs the harness for you.
+- The control plane never holds a tenant's cluster credentials. It holds model
+  credentials only for orgs that choose the managed provider.
+- Rules, prompts and skills are configurable per org and per repo.
+
+## Non-goals for v1
+
+- Agents that push commits or open PRs. v1 is review-only.
+- GitLab, Bitbucket and other forges.
+- Paying for tenants' model usage. The service may supply compute, never
+  tokens.
+
+## Prior art
+
+No open source project covers this combination. Worth reading before building:
+
+| Project | Borrow |
+|---|---|
+| [Kelos](https://github.com/kelos-dev/kelos) | Running harnesses in ephemeral pods from GitHub webhooks |
+| [bugbot](https://github.com/ccyrene/bugbot) | Webhook server that shells out to a CLI harness on a checkout |
+| [Kodus](https://github.com/kodustech/kodus-ai), [PR-Agent](https://github.com/The-PR-Agent/pr-agent) | Rule model and GitHub review UX |
+| [Open SWE](https://github.com/langchain-ai/open-swe) | Pluggable sandbox-provider interface |
+| [agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox) | Sandbox CRD and warm pools for the pod provider |
+
+## Architecture
+
+```
+Code provider ─webhooks─▶ ┌──────────────── control plane ─────────────────┐
+(instance + org-owned)    │ webhook ingest (per-app URL and secret)        │
+            ◀─reviews──── │ gRPC API + grpc-gateway (REST for UI and CLI)  │
+                          │ Postgres: state and job queue                  │
+                          │ dispatcher → HarnessProvider                   │
+                          └────┬──────────────────┬──────────────────┬─────┘
+                               │ reverse-dialed tunnels              │ creates Job
+                     runner on a device   cluster agent in      sandboxed pod in the
+                     (tunnel provider)    tenant cluster        service's cluster
+                                          (agent provider)      (managed provider)
+                                               │ creates Job         │
+                                          runner in pod         runner in pod ──▶ model proxy
+                                                                (no model key)    (adds org's key)
+```
+
+Components, all built from one Go module:
+
+- `reagent server`: API, webhook ingest, dispatcher, embedded UI, migrations.
+- `reagent runner`: checks out the PR, runs the harness, streams results.
+- `reagent agent`: runs in a tenant cluster and creates a Job per run.
+- `reagent` CLI: login, org and runner management.
+
+- `reagent proxy`: model proxy used by the managed provider.
+
+Everything outside the control plane dials out to it. Nothing needs an inbound
+port, and the control plane stores no kubeconfigs.
+
+## Tenancy
+
+- Login is GitHub OAuth through the instance GitHub App.
+- First login creates a personal org with the user as owner. Users can create
+  more orgs and invite others by GitHub login or email.
+- Org roles: `owner` (members, quotas, GitHub apps), `admin` (runners,
+  providers, rules, prompts, skills), `member` (view runs, trigger reviews).
+- Instance roles: `instance_admin`. Signup policy is `open`, `allowlist` or
+  `invite_only`. The hosted service runs `open`.
+- Every tenant table carries `org_id`. All queries go through one store layer
+  that requires an org scope, with Postgres row-level security as a second
+  barrier.
+- How the second barrier works: tenant tables have a policy that shows only
+  rows of the organization the database connection is scoped to. The scope is
+  chosen once per API request, in the gRPC interceptor, from the organization
+  the request names and the caller's membership of it, before any handler
+  runs; it is applied to the connection as it leaves the pool. Requests that
+  name no organization see no tenant rows. The server's own work (dispatcher,
+  webhooks, sign-in, provider callbacks, runner tunnels) runs unrestricted,
+  as does a write to the instance-wide GitHub App after the instance-admin
+  check. A query with no scope at all is an error, not unrestricted. Because
+  policies do not bind a table's owner or a superuser, scoped requests switch
+  to a role that cannot log in, `reagent_tenant`.
+- Each org has a concurrent-run limit and a queue of its own, so one tenant
+  cannot starve another.
+
+## Code providers
+
+A code provider hosts repositories and pull requests. GitHub is the only one
+implemented, and the UI is written for GitHub, but the API, the schema and the
+internal interfaces are provider-neutral so that GitLab, Gitea or Bitbucket can
+be added without breaking changes.
+
+- Every API message that refers to a provider carries a `CodeProviderKind`.
+  Adding a provider adds an enum value, not a parallel set of messages.
+- `CodeProviderService` exposes connections, installations and repositories in
+  neutral terms. A *connection* is one configured integration: for GitHub it
+  is a GitHub App. Provider-specific settings live in a `oneof` on the
+  connection (`github` today).
+- Sign-in is a list of identity providers returned by `GetAuthConfig`, with
+  routes of the form `/auth/{provider}/login`. Users are linked to providers
+  through an `identities` table, so a user is not tied to GitHub.
+- Webhooks arrive at `/webhooks/{kind}`, one endpoint per provider kind. The
+  connection is identified from the delivery itself (for GitHub, the app ID
+  header) and the signature is then checked with that connection's secret. One
+  fixed URL per kind also works through a webhook relay in development.
+- The runner protocol is already neutral: a job carries a clone URL, SHAs and
+  a short-lived git token.
+- Inside the server, everything provider-specific sits behind one interface:
+
+```go
+type CodeProvider interface {
+    Kind() Kind
+    VerifyWebhook(r *http.Request, conn Connection) ([]byte, error)
+    ParseEvent(headers http.Header, body []byte) (Event, error) // neutral PR and comment events
+    CloneToken(ctx context.Context, repo Repository) (token string, expires time.Time, err error)
+    PostReview(ctx context.Context, pr PullRequest, review Review) error
+    SetStatus(ctx context.Context, pr PullRequest, status Status) error
+    ListRepositories(ctx context.Context, inst Installation) ([]Repository, error)
+}
+```
+
+What differs most between providers is how access is granted (a GitHub App
+installation, a GitLab group token, a Bitbucket workspace app). That is why
+connections and installations are modelled separately and the installation
+carries an opaque `external_id`.
+
+### GitHub Apps
+
+On GitHub a connection is a GitHub App. There are two kinds, both stored in
+`code_provider_connections`.
+
+**Instance app.** One per instance. Used for login and as the default for
+repository access. Created on first boot through the GitHub App manifest flow,
+or by supplying existing credentials.
+
+**Org app.** Optional, owned by one org, added by an org owner through the
+manifest flow or by pasting credentials. Used only for repository access and
+posting reviews. It gives the org its own bot identity, its own rate limits,
+custody of the private key, and support for a GitHub Enterprise Server host
+(`base_url` on the connection).
+
+An app connected from pasted credentials is checked before it is stored: the
+server signs a token with the key and reads the app from GitHub, which yields
+its name and numeric ID and proves the key is the app's. The client secret is
+checked the same way. The same call later reports the app's permissions and
+events, which `CheckConnection` compares with what the manifest would have
+asked for; the two lists come from one place in the code. Each installation is
+checked as well, because an account keeps its old permissions until an owner
+accepts the app's new ones.
+
+Rules:
+
+- All apps share the `/webhooks/github` endpoint. A delivery names its app in
+  the `X-GitHub-Hook-Installation-Target-ID` header and is verified with that
+  app's secret before the body is trusted.
+- An installation row references the app it came from and belongs to exactly
+  one org.
+- Apps are created with "request user authorization during installation", so
+  GitHub returns the installing user with an OAuth code as well as the
+  installation ID. The server exchanges the code and asks GitHub whether that
+  user can see the installation; only then is it bound to the org the flow was
+  started from. The `installation_id` in the redirect is never trusted by
+  itself, and a webhook alone never binds an installation.
+- The same check is used for org-owned apps, which keeps one code path.
+- An installation belongs to one org. Binding one that another org holds is
+  refused.
+- The instance app also serves as the GitHub sign-in app, so creating it is
+  the only setup GitHub sign-in needs.
+- When an org app is added, the server checks its permissions and events
+  against what reagent needs and reports what is missing.
+
+Required permissions: contents read, pull requests write, checks write,
+issues write (for comment replies), metadata read. Events: `pull_request`,
+`issue_comment`, `pull_request_review_comment`, `installation`,
+`installation_repositories`.
+
+## Harness providers
+
+```go
+type HarnessProvider interface {
+    Dispatch(ctx context.Context, job Job) (RunHandle, error)
+    Cancel(ctx context.Context, id RunID) error
+}
+```
+
+All three providers end in the same `runner` binary speaking the same protocol.
+
+| Provider | Harness runs | Model credentials live | Tenant sets up |
+|---|---|---|---|
+| Tunnel | Tenant's device | On the device | One runner command |
+| Agent | Tenant's cluster | In the tenant's cluster | One Helm install |
+| Managed | The service's cluster | In the service, encrypted | Paste an endpoint and key |
+
+**Tunnel provider.** A long-lived runner on a laptop, workstation or VM
+registers itself with a token from the UI and waits for jobs. It uses the harness and
+model credentials already present on that machine.
+
+**Agent provider.** A `reagent agent` Deployment in the tenant's cluster holds
+an org-scoped token and dials out. For each job it creates a Kubernetes Job
+from a template, mounting a Secret that holds the endpoint and key for the
+tenant's model gateway. The runner in the pod dials the control plane with a
+one-shot job token, does one run and exits. Model credentials stay in the
+tenant's cluster.
+
+**Managed provider.** The org stores a model endpoint and credential in the
+service (Anthropic, OpenAI-compatible, Bedrock, Vertex, or a private gateway
+URL). For each job the control plane creates a Job in its own cluster. This is
+the lowest-effort option and the default offered at signup. On a self-hosted
+instance the same provider runs pods in the instance's own cluster.
+
+The managed provider runs untrusted PR code from many tenants on shared
+infrastructure, so it has stricter rules than the other two:
+
+- The pod never receives the model credential. It is given a per-run token and
+  a base URL pointing at `reagent proxy`, which authenticates the run, attaches
+  the org's real credential and forwards the request. Code in the PR cannot
+  read or exfiltrate the key, and the proxy can cap requests and tokens per
+  run.
+- Pods run under a sandboxed runtime (gVisor or Kata), on a dedicated node
+  pool, in a namespace per org.
+- Egress is limited to the GitHub host, the model proxy and the control plane.
+  Package registries are reached through an allowlisted proxy, off by default.
+- Each org has CPU, memory, wall-clock and concurrent-run limits, with a
+  monthly compute budget on the free tier.
+
+In all providers, pods run with no service account token, a read-only root
+filesystem where the harness allows it, and resource limits.
+
+### Runner registration
+
+A runner exists in the control plane before it runs anywhere.
+
+1. An org admin clicks "Create runner" in the UI (or runs `reagent runner
+   create`), giving it a name, labels and `max_parallel`. The runner appears as
+   `pending`.
+2. The UI shows a registration token once, inside a ready-to-copy command:
+   `reagent runner start --server URL --token rgr_…`. The token is single-use
+   and expires after one hour if unused.
+3. On first start the runner calls `Register` with the token. The server
+   returns a long-lived runner credential, which the runner stores in its state
+   directory (`0600`). The registration token is now spent.
+4. The runner connects, reports its hostname, harnesses found and version, and
+   the UI shows it as `online`.
+5. Later starts need no flags; the runner reuses the stored credential.
+
+Revoking a runner in the UI invalidates its credential and drops its
+connection. A lost or expired registration token is replaced with "Regenerate
+token" on a pending runner. Cluster agents register the same way, with the
+token passed as a Helm value and the credential kept in a Secret.
+
+### Transport: reverse dialer
+
+Runners, cluster agents and pod runners have no public endpoint and accept no
+inbound connections. Each one dials the control plane's public interface, and
+the control plane then uses that connection in the reverse direction.
+
+1. The runner opens an outbound TLS connection to the public endpoint on port
+   443 and authenticates with its runner credential (or a one-shot job token
+   for a pod).
+2. The connection is upgraded to a tunnel and handed to a reverse dialer in the
+   control plane, keyed by runner ID.
+3. The runner serves gRPC on its end of the tunnel. The control plane is the
+   gRPC client and reaches the runner by dialing through the reverse dialer.
+
+So the network direction is runner to control plane, and the RPC direction is
+control plane to runner. Dispatching a run is an ordinary RPC with a deadline,
+a status and a response stream, not a message on a shared stream.
+
+- The tunnel is an HTTP upgrade (WebSocket) so it passes corporate proxies and
+  ordinary ingress controllers.
+- Both ends send keepalives. The runner reconnects with jittered backoff.
+- A run survives a dropped tunnel: the runner keeps working and buffers events
+  with sequence numbers, and the control plane resumes with `Attach` after
+  reconnect. A run whose runner stays away past a grace period is failed and
+  requeued.
+- The control plane runs several replicas. The replica holding a runner's
+  tunnel records that in Postgres, and the dispatcher routes the RPC to that
+  replica over an internal endpoint.
+- The tunnel can later carry other server-initiated calls, such as an
+  interactive debug session, without protocol changes.
+
+### Runner protocol
+
+Two services. The first is served by the control plane on its public API; the
+second is served by the runner over the tunnel.
+
+```proto
+// Served by the control plane. Called once, before any tunnel exists.
+service RunnerRegistrationService {
+  // Exchanges a single-use registration token for a runner credential.
+  rpc Register(RegisterRequest) returns (RegisterResponse);
+}
+
+// Served by the runner over the reverse-dialed tunnel. Called by the
+// control plane.
+service RunnerService {
+  rpc Info(InfoRequest) returns (RunnerInfo);  // labels, harnesses, max_parallel, version
+  rpc Execute(JobAssignment) returns (stream RunMessage);
+  rpc Attach(AttachRequest) returns (stream RunMessage);  // resume by run_id and seq
+  rpc Cancel(CancelRequest) returns (CancelResponse);
+}
+
+message JobAssignment {
+  string run_id = 1;
+  string clone_url = 2;
+  string base_sha = 3;
+  string head_sha = 4;
+  string git_token = 5;      // read-only, single repo, short-lived
+  string harness = 6;        // claude-code | codex | opencode
+  string prompt = 7;         // rendered
+  repeated SkillBundle skills = 8;
+  repeated ThreadMessage thread = 9;  // for comment follow-ups
+  int64 timeout_seconds = 10;
+}
+
+message RunMessage {
+  int64 seq = 1;
+  oneof msg {
+    RunEvent event = 2;      // progress and harness log lines
+    RunResult result = 3;    // last message of the stream
+  }
+}
+
+message RunResult {
+  string run_id = 1;
+  string summary = 2;
+  repeated Finding findings = 3;
+  string error = 4;
+}
+
+message Finding {
+  string path = 1;
+  int32 start_line = 2;
+  int32 end_line = 3;
+  string severity = 4;       // info | warning | error
+  string body = 5;
+  string suggestion = 6;     // optional replacement text
+}
+```
+
+### Harness adapter
+
+Inside the runner, one adapter per harness. Each adapter:
+
+1. Installs the skill bundles into the harness's skills directory.
+2. Runs the harness headless in the checkout with the rendered prompt.
+3. Requires the result to match the `Finding` schema, retrying once on a
+   malformed result.
+
+## Rules, prompts, skills
+
+- **Rule**: when to run and how. Events, path and label filters, draft
+  handling, fork policy, which prompt, which skills, which harness, which
+  provider and runner labels.
+- **Prompt**: a versioned template rendered with PR metadata.
+- **Skill**: a bundle of files, stored in Postgres or referenced from a git
+  repository, mounted into the harness.
+
+Resolution order is instance defaults, then org, then repo settings, then a
+`.reagent/` directory read from the PR's **base** branch. The PR head is never
+a source of configuration. The resolved set is snapshotted on the run.
+
+A built-in default rule and prompt review every non-draft PR, so an org gets
+reviews before writing any configuration.
+
+## Review flow
+
+1. Webhook arrives at `/webhooks/{kind}`. Signature is verified and
+   the delivery is stored, deduplicated on delivery ID.
+2. Rules are resolved for the repo. A run is created with its config snapshot
+   and a check run is opened as in progress.
+3. Any earlier run for the same PR that is still in flight is cancelled.
+4. The dispatcher picks a provider and a runner in the same org and sends the
+   assignment.
+5. The runner clones, checks out the head, runs the harness and streams events.
+6. The control plane validates the findings against the diff, posts one review
+   with inline comments, and completes the check run.
+7. A comment mentioning the bot creates a follow-up run with the thread as
+   context.
+
+Fork PRs do not run automatically. A member comments `/review` to approve a
+specific head SHA.
+
+## Concurrency
+
+The unit of work is one run for one PR at one head SHA.
+
+**Per PR.** At most one run is active per PR. A new push cancels the active
+run, and queued runs for the same PR collapse to the latest head SHA, so a
+burst of pushes produces one review.
+
+**Agent and managed providers.** Each run gets its own pod, which exits when
+the run ends. Different PRs run in parallel up to the org's
+`max_concurrent_runs`; runs beyond that wait in the org's queue.
+
+**Tunnel provider.** Each runner has a `max_parallel` setting, default 1.
+
+- At 1 the runner is single-threaded: it takes one run at a time and the rest
+  queue in the control plane.
+- Above 1 the runner takes that many runs at once, each in its own workspace
+  directory with its own clone, so runs cannot see each other's files.
+- The runner reports its capacity when it connects, and the dispatcher only
+  assigns a run to a runner with a free slot.
+- With several runners in an org, a run goes to any matching runner with a free
+  slot.
+
+**Queueing.** Runs are dispatched oldest first within an org, and orgs are
+served round-robin. While a run waits, its check run shows "queued" and why
+(no runner online, runner busy, org limit reached). A run that waits longer
+than the org's queue timeout, default 24 hours, is marked expired on the check
+run instead of running against a stale head.
+
+## Security
+
+- A PR is untrusted code and untrusted prompt input, and the harness executes
+  it. The runner therefore never holds a GitHub credential that can write.
+- Git tokens are installation tokens narrowed to one repository with contents
+  read, valid for at most an hour.
+- All GitHub writes happen in the control plane, after validating findings
+  (paths exist in the diff, size limits, comment count limits).
+- Runner, agent and job tokens are org-scoped and stored hashed.
+- App private keys, webhook secrets, OAuth secrets and org model credentials
+  are envelope-encrypted with an instance key supplied from a Kubernetes Secret
+  or KMS. Model credentials are write-only in the API and are decrypted only by
+  the model proxy.
+- Tunnel runners execute PR code on a personal machine. The runner docs must
+  say so, and the runner should support running each job in a container.
+
+## Data model
+
+```sql
+users(id, login, name, email, avatar_url, instance_admin, created_at)
+identities(provider, subject, user_id)             -- provider: github | dev
+sessions(id, user_id, token_hash, user_agent, created_at, last_seen_at,
+         expires_at)
+cli_logins(id, code_hash, machine_name, user_id NULL, approved_at,
+           expires_at)
+orgs(id, slug, name, max_concurrent_runs, created_at)
+memberships(org_id, user_id, role)
+invites(id, org_id, github_login, email, role, token_hash, expires_at)
+api_tokens(id, org_id, user_id, name, token_hash, last_used_at)
+
+code_provider_connections(id, org_id NULL, kind, base_url, name,
+                          config, enc_secrets)     -- GitHub: app_id, slug, client_id;
+                                                   -- secrets: private key, webhook and client secret
+installations(id, connection_id, org_id, external_id, account_name,
+              account_type, suspended_at)
+repositories(id, org_id, installation_id, external_id, full_name,
+             default_branch, enabled)
+
+providers(id, org_id, kind, name, config)          -- tunnel | agent | managed
+model_credentials(id, org_id, name, kind, base_url, enc_secret, created_by,
+                  last_used_at)
+usage(org_id, period, runs, cpu_seconds, model_requests)
+runners(id, org_id, provider_id, name, labels, harnesses, max_parallel,
+        status, registration_token_hash, registration_expires_at,
+        credential_hash, hostname, last_seen_at, version)
+runner_tunnels(runner_id, replica_addr, connected_at)
+
+prompts(id, org_id, name, version, body)
+skills(id, org_id, name, version, source, content)
+rules(id, org_id, repository_id NULL, name, priority, match, action, enabled)
+
+webhook_deliveries(id, connection_id, delivery_id UNIQUE, event, payload,
+                   received_at, processed_at)
+runs(id, org_id, repository_id, pr_number, base_sha, head_sha, trigger,
+     status, runner_id, config_snapshot, check_run_id, started_at,
+     finished_at, error)
+run_events(id, run_id, seq, kind, payload, created_at)
+findings(id, run_id, path, start_line, end_line, severity, body, suggestion,
+         github_comment_id)
+```
+
+`code_provider_connections.org_id` is null for the instance connection. The job queue uses
+[River](https://github.com/riverqueue/river) on the same database.
+
+## API
+
+The protobuf files in `api/proto/reagent/v1` are the single source of truth for
+the API. Go types, gRPC stubs, the REST gateway and the Swagger spec are all
+generated from them; nothing in the API surface is written by hand.
+
+Services:
+
+| Service | Covers | REST |
+|---|---|---|
+| `AuthService` | login, session, current user | yes |
+| `OrgService` | orgs, members, invites, API tokens | yes |
+| `CodeProviderService` | connections (GitHub Apps), installations, repositories | yes |
+| `HarnessProviderService` | harness providers, runners, model credentials | yes |
+| `ConfigService` | rules, prompts, skills | yes |
+| `RunService` | list, get, stream events, retry, cancel | yes |
+| `RunnerRegistrationService` | runner and agent registration | no, gRPC only |
+| `RunnerService` | served by runners over the tunnel | no, not on the public API |
+
+Generation uses `protoc` with four plugins, run by `make proto`:
+
+- `protoc-gen-go` and `protoc-gen-go-grpc` for messages and gRPC stubs.
+- `protoc-gen-grpc-gateway` for the REST reverse proxy.
+- `protoc-gen-openapiv2` for the Swagger (OpenAPI 2.0) spec, merged into one
+  `api/openapi/reagent.swagger.json`.
+
+Conventions:
+
+- REST routes are declared with `google.api.http` annotations on each RPC and
+  live under `/api/v1`. The `google/api` protos are vendored in
+  `third_party/`.
+- Summaries, tags, auth schemes and field descriptions for Swagger come from
+  `openapiv2` options and proto comments, so the spec is useful without manual
+  edits.
+- `protoc` and plugin versions are pinned in the repo and installed into
+  `hack/tools/bin`, so every developer and CI generate identical output.
+- Generated code is committed. CI runs `make proto` and fails on any diff.
+- The package is versioned (`reagent.v1`). Breaking changes go in a new
+  package, not in place.
+
+Serving:
+
+- The server exposes gRPC and the gateway on one port. The gateway runs
+  in-process and calls the gRPC services directly.
+- Swagger UI is served at `/swagger` and the raw spec at
+  `/api/v1/swagger.json`.
+- `RunService.StreamEvents` is server-streaming; through the gateway it arrives
+  as newline-delimited JSON. `RunnerService` is implemented by runners, not
+  by the server, so it is absent from the gateway and from Swagger.
+- The UI and the CLI use the same generated clients as third parties do.
+
+## UI
+
+Everything an org can configure is configurable in the web UI. The UI is a
+client of the public REST API and has no private endpoints, so anything it does
+can also be done from the CLI or a script.
+
+**Stack.** A React and TypeScript single-page app built with Vite. Its API
+client is generated from the Swagger spec, so it follows the protos. The build
+output is embedded in the server binary and served from `/`.
+
+**Sign-in.** Two kinds of identity provider: GitHub, and any OpenID Connect
+issuer (Dex, Keycloak, Okta, Entra ID). An instance can enable either or both.
+The GitHub steps below apply to OIDC with the issuer in place of GitHub; OIDC
+uses the authorization code flow with PKCE and a nonce. Local development runs
+Dex with fixed test users.
+
+1. "Sign in with GitHub" starts the OAuth web flow of the instance GitHub App.
+2. The callback creates or updates the user, creates the personal org on first
+   login, and sets a session cookie (HttpOnly, Secure, SameSite=Lax).
+3. Sessions are stored server-side and can be listed and revoked by the user.
+4. State-changing requests from the browser require a CSRF token.
+5. The CLI signs in through the browser too and receives an API token (see
+   CLI).
+
+The GitHub user token is kept only to verify installation access and is not
+used to act on repositories. A user who signed in through OIDC has no GitHub
+identity, so binding an installation of the instance app asks them to
+authorize with GitHub once at that point.
+
+**Onboarding.** First sign-in lands in a four-step wizard, which is the
+"shortest path" goal made concrete:
+
+1. Install the GitHub App and pick repositories.
+2. Choose how to bring a harness: device runner, cluster agent, or model
+   credentials. Each shows the one command or form it needs.
+3. Wait for the runner to connect, or for the credential to validate.
+4. Pick an open PR and run the first review.
+
+**Pages.**
+
+| Page | What it does |
+|---|---|
+| Runs | Runs across the org with status and queue reason; live harness log and findings for one run; retry and cancel |
+| Repositories | Enable or disable repos, per-repo rule overrides, link to recent runs |
+| Providers | Create providers; issue and revoke runner and agent tokens; runner status, labels and `max_parallel` |
+| Model credentials | Add, test, rotate and delete credentials for the managed provider; values are never shown again |
+| Rules | Create and order rules; a preview shows which rule would match a given PR |
+| Prompts | Edit versioned prompts with a rendered preview against a real PR |
+| Skills | Upload or link skill bundles and browse their files |
+| GitHub Apps | Installations of the instance app; create or register an org-owned app; permission check results |
+| Members | Invite, change role, remove; pending invites |
+| Org settings | Concurrency limit, queue timeout, fork policy, usage |
+| Account | Profile, sessions, API tokens |
+| Instance admin | Signup policy, orgs, instance app, shared providers; instance admins only |
+
+An org switcher is always visible, and every URL includes the org slug so
+links can be shared.
+
+## CLI
+
+`reagent` is the same binary as the server, runner and agent. As a CLI it talks
+to the gRPC API with the generated clients and covers everything the UI does.
+
+**Login.** One flow that works on a desktop and over SSH:
+
+1. `reagent login [--server URL]` asks the server for a login request and
+   prints a URL and a short code, opening the browser when it can.
+2. The user signs in with GitHub in the browser if needed, sees the code and
+   the machine name, and approves.
+3. The CLI, which has been polling, receives an API token named after the
+   machine. It appears under Account in the UI and can be revoked there.
+
+The server defaults to the hosted service. For CI, `REAGENT_TOKEN` and
+`REAGENT_SERVER` replace login.
+
+**Configuration.** `~/.config/reagent/config.yaml` holds named contexts, each
+with a server URL and a current org, so one machine can use the hosted service
+and a self-hosted instance. Tokens go in the OS keychain, with a `0600` file as
+fallback.
+
+**Commands.**
+
+| Command | Purpose |
+|---|---|
+| `login`, `logout`, `whoami` | Session |
+| `context list\|use` | Switch server |
+| `org list\|use\|create`, `org member list\|invite\|remove` | Orgs and members |
+| `repo list\|enable\|disable` | Repositories |
+| `provider list\|create\|delete` | Providers |
+| `runner list\|create\|update\|delete` | Same as "Create runner" in the UI; prints the registration token |
+| `runner start --token` | Register on first start, then run the runner on this machine |
+| `agent install` | Print or apply the manifests for a cluster agent |
+| `credential add\|test\|rotate\|delete` | Model credentials for the managed provider |
+| `apply -f`, `get`, `delete` | Rules, prompts and skills as YAML files |
+| `run list\|get\|logs -f\|retry\|cancel` | Inspect and control runs |
+| `review <pr-url>` | Trigger a review and follow it |
+
+`runner start` does not need `reagent login`. It takes the registration token
+from "Create runner" and registers itself (see Runner registration).
+
+Rules, prompts and skills use one YAML format shared by `apply -f`, the
+`.reagent/` directory in a repository and the UI's export, so configuration can
+move between them unchanged.
+
+All listing commands accept `-o table|json|yaml`.
+
+## Deployment and development
+
+Kubernetes is the one deployment target. A Helm chart in `deploy/chart` is used
+by the hosted service, by self-hosters and by local development.
+
+Local development uses Tilt on a kind cluster:
+
+- Builds the server image with live update so Go changes reload in place.
+- Deploys the Helm chart with dev values and an in-cluster Postgres.
+- Runs migrations as a Tilt resource.
+- Runs the UI dev server with hot reload.
+- Starts a webhook tunnel as a `local_resource` so a development GitHub App
+  can reach the cluster, and prints the URL to put in the app.
+- Starts one tunnel runner, one cluster agent and the model proxy against the
+  dev instance, so all three providers are exercised on every change.
+
+## Repository layout
+
+```
+api/proto/reagent/v1/ protobuf definitions (source of truth)
+api/gen/              generated Go, gRPC and gateway code
+api/openapi/          generated Swagger spec
+third_party/          vendored google/api and openapiv2 protos
+hack/tools/           pinned protoc and plugins
+cmd/reagent/          single binary: server, runner, agent, CLI
+pkg/cli/              commands
+pkg/client/           gRPC client dialing
+pkg/server/           API services, sign-in, tunnel endpoint
+pkg/tunnel/           reverse dialer
+pkg/codeprovider/     provider interface; github/ implementation
+pkg/dispatch/         queue, harness provider interface, providers
+pkg/runner/           runner and harness adapters
+pkg/store/            Postgres access and migrations
+ui/                   web UI
+deploy/chart/         Helm chart
+Tiltfile
+```
+
+## Milestones
+
+1. Skeleton: Helm chart, Tiltfile, Postgres, protos, login, orgs and members.
+2. Instance app through the manifest flow, installation binding, webhook
+   ingest, repository sync.
+3. Runner with the tunnel provider and the Claude Code adapter. First review
+   posted end to end with the default rule.
+4. Org-owned GitHub Apps.
+5. Rules, prompts and skills with layering and `.reagent/`.
+6. Agent provider with the cluster agent.
+7. Managed provider: model credentials, model proxy, sandboxed runtime, quotas.
+8. Codex and OpenCode adapters, comment follow-ups, UI polish.
+
+## Implementation status
+
+Built and verified locally (binary against Postgres, and under Tilt on kind):
+
+- Single binary with `server`, `runner start`, `login`, `whoami`, `org`,
+  `runner`, `context` commands, and the web UI embedded.
+- Protos, `make proto` with pinned protoc and plugins, REST gateway, Swagger.
+- Sign-in through OIDC (verified against Dex), the development login, and
+  GitHub OAuth (written but not yet run against GitHub), sessions, CSRF protection, API tokens,
+  CLI login.
+- Orgs, personal org on first sign-in, members and roles.
+- Runners: create in the UI or CLI, single-use registration, credential,
+  reverse-dialed tunnel, online status, revocation.
+- UI: sign-in, org switcher, runners, members, account, CLI approval.
+- Helm chart, Tiltfile with live update, a Dex sidecar and a dev runner.
+
+- Code provider connections, installations, repositories and webhooks for
+  GitHub, verified against github.com.
+- The review pipeline: queue, dispatcher, `Execute` on the runner, the Claude
+  Code adapter, review posting and status checks. Each piece is verified; see
+  TODO.md for what has and has not run against GitHub.
+
+Where the build departs from the design above:
+
+- The queue is the `runs` table claimed with `SKIP LOCKED`, not River.
+- A run is cancelled by the control plane ending its `Execute` call, which
+  makes the runner kill the harness. There is no separate `Cancel` RPC yet.
+- The harness is confined to reading the checkout and running read-only git
+  commands. It cannot edit files or run the project's code or tests. The
+  design assumed a harness that can run code; allowing that needs the
+  container isolation for device runners first.
+- The harness loads only the runner user's own settings. Settings, hooks and
+  MCP servers in the checkout are ignored, because the checkout is the pull
+  request.
+- Runs log by polling `ListRunLog`, not a server stream.
+
+- Rules, prompts and skills at org level. Rules are an ordered list where the
+  first enabled match decides, instead of layered merging. A prompt is the
+  "what to look for" part only; the server wraps it in a fixed frame holding
+  the diff instructions, the safety rules and the answer format. Skills are
+  written to a directory beside the checkout and announced in the prompt,
+  which works for any harness, instead of being installed into a
+  harness-specific skills directory. From the repository only
+  `.reagent/review.md` on the base branch is read.
+
+- Model credentials, ahead of the managed provider they were designed for. An
+  org stores an endpoint and key; a rule or the org default selects one; the
+  control plane sends it to the org's own runner for the duration of a run,
+  and the runner hands it to the harness through its environment. This is the
+  direct "secret to your AI factory" model, without the model proxy: the proxy
+  remains the plan for the managed provider, where the harness runs on shared
+  infrastructure. Safeguards in place: the secret is sealed at rest and never
+  returned by the API, changing a credential's endpoint requires entering the
+  key again, the runner strips its machine's own model settings before
+  applying the org's, and it removes the secret from every log line, finding
+  and error it sends back.
+- Org settings (name, concurrency limit, queue timeout) and org deletion.
+
+- The cluster agent (the "agent provider"). It departs from the design in one
+  way that removed most of the work: the pod does not dial the control plane
+  with a job token. The agent is a runner like any other, and the pod talks
+  only to the agent, inside the cluster: it collects its job with a
+  single-use token over TLS pinned to that agent's certificate, and reports
+  back the same way. The control plane needed no change and never issues
+  credentials to pods. A pod gets no service account token, runs non-root on
+  a read-only root filesystem, and is deleted when the run ends or is
+  cancelled.
+
+Not built yet, in order: the managed provider; more harness adapters;
+instance-level and in-repository rules.
+
+Known gaps in what is built:
+
+- Tunnels are held in memory per replica; routing between replicas
+  (`runner_tunnels`) is not implemented, so run one replica.
+- Row-level security does not cover `orgs` and `memberships`, which are read
+  to decide a request's scope, nor the per-user tables. It relies on session
+  state, so it does not work behind a connection pooler in transaction mode.
+- CLI tokens are stored in a `0600` file, not the OS keychain.
+- Members are added by login of a user who has already signed in; invites are
+  not implemented. Sessions cannot be listed or revoked in the UI.
+- Swagger UI loads its assets from a CDN.
+
+## Open questions
+
+- What does the free tier of the managed provider allow, given the service
+  pays for that compute?
+- Which credential kinds does the managed provider accept in v1?
+- Skill storage: database blobs are simple, a git reference is easier to
+  version. Support both, or pick one for v1?
+- Should tunnel runners be required to isolate each job in a container, or is
+  that opt-in?

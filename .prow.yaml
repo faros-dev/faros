@@ -1,0 +1,83 @@
+# Prow jobs for this repository, served at https://prow-dev.railgrid.ai.
+# Prow reads this file from the pull request's own HEAD, so a PR that changes
+# it is tested with its own version. Runbook: hack/ci/prow/README.md.
+#
+# Every job runs `hack/ci/prow/job.sh <job>` in the CI image railgrid/railgrid
+# publishes (its hack/ci/prow/image/): Go, Node, helm, Postgres and Docker.
+# protoc and its plugins are pinned by the Makefile and installed into
+# hack/tools/.
+#
+# No job is `optional`, so Tide does not merge past a red one. An approver can
+# waive a job on one PR with `/override <context>`.
+#
+# The image job carries the label preset-dind-enabled and runs PRIVILEGED on
+# the shared cluster nodes. Prow tests a PR from outside the railgrid org only
+# after an org member comments /ok-to-test: read the diff first, this file and
+# hack/ci/prow/ included.
+#
+# Every job has a CPU limit equal to its request, and a memory limit; the
+# nodes also run the dev platform. Do not remove them.
+presubmits:
+  # make verify: generated code, gofmt, vet, chart lint, UI build, all tests.
+  - name: pull-reagent-verify
+    skip_if_only_changed: '^docs/|\.md$'
+    clone_uri: git@github.com:railgrid/reagent.git
+    branches:
+      - ^main$
+    decoration_config:
+      timeout: 30m
+      # The repository is private: clonerefs clones over SSH with a read-only
+      # deploy key (Secret reagent-clone-key in test-pods, see
+      # hack/ci/prow/README.md) and checks GitHub's host key against these.
+      ssh_key_secrets:
+        - reagent-clone-key
+      ssh_host_fingerprints:
+        - github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+    spec:
+      containers:
+        - image: ghcr.io/railgrid/railgrid-ci:v3
+          command:
+            - runner.sh
+          args:
+            - hack/ci/prow/job.sh
+            - verify
+          resources:
+            requests:
+              cpu: "4"
+              memory: 6Gi
+            limits:
+              cpu: "4"
+              memory: 8Gi
+
+  # make image: the production Dockerfile builds and the binary starts.
+  - name: pull-reagent-image
+    skip_if_only_changed: '^docs/|\.md$'
+    clone_uri: git@github.com:railgrid/reagent.git
+    branches:
+      - ^main$
+    labels:
+      preset-dind-enabled: "true"
+    decoration_config:
+      timeout: 30m
+      # See pull-reagent-verify.
+      ssh_key_secrets:
+        - reagent-clone-key
+      ssh_host_fingerprints:
+        - github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+    spec:
+      containers:
+        - image: ghcr.io/railgrid/railgrid-ci:v3
+          command:
+            - runner.sh
+          args:
+            - hack/ci/prow/job.sh
+            - image
+          securityContext:
+            privileged: true
+          resources:
+            requests:
+              cpu: "4"
+              memory: 6Gi
+            limits:
+              cpu: "4"
+              memory: 8Gi

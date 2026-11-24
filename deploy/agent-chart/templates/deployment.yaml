@@ -1,0 +1,123 @@
+{{- if and .Values.registrationToken (not .Values.registrationTokenSecret) }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "agent.tokenSecret" . }}
+  labels:
+    {{- include "agent.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  token: {{ .Values.registrationToken | quote }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "agent.name" . }}
+  labels:
+    {{- include "agent.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "agent.selector" . | nindent 4 }}
+  ports:
+    - name: pods
+      port: 8443
+      targetPort: pods
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "agent.name" . }}
+  labels:
+    {{- include "agent.labels" . | nindent 4 }}
+    app.kubernetes.io/component: agent
+spec:
+  # One agent is one runner. For more capacity raise the runner's "max
+  # parallel" in reagent; for a second agent, install a second release with
+  # its own runner.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "agent.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "agent.selector" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "agent.name" . }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: agent
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: REAGENT_SERVER
+              value: {{ required "server is required: the URL of your reagent server" .Values.server | quote }}
+            {{- if or .Values.registrationToken .Values.registrationTokenSecret }}
+            - name: REAGENT_RUNNER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "agent.tokenSecret" . }}
+                  key: token
+            {{- end }}
+            - name: REAGENT_AGENT_NAME
+              value: {{ include "agent.name" . | quote }}
+            - name: REAGENT_AGENT_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: REAGENT_AGENT_STATE_SECRET
+              value: {{ .Values.credentialSecret | quote }}
+            - name: REAGENT_AGENT_ADVERTISE_URL
+              value: "https://{{ include "agent.name" . }}.{{ .Release.Namespace }}.svc:8443"
+            - name: REAGENT_RUNNER_IMAGE
+              value: "{{ .Values.runner.image.repository }}:{{ .Values.runner.image.tag | default .Chart.AppVersion }}"
+            {{- with .Values.runner.imagePullSecrets }}
+            - name: REAGENT_POD_IMAGE_PULL_SECRETS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with .Values.runner.envFromSecret }}
+            - name: REAGENT_POD_ENV_FROM_SECRET
+              value: {{ . | quote }}
+            {{- end }}
+            - name: REAGENT_POD_CPU_REQUEST
+              value: {{ .Values.runner.resources.requests.cpu | quote }}
+            - name: REAGENT_POD_MEMORY_REQUEST
+              value: {{ .Values.runner.resources.requests.memory | quote }}
+            - name: REAGENT_POD_CPU_LIMIT
+              value: {{ .Values.runner.resources.limits.cpu | quote }}
+            - name: REAGENT_POD_MEMORY_LIMIT
+              value: {{ .Values.runner.resources.limits.memory | quote }}
+            {{- with .Values.runner.runtimeClassName }}
+            - name: REAGENT_POD_RUNTIME_CLASS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if .Values.runner.nodeSelector }}
+            - name: REAGENT_POD_NODE_SELECTOR
+              value: {{ $pairs := list }}{{ range $k, $v := .Values.runner.nodeSelector }}{{ $pairs = append $pairs (printf "%s=%s" $k $v) }}{{ end }}{{ join "," $pairs | quote }}
+            {{- end }}
+          args:
+            - agent
+            - --pod-start-timeout={{ .Values.runner.startTimeout }}
+          ports:
+            - name: pods
+              containerPort: 8443
+          readinessProbe:
+            tcpSocket:
+              port: pods
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}

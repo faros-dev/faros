@@ -1,0 +1,62 @@
+import { useEffect, useState } from "react";
+import type { Run, RunStatus, RunTrigger } from "../api";
+import { parseTime } from "./time";
+
+const STATUS: Record<string, { label: string; className: string }> = {
+  STATUS_QUEUED: { label: "Queued", className: "badge-offline" },
+  STATUS_RUNNING: { label: "Running", className: "badge-running" },
+  STATUS_SUCCEEDED: { label: "Succeeded", className: "badge-online" },
+  STATUS_FAILED: { label: "Failed", className: "badge-failed" },
+  STATUS_CANCELLED: { label: "Cancelled", className: "badge-offline badge-plain" },
+  STATUS_SUPERSEDED: { label: "Superseded", className: "badge-offline badge-plain" },
+};
+
+export function RunStatusBadge({ status }: { status: RunStatus | undefined }) {
+  const s = (status && STATUS[status]) || { label: "Unknown", className: "badge-offline badge-plain" };
+  return <span className={`badge ${s.className}`}>{s.label}</span>;
+}
+
+/** A run that can still change: it is waiting for a runner or being reviewed. */
+export function isActive(status: RunStatus | undefined): boolean {
+  return status === "STATUS_QUEUED" || status === "STATUS_RUNNING";
+}
+
+const TRIGGER: Record<string, string> = {
+  TRIGGER_WEBHOOK: "Pull request",
+  TRIGGER_MANUAL: "Manual",
+  TRIGGER_RETRY: "Retry",
+  TRIGGER_COMMENT: "Comment",
+};
+
+export function triggerLabel(trigger: RunTrigger | undefined): string {
+  return (trigger && TRIGGER[trigger]) || "—";
+}
+
+export function shortSha(sha: string | undefined): string {
+  return sha ? sha.slice(0, 7) : "";
+}
+
+/** The current time, refreshed every second while `active`, so running durations tick. */
+export function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+  return now;
+}
+
+/** How long the review took, or has been taking so far. Empty before it starts. */
+export function runDuration(run: Run, now: number): string {
+  const start = parseTime(run.startedAt);
+  if (!start) return "";
+  const end = parseTime(run.finishedAt)?.getTime() ?? (run.status === "STATUS_RUNNING" ? now : undefined);
+  if (end === undefined) return "";
+  const seconds = Math.max(0, Math.round((end - start.getTime()) / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`;
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+}

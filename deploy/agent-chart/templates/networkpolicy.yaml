@@ -1,0 +1,81 @@
+{{- if .Values.networkPolicy.enabled }}
+# Review pods read untrusted code. Nothing may connect to them, and they may
+# connect only to DNS, the agent, and the public internet.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "agent.name" . }}-run-pods
+  labels:
+    {{- include "agent.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/managed-by: reagent-agent
+      app.kubernetes.io/component: reagent-run
+  policyTypes: ["Ingress", "Egress"]
+  ingress: []
+  egress:
+    # Cluster DNS.
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # The agent, to collect the job and report.
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "agent.selector" . | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 8443
+    # The internet: the code provider and a hosted model API. Private and
+    # link-local ranges are excluded, which keeps review pods away from other
+    # workloads, the node and cloud metadata endpoints.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+      ports:
+        - protocol: TCP
+          port: 443
+    {{- with .Values.networkPolicy.allowPrivateCIDRs }}
+    - to:
+        {{- range . }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+    {{- end }}
+---
+# Only review pods may connect to the agent's pod port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "agent.name" . }}
+  labels:
+    {{- include "agent.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "agent.selector" . | nindent 6 }}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/managed-by: reagent-agent
+              app.kubernetes.io/component: reagent-run
+      ports:
+        - protocol: TCP
+          port: 8443
+{{- end }}

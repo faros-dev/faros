@@ -1,0 +1,223 @@
+# TODO
+
+Where the build stands against [DESIGN.md](DESIGN.md). Last updated 2026-11-24.
+
+**Status in one line:** the control plane, sign-in, orgs, runners and the
+tunnel work end to end. The GitHub App is created, installed and delivering
+webhooks against real GitHub. Reviews work end to end: two have run on a real
+pull request and posted to GitHub. The cluster agent is built but has not run
+a real review. What remains is the managed provider, getting CI and releases
+live, hardening, and convenience.
+
+**Nothing is committed.** The whole tree is uncommitted and
+`github.com/railgrid/reagent` is still empty; how the first push happens is
+undecided (see Open decisions).
+
+**Not re-verified since the last large change:** no review has run since
+row-level security went in on 2026-11-24. The API, the runner tunnel and the
+dispatcher's polling work under it; a review end to end, and one started by a
+webhook, have not been run.
+
+Legend: `[x]` done and verified, `[~]` written but not verified or partial,
+`[ ]` not started.
+
+## 1. Foundation
+
+- [x] Single `reagent` binary: server, runner, CLI, embedded UI
+- [x] Protos in `api/proto/reagent/v1`, `make proto` with pinned protoc and plugins
+- [x] gRPC and REST gateway on one port
+- [x] Swagger spec generated and served at `/swagger`
+- [x] Postgres store with embedded migrations
+- [x] Helm chart
+- [x] Tiltfile: kind, live update, in-cluster Postgres, Dex, dev runner
+- [x] Production `Dockerfile`: server image and runner image both build and start
+- [x] `make verify`: generated code is current, gofmt, vet, chart lint, UI build, all tests
+- [x] Store tests against a real Postgres (`make test-db`), including a guard against two migrations sharing a number
+- [~] CI on Prow: `.prow.yaml`, `hack/ci/prow/`, `OWNERS` here; onboarding change prepared in a worktree of `railgrid/ops` (branch `prow-reagent`). Not live: nothing is committed or pushed, the deploy key and its Secret are not created, and the Prow GitHub App is not installed on the repository
+- [ ] Release pipeline: publish the two images and the two charts (the agent install command shown in the UI points at a chart that is not published yet)
+- [ ] Swagger UI assets served locally instead of from a CDN
+
+## 2. Sign-in and tenancy
+
+- [x] OIDC sign-in, verified against Dex
+- [x] Development login (`--dev`)
+- [~] GitHub OAuth sign-in (written, never run against GitHub)
+- [x] Sessions, CSRF protection, logout
+- [x] API tokens: list and revoke
+- [x] Personal org on first sign-in; create more orgs
+- [x] Members and roles (owner, admin, member); last-owner protection
+- [x] Tenant isolation in the store and service layers
+- [ ] Invites (members are added by login of someone who has signed in)
+- [ ] List and revoke browser sessions
+- [ ] Instance admin: signup policy (open, allowlist, invite-only), org list
+- [x] Postgres row-level security as a second isolation barrier: policies on every tenant table, API requests confined to the organization they name (tested as a superuser and as an ordinary table owner)
+- [ ] Row-level security on `orgs` and `memberships` (needs a per-user scope; they are read before a request has an organization)
+- [ ] Row-level security on per-user tables (sessions, API tokens)
+- [ ] A review end to end under row-level security, by hand and from a webhook
+- [ ] Test the startup error for a database user without `CREATEROLE` and no `reagent_tenant` role (written, not exercised)
+- [ ] Row-level security with a transaction-mode pooler (the scope is session state today; needs `SET LOCAL` per transaction)
+- [x] Per-org concurrency limit enforced
+- [x] Org settings: name, concurrency limit, queue timeout (owners)
+- [x] Delete an organization, with slug confirmation; a personal org cannot be deleted
+
+## 3. Runners and tunnel
+
+- [x] Create runner in UI or CLI; single-use registration token, one-hour expiry
+- [x] Runner self-registers and stores its credential
+- [x] Reverse-dialed tunnel over WebSocket; control plane calls the runner
+- [x] Online status, heartbeat, reconnect with backoff
+- [x] Revoke: deleting a runner drops its tunnel and rejects its credential
+- [x] Harness detection on the runner (claude-code, codex, opencode)
+- [x] Edit a runner (name, labels, max parallel) in the UI, the API and `reagent runner update`
+- [ ] Tunnel routing between server replicas (`runner_tunnels`); one replica only until then
+- [ ] Run each job in a container on device runners
+
+## 4. Code provider: GitHub App  ← working against real GitHub
+
+Verified on 2026-11-23 against github.com: the instance app was created
+through the manifest flow, installed on an organization with one selected
+repository, and GitHub's `ping` and `installation` webhooks arrived through
+the relay and passed signature verification.
+
+- [x] `CodeProviderService` protos: connections, installations, repositories, deliveries
+- [x] Secrets encrypted at rest with an instance key (`--encryption-key`)
+- [x] Webhook endpoint `/webhooks/github`: app lookup, signature check, dedupe
+- [x] Enable and disable reviews per repo
+- [x] UI: GitHub Apps and Repositories pages
+- [x] Instance GitHub App through the manifest flow
+- [x] Install flow; binding an installation to an org after checking with GitHub that the user can access it
+- [x] GitHub authorization at install time, which also covers users who signed in through OIDC
+- [x] Repository sync from GitHub
+- [x] Webhook relay in Tilt (`make dev-webhook-relay`, through smee.io)
+- [~] Webhook handling for uninstall, repository changes and pull requests (verified with signed test deliveries only; no real pull request event yet)
+- [~] Org-owned GitHub App (same code path as the instance app, not run)
+- [~] GitHub sign-in through the instance app, with no extra configuration (not run)
+- [~] Connect an existing GitHub App by pasting its credentials (rejections verified against GitHub; a successful connect of a second real app not run)
+- [x] Replace a connected app's private key, client credentials or webhook secret; saving also re-reads its name from GitHub
+- [ ] `codeprovider` Go interface (only the GitHub package exists; extract it with the second provider or the review flow)
+- [x] Permission, event and webhook URL check on a connected app, and on what each installation has accepted (verified against the dev app)
+- [ ] Pagination on repositories and deliveries
+- [ ] Store webhook payloads for asynchronous processing
+
+## 5. First review  ← working against real GitHub
+
+Verified on 2026-11-23: two reviews of railgrid/railgrid#1201 ran end to end
+on the dev runner, one started by hand and one by a `/review` comment. Each
+cloned through the tunnel, took about 70 seconds, and posted a review with an
+inline comment and a status check. Not yet seen: a review started by a
+`pull_request` webhook (opening or pushing to a pull request).
+
+- [x] Job queue on Postgres (the `runs` table with `SKIP LOCKED`; River not needed)
+- [x] Runs, run log and findings tables; `RunService`
+- [x] Dispatcher: pick a runner in the org with a free slot (verified with seeded runs)
+- [x] `Execute` on the runner: clone, check out the PR head, run the harness (verified against a local repository)
+- [x] Claude Code adapter with the findings JSON contract (verified with the real CLI on a tiny repository)
+- [x] Harness confined to reading the checkout and read-only git; git token not reachable by it
+- [x] Built-in default prompt
+- [x] Short-lived read-only clone token per run, limited to one repository
+- [x] Post one review with inline comments; findings off the diff go in the summary
+- [x] Status check on the commit: queued, in progress, completed
+- [x] UI: Runs page with live log and findings
+- [~] Review started by a `pull_request` webhook (verified with signed test deliveries only)
+- [ ] CLI: `run list|get|logs|retry|cancel`, `review <pr-url>`
+
+## 6. Concurrency and resilience
+
+- [x] One active run per PR; a new push stops it and marks it superseded
+- [x] Queued runs for a PR collapse to the latest commit
+- [x] `max_parallel` on runners, each run in its own workspace
+- [x] Per-org concurrency limit enforced
+- [x] Queue reason on the run ("no runner online", "all runners are busy", ...)
+- [x] Cancel a run from the UI or API; stops the harness on the runner
+- [x] Runner disconnects mid-run: requeue, fail after three attempts
+- [x] Fork and draft PRs are not reviewed automatically; a fork PR can be started by hand
+- [x] Queue timeout per org: a review that waits too long is given up and its check completed
+- [ ] Queue reason shown on the check run
+- [ ] Cancel active runs when a pull request is closed
+- [ ] `Attach`: resume a run's event stream after a reconnect (a server restart requeues running runs instead)
+- [x] `/review` comment starts a review, with the rest of the comment as a note for the reviewer; on a fork PR it is the approval (run once against GitHub on a same-repository PR; the fork case is not run)
+
+## 7. Org-owned GitHub Apps
+
+- [~] Register an org's own app through the manifest flow (same code path as the instance app, not run)
+- [x] Webhook routing per app, by the app ID header
+- [~] GitHub Enterprise Server base URL (in the API, not in the UI, never run)
+
+## 8. Rules, prompts, skills
+
+The API is verified end to end, including the preview against real GitHub. No
+review has run with a custom prompt or a skill yet; the two real reviews in
+section 5 used the built-in instructions.
+
+- [x] `ConfigService` protos and tables
+- [x] Rules: ordered, first enabled match decides; match on repository, base branch and changed paths
+- [x] Rule actions: skip, prompt, skills, review drafts, runner labels
+- [x] Runner labels honoured by the dispatcher, with a queue reason when no runner has them
+- [x] Versioned prompts; every saved text is kept
+- [x] Prompt frame fixed by the server: custom text changes what is looked for, not the answer format or the safety rules
+- [x] `.reagent/review.md` from the base branch appended to the instructions
+- [x] Skills: validated bundles, written beside the checkout on the runner and announced to the harness
+- [x] Config snapshot stored on each run (rule, prompt name and version, skills, labels, full prompt)
+- [x] Preview: which rule decides for a pull request and the exact prompt
+- [~] UI: Rules, Prompts, Skills pages (Rules page renders; forms not clicked through)
+- [ ] `reagent apply -f` with a shared YAML format
+- [ ] `.reagent/` beyond `review.md`: rules and skills in the repository
+- [ ] Instance-level default rules and prompts
+- [ ] Rule match on labels and author; harness choice once a second adapter exists
+- [ ] Read or restore earlier prompt versions through the API
+- [ ] Conflict detection when two admins edit the same rule or prompt
+
+## 9. Agent provider (tenant's cluster)
+
+The agent is an ordinary runner to the control plane, so nothing changed
+there. It starts a pod per review, hands the job over inside the cluster and
+relays the result. Verified with a fake cluster in tests and by installing the
+chart in kind (registers, shows online, survives a restart on its stored
+credential). Not yet seen: a real review running in a pod.
+
+- [x] `reagent agent`: registers like a runner, credential kept in a Secret, starts a pod per run and deletes it afterwards
+- [x] Pod collects its job from the agent with a single-use token over TLS pinned to that agent, and reports back
+- [x] Pod lockdown: no service account token, non-root, read-only root filesystem, no capabilities, deadline, optional RuntimeClass
+- [x] Failure paths: pod cannot start, pod dies mid-run, run cancelled (pod deleted)
+- [x] Runner image with git and the pinned harness (`make image-runner`)
+- [x] Helm chart `deploy/agent-chart` with namespaced RBAC and a NetworkPolicy for review pods
+- [x] Model key from a Secret in the tenant's cluster (`runner.envFromSecret`), as an alternative to a model credential
+- [x] "Create runner" shows the agent install command next to the device command
+- [~] Cluster agent in the Tilt setup (`cluster-agent` resource, started by hand; script written, not run end to end)
+- [ ] A real review in a pod
+- [ ] NetworkPolicy checked on a cluster that enforces it (kind's default network does not)
+- [ ] Let the harness run the project's tests in agent pods, now that they are isolated
+
+## 10. Managed provider (the service's cluster)
+
+- [x] Model credentials: stored encrypted, write-only API, rotate, one default per org
+- [x] Model credentials used by the org's own runners today: chosen by rule or org default, sent for the duration of a run, scrubbed from everything the runner sends back (tested with a fake harness; not run against a real endpoint)
+- [ ] Test a credential before saving (deliberately not done from the server; needs a probe through a runner)
+- [ ] `reagent proxy`: per-run token in, org credential attached on the way out
+- [ ] Sandboxed runtime, dedicated node pool, namespace per org
+- [ ] Egress limited to code provider, proxy and control plane
+- [ ] Per-org compute limits and free-tier budget; usage table
+- [~] UI: Model credentials and Settings pages (both render; forms not clicked through)
+
+## 11. Later
+
+- [ ] Codex and OpenCode adapters
+- [ ] Follow-up runs from a comment that mentions the bot
+- [ ] Onboarding wizard
+- [ ] CLI tokens in the OS keychain
+- [ ] Second code provider (GitLab or Gitea)
+- [ ] Hosted service: domain, default `--server` in the CLI
+
+## Open decisions
+
+- How the first push to the empty `railgrid/reagent` happens, and whether the
+  `prow-reagent` change in `railgrid/ops` is committed. CI cannot go live
+  before both, plus the deploy key, its `reagent-clone-key` Secret and the
+  Prow GitHub App installed on the repository.
+- Free tier of the managed provider: what it allows, given the service pays
+  for that compute.
+- Which model credential kinds come after Anthropic-compatible endpoints (Bedrock, Vertex, OpenAI-compatible for other harnesses).
+- Skills stored in the database, referenced from git, or both.
+- Whether device runners must isolate each job in a container.
+- Tunnel library: keep the in-repo implementation or reuse kedge's.
+- Webhook reachability for self-hosters without a public URL.

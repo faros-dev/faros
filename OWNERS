@@ -1,0 +1,8 @@
+# Prow (https://prow-dev.railgrid.ai) reads this file. A pull request merges
+# once it carries the `approved` label and every check is green; `approved`
+# takes a /approve comment from one of the approvers below, on their own pull
+# requests too. See hack/ci/prow/README.md.
+approvers:
+  - mjudeikis
+reviewers:
+  - mjudeikis

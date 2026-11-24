@@ -1,0 +1,60 @@
+# The reagent server this agent belongs to.
+server: ""
+
+# Single-use registration token from "Create runner". Needed for the first
+# install only: the agent exchanges it for a credential and keeps that in the
+# Secret named below. It can be removed from your values afterwards.
+registrationToken: ""
+# Name of a Secret with a `token` key, instead of the value above.
+registrationTokenSecret: ""
+
+# Secret the agent keeps its credential in. Created by the agent.
+credentialSecret: reagent-agent-credential
+
+image:
+  # The agent itself: the same image as the server.
+  repository: ghcr.io/railgrid/reagent
+  tag: ""          # defaults to the chart appVersion
+  pullPolicy: IfNotPresent
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# The pod started for each review.
+runner:
+  image:
+    # Must contain reagent and the harness: `make image-runner`.
+    repository: ghcr.io/railgrid/reagent-runner
+    tag: ""        # defaults to the chart appVersion
+  imagePullSecrets: []
+  # Name of a Secret in this namespace whose keys become environment variables
+  # of each review, for example ANTHROPIC_API_KEY (and ANTHROPIC_BASE_URL for
+  # a gateway). With this the model key never leaves your cluster. Leave empty
+  # when the organization supplies a model credential from reagent instead.
+  envFromSecret: ""
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 4Gi
+  # RuntimeClass for review pods, for example gvisor. Review pods read
+  # untrusted code; a sandboxed runtime is recommended where available.
+  runtimeClassName: ""
+  nodeSelector: {}
+  # How long a review pod may take to be scheduled, pull its image and start.
+  startTimeout: 5m
+
+# What review pods may reach. They read untrusted code, so by default they
+# can reach DNS, the agent, and the public internet (the code provider and a
+# hosted model API), and nothing inside the cluster or on private networks.
+networkPolicy:
+  enabled: true
+  # Private destinations review pods may also reach, for example a model
+  # gateway inside your network. Each entry is an ipBlock CIDR.
+  allowPrivateCIDRs: []

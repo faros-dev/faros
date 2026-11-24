@@ -1,0 +1,58 @@
+import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
+import { AppShell } from "./components/AppShell";
+import { Account } from "./pages/Account";
+import { CLILogin } from "./pages/CLILogin";
+import { GitHubApps } from "./pages/GitHubApps";
+import { Home } from "./pages/Home";
+import { Login } from "./pages/Login";
+import { Members } from "./pages/Members";
+import { ModelCredentials } from "./pages/ModelCredentials";
+import { NewOrg } from "./pages/NewOrg";
+import { Prompts } from "./pages/Prompts";
+import { Repositories } from "./pages/Repositories";
+import { RunDetail } from "./pages/RunDetail";
+import { Runners } from "./pages/Runners";
+import { Rules } from "./pages/Rules";
+import { Runs } from "./pages/Runs";
+import { Settings } from "./pages/Settings";
+import { Skills } from "./pages/Skills";
+
+function NotFound() {
+  return (
+    <div className="empty">
+      <h1>Page not found</h1>
+      <p className="muted">Nothing lives at this address.</p>
+      <Link className="btn" to="/">
+        Go home
+      </Link>
+    </div>
+  );
+}
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route element={<AppShell />}>
+          <Route path="/" element={<Home />} />
+          <Route path="/orgs/new" element={<NewOrg />} />
+          <Route path="/orgs/:org/runs" element={<Runs />} />
+          <Route path="/orgs/:org/runs/:id" element={<RunDetail />} />
+          <Route path="/orgs/:org/rules" element={<Rules />} />
+          <Route path="/orgs/:org/prompts" element={<Prompts />} />
+          <Route path="/orgs/:org/skills" element={<Skills />} />
+          <Route path="/orgs/:org/runners" element={<Runners />} />
+          <Route path="/orgs/:org/repositories" element={<Repositories />} />
+          <Route path="/orgs/:org/github-apps" element={<GitHubApps />} />
+          <Route path="/orgs/:org/model-credentials" element={<ModelCredentials />} />
+          <Route path="/orgs/:org/members" element={<Members />} />
+          <Route path="/orgs/:org/settings" element={<Settings />} />
+          <Route path="/account" element={<Account />} />
+          <Route path="/cli/login" element={<CLILogin />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+      </Routes>
+    </BrowserRouter>
+  );
+}

@@ -1,0 +1,10 @@
+# Values used by the Tiltfile.
+image:
+  repository: reagent
+  tag: dev
+dev: true
+externalURL: http://localhost:8080
+postgres:
+  enabled: true
+dex:
+  enabled: true

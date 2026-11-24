@@ -1,0 +1,373 @@
+syntax = "proto3";
+
+package reagent.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/railgrid/reagent/api/gen/reagent/v1;reagentv1";
+
+// A code provider hosts repositories and pull requests: GitHub today, others
+// later. Everything in the API that refers to one carries its kind, so adding
+// a provider adds an enum value and not a parallel set of messages.
+enum CodeProviderKind {
+  CODE_PROVIDER_KIND_UNSPECIFIED = 0;
+  CODE_PROVIDER_KIND_GITHUB = 1;
+}
+
+// Connections to code providers, the installations that grant access to
+// accounts, and the repositories those installations cover.
+//
+// A connection is one configured integration; on GitHub it is a GitHub App.
+// An installation is that integration granted access to one account, and
+// belongs to exactly one organization here.
+service CodeProviderService {
+  // Connections usable by this organization: the instance-wide one, if any,
+  // and the organization's own.
+  rpc ListConnections(ListConnectionsRequest) returns (ListConnectionsResponse) {
+    option (google.api.http) = {get: "/api/v1/orgs/{org}/code-providers/connections"};
+  }
+  // Begins creating a GitHub App. The browser must POST the returned manifest
+  // to the returned URL as a form field named "manifest"; GitHub then sends
+  // the user back and the connection appears. Instance scope needs an
+  // instance admin, organization scope an owner.
+  rpc StartGitHubAppManifest(StartGitHubAppManifestRequest) returns (StartGitHubAppManifestResponse) {
+    option (google.api.http) = {post: "/api/v1/orgs/{org}/code-providers/github:startManifest" body: "*"};
+  }
+  // Connects a GitHub App that already exists, from its credentials. The
+  // server authenticates as the app to check them and to read its name. The
+  // private key is the proof of ownership. Instance scope needs an instance
+  // admin, organization scope an owner.
+  rpc ConnectGitHubApp(ConnectGitHubAppRequest) returns (Connection) {
+    option (google.api.http) = {post: "/api/v1/orgs/{org}/code-providers/github:connect" body: "*"};
+  }
+  // Replaces credentials of a connected GitHub App and re-reads its name from
+  // GitHub. A credential left empty is kept. Needs the same role as deleting
+  // the connection.
+  rpc UpdateGitHubApp(UpdateGitHubAppRequest) returns (Connection) {
+    option (google.api.http) = {patch: "/api/v1/orgs/{org}/code-providers/connections/{id}" body: "*"};
+  }
+  // Asks the provider what the connection is allowed to do and compares it
+  // with what reviews need: permissions, subscribed events, the webhook URL,
+  // and the permissions each of this organization's installations has
+  // accepted.
+  rpc CheckConnection(CheckConnectionRequest) returns (ConnectionCheck) {
+    option (google.api.http) = {get: "/api/v1/orgs/{org}/code-providers/connections/{id}:check"};
+  }
+  // Removes a connection with its installations and repositories. The app
+  // itself is not deleted at the provider.
+  rpc DeleteConnection(DeleteConnectionRequest) returns (DeleteConnectionResponse) {
+    option (google.api.http) = {delete: "/api/v1/orgs/{org}/code-providers/connections/{id}"};
+  }
+
+  // Returns the provider URL where the user picks an account and
+  // repositories. Admins only. The provider sends the user back afterwards
+  // and the installation is bound to this organization.
+  rpc StartInstallation(StartInstallationRequest) returns (StartInstallationResponse) {
+    option (google.api.http) = {post: "/api/v1/orgs/{org}/code-providers/connections/{connection_id}:install" body: "*"};
+  }
+  rpc ListInstallations(ListInstallationsRequest) returns (ListInstallationsResponse) {
+    option (google.api.http) = {get: "/api/v1/orgs/{org}/code-providers/installations"};
+  }
+  // Re-reads the installation and its repository list from the provider. Admins only.
+  rpc SyncInstallation(SyncInstallationRequest) returns (Installation) {
+    option (google.api.http) = {post: "/api/v1/orgs/{org}/code-providers/installations/{id}:sync" body: "*"};
+  }
+  // Unbinds an installation from this organization and forgets its
+  // repositories. It stays installed at the provider. Admins only.
+  rpc DeleteInstallation(DeleteInstallationRequest) returns (DeleteInstallationResponse) {
+    option (google.api.http) = {delete: "/api/v1/orgs/{org}/code-providers/installations/{id}"};
+  }
+
+  rpc ListRepositories(ListRepositoriesRequest) returns (ListRepositoriesResponse) {
+    option (google.api.http) = {get: "/api/v1/orgs/{org}/repositories"};
+  }
+  // Turns reviews on or off for a repository. Admins only.
+  rpc UpdateRepository(UpdateRepositoryRequest) returns (Repository) {
+    option (google.api.http) = {patch: "/api/v1/orgs/{org}/repositories/{id}" body: "*"};
+  }
+
+  // The most recent webhook deliveries that concern this organization, newest first.
+  rpc ListWebhookDeliveries(ListWebhookDeliveriesRequest) returns (ListWebhookDeliveriesResponse) {
+    option (google.api.http) = {get: "/api/v1/orgs/{org}/code-providers/deliveries"};
+  }
+}
+
+enum ConnectionScope {
+  CONNECTION_SCOPE_UNSPECIFIED = 0;
+  // Shared by every organization on the instance.
+  CONNECTION_SCOPE_INSTANCE = 1;
+  // Owned by one organization.
+  CONNECTION_SCOPE_ORG = 2;
+}
+
+message Connection {
+  string id = 1;
+  CodeProviderKind kind = 2;
+  ConnectionScope scope = 3;
+  // Display name. For GitHub, the app's name.
+  string name = 4;
+  // Web URL of the provider. https://github.com unless self-hosted.
+  string base_url = 5;
+  // False when the provider cannot reach this server, so changes are only
+  // picked up by a manual sync and pull requests do not trigger reviews.
+  bool webhooks_active = 6;
+  // Where the provider sends webhooks for this connection.
+  string webhook_url = 7;
+  google.protobuf.Timestamp created_at = 8;
+  // Whether the caller may delete this connection.
+  bool can_manage = 9;
+
+  oneof provider {
+    GitHubApp github = 20;
+  }
+}
+
+message GitHubApp {
+  string app_id = 1;
+  string slug = 2;
+  // The app's settings page on GitHub.
+  string html_url = 3;
+  // Account that owns the app.
+  string owner_login = 4;
+}
+
+message ListConnectionsRequest {
+  string org = 1;
+}
+message ListConnectionsResponse {
+  repeated Connection connections = 1;
+  // What an existing GitHub App must be set to before it is connected by its
+  // credentials: the values to enter on its settings page.
+  GitHubAppRequirements github_requirements = 4;
+  // Whether the caller may create an instance-wide connection.
+  bool can_create_instance_connection = 2;
+  // Whether the caller may create a connection owned by this organization.
+  bool can_create_org_connection = 3;
+}
+
+message GitHubAppRequirements {
+  // "Callback URL". "Request user authorization (OAuth) during installation"
+  // must be switched on as well.
+  string callback_url = 1;
+  // "Webhook URL". Empty when this server cannot be reached by the provider.
+  string webhook_url = 2;
+  repeated PermissionCheck permissions = 3;
+  repeated EventCheck events = 4;
+  // Additional callback URL, needed only for signing in with the shared app.
+  string sign_in_callback_url = 5;
+}
+
+message StartGitHubAppManifestRequest {
+  string org = 1;
+  ConnectionScope scope = 2;
+  // GitHub organization that should own the app. Empty means the personal
+  // account of whoever completes the flow on GitHub.
+  string github_owner = 3;
+  // Proposed app name; GitHub lets the user change it. App names are unique
+  // across GitHub.
+  string app_name = 4;
+  // For GitHub Enterprise Server. Empty means github.com.
+  string base_url = 5;
+}
+
+message StartGitHubAppManifestResponse {
+  // URL to POST the form to.
+  string action_url = 1;
+  // Value of the form field named "manifest".
+  string manifest = 2;
+}
+
+message ConnectGitHubAppRequest {
+  string org = 1;
+  ConnectionScope scope = 2;
+  // The app's ID or its client ID, from the app's settings page.
+  string app_id = 3;
+  // A private key generated on the app's settings page, in PEM form.
+  string private_key = 4;
+  // OAuth credentials of the app. Used to confirm that whoever installs the
+  // app can see the installation, and for GitHub sign-in on the shared app.
+  string client_id = 5;
+  string client_secret = 6;
+  // The secret set on the app's webhook. Empty when the app has no webhook;
+  // pull requests then do not trigger reviews.
+  string webhook_secret = 7;
+  // For GitHub Enterprise Server. Empty means github.com.
+  string base_url = 8;
+}
+
+message UpdateGitHubAppRequest {
+  string org = 1;
+  string id = 2;
+  // Each of these replaces the stored value when set and keeps it when empty.
+  string private_key = 3;
+  string client_id = 4;
+  string client_secret = 5;
+  string webhook_secret = 6;
+}
+
+message CheckConnectionRequest {
+  string org = 1;
+  string id = 2;
+}
+
+// One permission reviews need, against what is granted.
+message PermissionCheck {
+  // The provider's name for it, such as "pull_requests".
+  string name = 1;
+  // "read" or "write".
+  string required = 2;
+  // "read", "write", "admin", or empty when not granted at all.
+  string granted = 3;
+  bool ok = 4;
+  // What stops working without it.
+  string purpose = 5;
+}
+
+message EventCheck {
+  string name = 1;
+  bool subscribed = 2;
+  // What stops working without it.
+  string purpose = 3;
+}
+
+// An installation can lag behind its app: when an app asks for more, each
+// account has to accept before the installation gets it.
+message InstallationCheck {
+  string installation_id = 1;
+  string account_name = 2;
+  repeated PermissionCheck permissions = 3;
+  bool ok = 4;
+  // Set when the installation could not be read from the provider.
+  string error = 5;
+  // Where the account's owner reviews and accepts permissions.
+  string html_url = 6;
+}
+
+message ConnectionCheck {
+  // True when nothing below needs attention.
+  bool ok = 1;
+  repeated PermissionCheck permissions = 2;
+  repeated EventCheck events = 3;
+  // The webhook URL set at the provider. Empty when it has none.
+  string webhook_url = 4;
+  // Whether that is this server's webhook URL.
+  bool webhook_url_ok = 5;
+  repeated InstallationCheck installations = 6;
+  // Everything that needs attention, as sentences.
+  repeated string problems = 7;
+  // The page at the provider where permissions and events are changed.
+  string settings_url = 8;
+}
+
+message DeleteConnectionRequest {
+  string org = 1;
+  string id = 2;
+}
+message DeleteConnectionResponse {}
+
+message Installation {
+  string id = 1;
+  string connection_id = 2;
+  CodeProviderKind kind = 3;
+  // The provider's own ID for the installation.
+  string external_id = 4;
+  // Account the integration is installed on, such as a GitHub user or organization.
+  string account_name = 5;
+  // "User" or "Organization" on GitHub.
+  string account_type = 6;
+  string account_avatar_url = 7;
+  // Page at the provider where repository access is changed.
+  string html_url = 8;
+  // True when the installation covers every repository of the account,
+  // including future ones.
+  bool all_repositories = 9;
+  bool suspended = 10;
+  int32 repository_count = 11;
+  google.protobuf.Timestamp created_at = 12;
+}
+
+message StartInstallationRequest {
+  string org = 1;
+  string connection_id = 2;
+}
+message StartInstallationResponse {
+  // Send the browser here.
+  string url = 1;
+}
+
+message ListInstallationsRequest {
+  string org = 1;
+}
+message ListInstallationsResponse {
+  repeated Installation installations = 1;
+}
+
+message SyncInstallationRequest {
+  string org = 1;
+  string id = 2;
+}
+
+message DeleteInstallationRequest {
+  string org = 1;
+  string id = 2;
+}
+message DeleteInstallationResponse {}
+
+message Repository {
+  string id = 1;
+  string installation_id = 2;
+  CodeProviderKind kind = 3;
+  string external_id = 4;
+  // owner/name
+  string full_name = 5;
+  string default_branch = 6;
+  bool private = 7;
+  string html_url = 8;
+  // Whether pull requests in this repository are reviewed.
+  bool enabled = 9;
+}
+
+message ListRepositoriesRequest {
+  string org = 1;
+}
+message ListRepositoriesResponse {
+  repeated Repository repositories = 1;
+}
+
+message UpdateRepositoryRequest {
+  string org = 1;
+  string id = 2;
+  bool enabled = 3;
+}
+
+message WebhookDelivery {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    // Acted on.
+    STATUS_PROCESSED = 1;
+    // Valid, but nothing to do for this event.
+    STATUS_IGNORED = 2;
+    STATUS_FAILED = 3;
+  }
+  string id = 1;
+  string connection_id = 2;
+  CodeProviderKind kind = 3;
+  // Event name as the provider calls it, such as "pull_request".
+  string event = 4;
+  // Sub-type of the event, such as "opened". May be empty.
+  string action = 5;
+  // owner/name when the event concerns a repository.
+  string repository = 6;
+  Status status = 7;
+  // What was done, or why nothing was.
+  string detail = 8;
+  google.protobuf.Timestamp received_at = 9;
+}
+
+message ListWebhookDeliveriesRequest {
+  string org = 1;
+}
+message ListWebhookDeliveriesResponse {
+  repeated WebhookDelivery deliveries = 1;
+}

@@ -1,0 +1,176 @@
+# reagent
+
+A code review bot where the reviewer is your own coding harness (Claude Code,
+Codex, OpenCode) running against a real checkout of the pull request, on your
+own model. See [DESIGN.md](DESIGN.md) for the design and what is built so far.
+
+## Run it as a single binary
+
+Needs Go, Node and a Postgres database.
+
+```sh
+make build            # builds the UI and bin/reagent
+make dev-postgres     # Postgres in Docker on 127.0.0.1:5433
+make dev-server       # server with the development login on http://localhost:8080
+```
+
+Open http://localhost:8080, sign in with any name, create a runner, and run the
+command the UI shows:
+
+```sh
+bin/reagent runner start --server http://localhost:8080 --token rgr_...
+```
+
+The database user must own its database. On first start the server creates a
+second role, `reagent_tenant`, which API requests run as so that Postgres
+itself keeps organizations apart. That needs the `CREATEROLE` privilege; if
+the user does not have it, the server stops with the two statements for a
+database administrator to run once. Connect directly or through a pooler in
+session mode, not transaction mode.
+
+The development login (`--dev`) accepts any name without a password. For real
+use, configure sign-in through GitHub or any OpenID Connect issuer (Dex,
+Keycloak, Okta); `bin/reagent server --help` lists every flag and its
+environment variable. The OIDC redirect URI to register is
+`<external-url>/auth/oidc/callback`, and the GitHub one is
+`<external-url>/auth/github/callback`.
+
+## Run reviews in your own cluster
+
+A cluster agent is a runner that reviews each pull request in a pod of its
+own instead of on a machine. Create a runner in the UI, copy the "Install as a
+cluster agent" command it shows, and run it against your cluster:
+
+```sh
+helm upgrade --install reagent-agent deploy/agent-chart \
+  --namespace reagent-agent --create-namespace \
+  --set server=https://your-reagent-server \
+  --set registrationToken=rgr_...
+```
+
+The agent dials out to the server and needs no inbound access. Review pods
+have no model login of their own, so either add a model credential in the UI
+or keep the key in the cluster: create a Secret with `ANTHROPIC_API_KEY` in
+the agent's namespace and set `runner.envFromSecret` to its name. The chart's
+`values.yaml` documents pod resources, a sandboxed runtime class and what
+review pods may reach on the network.
+
+## Run it on Kubernetes with Tilt
+
+Needs Docker, kind, Tilt, Helm, Go, Node and jq.
+
+```sh
+make tilt-up
+```
+
+This creates a kind cluster named `reagent` with its own kubeconfig in
+`.tilt-dev/` (your current kube context is not changed), deploys the Helm chart
+with an in-cluster Postgres, forwards the server to http://localhost:8080 and
+starts a runner on your machine. Sign in with "Dex (test users)" as
+`alice@example.com` or `bob@example.com`, password `password`, or with the
+development login. Go and UI changes are rebuilt and synced into
+the running pod. `make kind-down` deletes the cluster.
+
+## Connect GitHub
+
+1. Optional, for webhooks on a local setup: `make dev-webhook-relay` creates a
+   public relay channel on smee.io and Tilt starts forwarding it. Do this
+   before creating the app. Payloads pass through smee.io, so use test
+   repositories. Without it everything works except that pull requests do not
+   reach the server.
+2. Open **GitHub Apps** in the UI and choose **Create GitHub App**. GitHub asks
+   you to confirm and sends you back.
+3. Choose **Install on GitHub**, pick an account and repositories. You land on
+   **Repositories** with them listed.
+4. Open or update a pull request. The delivery shows under **Recent webhook
+   deliveries** on the GitHub Apps page, and a run appears under **Runs** with
+   a live log. When it finishes, the review is on the pull request.
+
+A review needs an online runner in the same organization, on a machine where
+`claude` works. The harness may read the checkout and run read-only git
+commands; it cannot edit files or run the project's code. Draft pull requests
+and pull requests from forks are not reviewed automatically; use **Review a
+pull request** on the Runs page to start one by hand.
+
+### Use an app you already have
+
+Choose **Connect existing app** instead of creating one. The form lists what
+the app must be set to on GitHub (callback URL, webhook URL, permissions and
+events) and takes its app ID, private key, client ID and secret, and webhook
+secret. The server signs in to GitHub as the app before storing anything, so
+a wrong key or secret is refused on the spot. **Edit credentials** on a
+connected app replaces any of them after a rotation.
+
+Every connected app shows whether it has the permissions and events reviews
+need, checked live against GitHub, including accounts that have not yet
+accepted a permission the app gained after they installed it.
+
+Outside development, set `--encryption-key` (`openssl rand -base64 32`) before
+connecting an app; it seals the app's private key in the database.
+
+## Control what gets reviewed
+
+- **Rules** are tried top to bottom; the first enabled rule that matches a pull
+  request decides. A rule matches on repository, target branch and changed
+  paths, and either skips the pull request or reviews it with a chosen prompt,
+  skills and runner labels. With no matching rule, the built-in instructions
+  apply.
+- **Prompts** say what the reviewer should look for. How it reads the diff and
+  the format of its answer are fixed and cannot be changed from a prompt.
+- **Skills** are reference files (coding standards, checklists) the reviewer
+  can read during a review. Attach them to rules.
+- A repository can add its own instructions in `.reagent/review.md` on its
+  default branch. They are read from the base branch, never from the pull
+  request.
+
+- **Model credentials** decide which model account reviews run on. Without
+  one, each runner uses whatever its machine is logged in to. With one, the
+  organization supplies the endpoint and key, and its runners use that for the
+  duration of a review. A rule can name a credential; otherwise the
+  organization's default applies.
+- **Settings** hold the organization's name, how many reviews run at once and
+  how long a review may wait for a runner.
+
+The **Preview** on the Rules page shows, for any pull request, which rule
+decides and the exact prompt, without starting a review.
+
+### Ask for a review in a comment
+
+Comment on a pull request, on the conversation or on a line of the diff:
+
+```
+/review look at the retry path again, I reworked the locking
+```
+
+The comment must start with `/review`. Anything after it is passed to the
+reviewer as a note for that one review; it can direct the review but not change
+its rules or answer format. Only people with write access to the repository can
+start a review this way, and the comment gets an 👀 reaction when the review is
+queued. A review asked for like this also runs on drafts, on pull requests from
+forks, and when a rule would skip the pull request. It replaces a review of the
+same pull request that is still queued or running.
+
+## CLI
+
+```sh
+bin/reagent login --server http://localhost:8080
+bin/reagent whoami
+bin/reagent runner create my-laptop
+bin/reagent runner list
+bin/reagent runner update my-laptop --max-parallel 2 --label linux --label gpu
+```
+
+## Development
+
+Run `make verify` before opening a pull request. It is what CI runs: it checks
+that generated code is current, formatting, vet, chart lint and the UI build,
+and runs every test, the store's against a throwaway Postgres. CI is Prow; see
+[hack/ci/prow/README.md](hack/ci/prow/README.md).
+
+```sh
+make proto    # regenerate Go, gateway and Swagger code from api/proto
+make test
+```
+
+The API is defined in `api/proto/reagent/v1`. REST and the Swagger spec are
+generated from it; Swagger UI is served at `/swagger`.

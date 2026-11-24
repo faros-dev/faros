@@ -1,0 +1,140 @@
+{{- $github := or .Values.github.clientId .Values.github.existingSecret -}}
+{{- $oidc := or .Values.dex.enabled .Values.oidc.issuerURL -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "reagent.name" . }}
+  labels:
+    {{- include "reagent.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      {{- include "reagent.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "reagent.selector" . | nindent 8 }}
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- if .Values.dex.enabled }}
+        checksum/dex: {{ include (print $.Template.BasePath "/dex.yaml") . | sha256sum }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: reagent
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # No command or args: the image's defaults run the server, and
+          # configuration comes from the environment.
+          env:
+            - name: REAGENT_LISTEN
+              value: ":8080"
+            - name: REAGENT_EXTERNAL_URL
+              value: {{ .Values.externalURL | quote }}
+            - name: REAGENT_DEV
+              value: {{ .Values.dev | quote }}
+            - name: REAGENT_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "reagent.databaseSecret" . }}
+                  key: database-url
+            {{- if or .Values.encryptionKey .Values.encryptionKeySecret }}
+            - name: REAGENT_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.encryptionKeySecret | default (include "reagent.name" .) }}
+                  key: encryption-key
+            {{- end }}
+            {{- with .Values.webhookURL }}
+            - name: REAGENT_WEBHOOK_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if $github }}
+            - name: REAGENT_GITHUB_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "reagent.githubSecret" . }}
+                  key: github-client-id
+            - name: REAGENT_GITHUB_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "reagent.githubSecret" . }}
+                  key: github-client-secret
+            {{- end }}
+            {{- with .Values.github.url }}
+            - name: REAGENT_GITHUB_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.github.apiURL }}
+            - name: REAGENT_GITHUB_API_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if $oidc }}
+            - name: REAGENT_OIDC_ISSUER_URL
+              value: {{ ternary "http://localhost:5556/dex" .Values.oidc.issuerURL .Values.dex.enabled | quote }}
+            - name: REAGENT_OIDC_NAME
+              value: {{ ternary "Dex (test users)" .Values.oidc.name .Values.dex.enabled | quote }}
+            - name: REAGENT_OIDC_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "reagent.oidcSecret" . }}
+                  key: oidc-client-id
+            - name: REAGENT_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "reagent.oidcSecret" . }}
+                  key: oidc-client-secret
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+        {{- if .Values.dex.enabled }}
+        - name: dex
+          image: {{ .Values.dex.image }}
+          args: ["dex", "serve", "/etc/dex/config.yaml"]
+          ports:
+            - name: dex
+              containerPort: 5556
+          readinessProbe:
+            httpGet:
+              path: /dex/healthz
+              port: dex
+            periodSeconds: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: dex-config
+              mountPath: /etc/dex
+      volumes:
+        - name: dex-config
+          configMap:
+            name: {{ include "reagent.name" . }}-dex
+        {{- end }}

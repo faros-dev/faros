@@ -1,0 +1,461 @@
+package runner
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
+)
+
+const (
+	defaultRunTimeout = 15 * time.Minute
+	maxRunTimeout     = 2 * time.Hour
+	maxFindings       = 50
+	maxFindingBody    = 8000
+	maxSummary        = 20000
+	// HarnessClaudeCode is the default harness.
+	HarnessClaudeCode = "claude-code"
+)
+
+// reviewOutput is what every harness adapter must produce.
+type reviewOutput struct {
+	Summary  string          `json:"summary"`
+	Findings []reviewFinding `json:"findings"`
+}
+
+type reviewFinding struct {
+	Path       string `json:"path"`
+	StartLine  int32  `json:"start_line"`
+	EndLine    int32  `json:"end_line"`
+	Severity   string `json:"severity"`
+	Body       string `json:"body"`
+	Suggestion string `json:"suggestion"`
+}
+
+// harness runs a coding agent over a checkout and returns its review.
+type harness interface {
+	// Review runs in dir, which is the repository checked out at the pull
+	// request's head. readDirs are further directories the harness may read.
+	// emit reports progress.
+	// model is nil when the harness should use this machine's own login.
+	Review(ctx context.Context, dir, prompt string, readDirs []string, model *reagentv1.ModelAccess, emit func(kind, text string)) (*reviewOutput, error)
+}
+
+// harnesses are the adapters this runner can execute.
+var harnesses = map[string]harness{
+	HarnessClaudeCode: claudeCode{},
+}
+
+var (
+	shaRE = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+	refRE = regexp.MustCompile(`^refs/[A-Za-z0-9._/-]+$`)
+)
+
+// messageSink is where a run's messages go: the control plane's Execute
+// stream for a device runner, the agent's Report stream for a pod.
+type messageSink interface {
+	Send(*reagentv1.RunMessage) error
+}
+
+// sender serialises messages onto the sink and numbers them.
+type sender struct {
+	mu     sync.Mutex
+	stream messageSink
+	seq    int64
+}
+
+func (s *sender) event(kind, text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seq++
+	// A send error means the control plane is gone; the run's context is
+	// cancelled with it, which is what stops the work.
+	_ = s.stream.Send(&reagentv1.RunMessage{Seq: s.seq, Msg: &reagentv1.RunMessage_Event{
+		Event: &reagentv1.RunEvent{Kind: kind, Text: text},
+	}})
+}
+
+func (s *sender) result(res *reagentv1.RunResult) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seq++
+	return s.stream.Send(&reagentv1.RunMessage{Seq: s.seq, Msg: &reagentv1.RunMessage_Result{Result: res}})
+}
+
+// Execute checks out the pull request and runs the harness on it. Failures of
+// the review itself are reported in the result, not as an RPC error, so the
+// control plane can tell "the review failed" from "the runner went away".
+func (s *service) Execute(job *reagentv1.JobAssignment, stream grpc.ServerStreamingServer[reagentv1.RunMessage]) error {
+	return s.execute(stream.Context(), job, stream)
+}
+
+// RunJob reviews one job in this process and sends its messages to sink. It
+// is what a pod started by a cluster agent runs. workDir must be writable and
+// is used for the checkout.
+func RunJob(ctx context.Context, workDir string, job *reagentv1.JobAssignment, sink interface {
+	Send(*reagentv1.RunMessage) error
+}) error {
+	return (&service{workDir: workDir}).execute(ctx, job, sink)
+}
+
+func (s *service) execute(parent context.Context, job *reagentv1.JobAssignment, stream messageSink) error {
+	if job.GetRunId() == "" {
+		return status.Error(codes.InvalidArgument, "run_id is required")
+	}
+	timeout := time.Duration(job.GetTimeoutSeconds()) * time.Second
+	if timeout <= 0 {
+		timeout = defaultRunTimeout
+	}
+	if timeout > maxRunTimeout {
+		timeout = maxRunTimeout
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+
+	s.active.Add(1)
+	defer s.active.Add(-1)
+
+	out := &sender{stream: stream}
+	res := &reagentv1.RunResult{RunId: job.GetRunId()}
+	// Nothing that leaves this process may contain the model secret: not the
+	// log, not the review, not an error message. The harness holds the secret
+	// while it reads untrusted code, so its output is scrubbed on the way out.
+	scrub := redactor(job.GetModel().GetSecret())
+	emit := func(kind, text string) { out.event(kind, scrub(text)) }
+	review, err := s.review(ctx, job, emit)
+	switch {
+	case err == nil:
+		res.Summary = scrub(review.Summary)
+		for i := range review.Findings {
+			review.Findings[i].Body = scrub(review.Findings[i].Body)
+			review.Findings[i].Suggestion = scrub(review.Findings[i].Suggestion)
+		}
+		res.Findings = toFindings(review.Findings)
+	case ctx.Err() == context.DeadlineExceeded:
+		res.Error = fmt.Sprintf("the review did not finish within %s", timeout)
+	case ctx.Err() != nil:
+		// Cancelled by the control plane; nobody is listening for a result.
+		return status.FromContextError(ctx.Err()).Err()
+	default:
+		res.Error = scrub(err.Error())
+	}
+	if res.Error != "" {
+		emit("error", res.Error)
+	}
+	return out.result(res)
+}
+
+func (s *service) review(ctx context.Context, job *reagentv1.JobAssignment, emit func(kind, text string)) (*reviewOutput, error) {
+	name := job.GetHarness()
+	if name == "" {
+		name = HarnessClaudeCode
+	}
+	h, ok := harnesses[name]
+	if !ok {
+		return nil, fmt.Errorf("this runner does not support the %q harness", name)
+	}
+	if err := validateJob(job, s.allowLocalClone); err != nil {
+		return nil, err
+	}
+
+	if err := os.MkdirAll(s.workDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create work directory: %w", err)
+	}
+	// Each run gets its own directory, removed when the run ends, so parallel
+	// runs and consecutive runs never see each other's files.
+	dir, err := os.MkdirTemp(s.workDir, "run-")
+	if err != nil {
+		return nil, fmt.Errorf("create run directory: %w", err)
+	}
+	defer os.RemoveAll(dir)
+	repo := filepath.Join(dir, "repo")
+
+	emit("phase", "Checking out "+short(job.GetHeadSha()))
+	if err := checkout(ctx, repo, job); err != nil {
+		return nil, err
+	}
+
+	prompt := job.GetPrompt()
+	var readDirs []string
+	if len(job.GetSkills()) > 0 {
+		// Skills live beside the checkout, not inside it, so nothing in the
+		// pull request can shadow or alter them.
+		skillsDir := filepath.Join(dir, "skills")
+		note, err := writeSkills(skillsDir, job.GetSkills())
+		if err != nil {
+			return nil, err
+		}
+		prompt += note
+		readDirs = append(readDirs, skillsDir)
+		emit("phase", fmt.Sprintf("Mounted %d skill(s)", len(job.GetSkills())))
+	}
+
+	emit("phase", "Reviewing with "+name)
+	review, err := h.Review(ctx, repo, prompt, readDirs, job.GetModel(), emit)
+	if err != nil {
+		return nil, err
+	}
+	sanitize(review)
+	emit("phase", fmt.Sprintf("Review finished with %d finding(s)", len(review.Findings)))
+	return review, nil
+}
+
+var skillDirRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+// writeSkills writes skill files under root and returns the paragraph that
+// tells the harness they exist. Names and paths are checked again here: the
+// control plane validates them, but this is the process that writes to disk.
+func writeSkills(root string, skills []*reagentv1.SkillBundle) (string, error) {
+	var note strings.Builder
+	note.WriteString("\n\n## Reference material\n\nYour organization provided reference material for this review in " + root +
+		". Read the SKILL.md of each entry that is relevant to the change before you review, and follow it:\n")
+	for _, k := range skills {
+		if !skillDirRE.MatchString(k.GetName()) {
+			return "", fmt.Errorf("skill name %q is not valid", k.GetName())
+		}
+		base := filepath.Join(root, k.GetName())
+		for _, f := range k.GetFiles() {
+			rel := filepath.FromSlash(path.Clean(f.GetPath()))
+			if rel == "." || filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return "", fmt.Errorf("skill %s has an unsafe file path %q", k.GetName(), f.GetPath())
+			}
+			target := filepath.Join(base, rel)
+			if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+				return "", fmt.Errorf("write skill %s: %w", k.GetName(), err)
+			}
+			if err := os.WriteFile(target, f.GetContent(), 0o600); err != nil {
+				return "", fmt.Errorf("write skill %s: %w", k.GetName(), err)
+			}
+		}
+		fmt.Fprintf(&note, "- %s (%s)", k.GetName(), filepath.Join(base, "SKILL.md"))
+		if d := strings.TrimSpace(k.GetDescription()); d != "" {
+			note.WriteString(": " + d)
+		}
+		note.WriteString("\n")
+	}
+	return note.String(), nil
+}
+
+func short(sha string) string {
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
+}
+
+// validateJob rejects anything that could be read as a git option or reach
+// somewhere other than the code provider.
+// redactor returns a function that removes secret from text. Very short
+// values are left alone: replacing them would mangle ordinary text, and the
+// control plane does not accept secrets that short.
+func redactor(secret string) func(string) string {
+	if len(secret) < 8 {
+		return func(s string) string { return s }
+	}
+	return func(s string) string { return strings.ReplaceAll(s, secret, "[redacted]") }
+}
+
+// validateModel checks the model access a job carries.
+func validateModel(m *reagentv1.ModelAccess) error {
+	if m == nil {
+		return nil
+	}
+	if m.GetKind() != "anthropic" {
+		return fmt.Errorf("this runner does not support %q model credentials", m.GetKind())
+	}
+	if m.GetSecret() == "" {
+		return errors.New("the job's model credential has no secret")
+	}
+	if m.GetAuthScheme() != "api_key" && m.GetAuthScheme() != "bearer" {
+		return fmt.Errorf("unknown model auth scheme %q", m.GetAuthScheme())
+	}
+	if b := m.GetBaseUrl(); b != "" {
+		u, err := url.Parse(b)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			return errors.New("the job's model base URL is not an http(s) URL")
+		}
+	}
+	// The model name becomes a command-line argument.
+	if strings.HasPrefix(m.GetModel(), "-") || strings.ContainsAny(m.GetModel(), " \t\r\n") {
+		return errors.New("the job's model name is not valid")
+	}
+	return nil
+}
+
+func validateJob(job *reagentv1.JobAssignment, allowLocal bool) error {
+	if err := validateModel(job.GetModel()); err != nil {
+		return err
+	}
+	u, err := url.Parse(job.GetCloneUrl())
+	if err != nil || u.Host == "" || u.Scheme != "https" || u.User != nil {
+		if !(allowLocal && filepath.IsAbs(job.GetCloneUrl())) {
+			return errors.New("clone URL must be an https URL without credentials")
+		}
+	}
+	if !shaRE.MatchString(job.GetHeadSha()) || !shaRE.MatchString(job.GetBaseSha()) {
+		return errors.New("head and base must be full commit SHAs")
+	}
+	if ref := job.GetHeadRef(); ref != "" && !refRE.MatchString(ref) {
+		return errors.New("head ref is not a valid ref name")
+	}
+	if strings.TrimSpace(job.GetPrompt()) == "" {
+		return errors.New("the job has no prompt")
+	}
+	return nil
+}
+
+// checkout fetches the pull request's commits and checks out its head.
+//
+// The token is handed to git through its environment for the fetch only. It
+// is never written to the repository's config, so the harness, which runs
+// next in this directory, cannot read it.
+func checkout(ctx context.Context, repo string, job *reagentv1.JobAssignment) error {
+	git := func(auth bool, args ...string) error {
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Env = append(os.Environ(),
+			"GIT_TERMINAL_PROMPT=0",
+			// Ignore the machine's git configuration: no credential helpers,
+			// no url rewrites, no hooks from a template directory.
+			"GIT_CONFIG_GLOBAL=/dev/null",
+			"GIT_CONFIG_SYSTEM=/dev/null",
+		)
+		if auth && job.GetGitToken() != "" {
+			basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + job.GetGitToken()))
+			cmd.Env = append(cmd.Env,
+				"GIT_CONFIG_COUNT=1",
+				"GIT_CONFIG_KEY_0=http.extraHeader",
+				"GIT_CONFIG_VALUE_0=Authorization: Basic "+basic,
+			)
+		}
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		if err := cmd.Run(); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			msg := strings.TrimSpace(stderr.String())
+			if t := job.GetGitToken(); t != "" {
+				msg = strings.ReplaceAll(msg, t, "***")
+			}
+			return fmt.Errorf("git %s failed: %s", args[0], lastLines(msg, 5))
+		}
+		return nil
+	}
+
+	if err := git(false, "init", "--quiet", repo); err != nil {
+		return err
+	}
+	if err := git(false, "-C", repo, "remote", "add", "origin", job.GetCloneUrl()); err != nil {
+		return err
+	}
+	// Fetch both commits by SHA: the pull request may have moved on since the
+	// run was queued, and the review must be of the commit it was queued for.
+	err := git(true, "-C", repo, "fetch", "--quiet", "--no-tags", "origin", job.GetHeadSha(), job.GetBaseSha())
+	if err != nil && job.GetHeadRef() != "" && ctx.Err() == nil {
+		// Some servers refuse fetching by SHA. Fall back to the refs.
+		refs := []string{"+" + job.GetHeadRef() + ":refs/reagent/head"}
+		if base := job.GetBaseRef(); base != "" && refRE.MatchString("refs/heads/"+base) {
+			refs = append(refs, "+refs/heads/"+base+":refs/reagent/base")
+		}
+		err = git(true, append([]string{"-C", repo, "fetch", "--quiet", "--no-tags", "origin"}, refs...)...)
+	}
+	if err != nil {
+		return err
+	}
+	if err := git(false, "-C", repo, "cat-file", "-e", job.GetBaseSha()+"^{commit}"); err != nil {
+		return errors.New("the base commit is not available from the remote")
+	}
+	if err := git(false, "-C", repo, "checkout", "--quiet", "--detach", job.GetHeadSha()); err != nil {
+		return errors.New("the head commit is no longer available; the pull request was probably updated")
+	}
+	return nil
+}
+
+func lastLines(s string, n int) string {
+	lines := strings.Split(s, "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "\n")
+}
+
+// sanitize bounds and normalises what a harness returned, since it is model
+// output derived from untrusted code.
+func sanitize(r *reviewOutput) {
+	r.Summary = truncate(strings.TrimSpace(r.Summary), maxSummary)
+	kept := r.Findings[:0]
+	for _, f := range r.Findings {
+		p := path.Clean(strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(f.Path)), "./"))
+		if p == "." || p == "" || strings.HasPrefix(p, "../") || strings.HasPrefix(p, "/") || strings.TrimSpace(f.Body) == "" {
+			continue
+		}
+		f.Path = p
+		if f.StartLine < 1 {
+			f.StartLine = 1
+		}
+		if f.EndLine < f.StartLine {
+			f.EndLine = f.StartLine
+		}
+		f.Body = truncate(strings.TrimSpace(f.Body), maxFindingBody)
+		f.Suggestion = truncate(f.Suggestion, maxFindingBody)
+		kept = append(kept, f)
+		if len(kept) == maxFindings {
+			break
+		}
+	}
+	r.Findings = kept
+}
+
+func truncate(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	return strings.ToValidUTF8(s[:max], "") + "…"
+}
+
+func toFindings(in []reviewFinding) []*reagentv1.Finding {
+	out := make([]*reagentv1.Finding, 0, len(in))
+	for _, f := range in {
+		sev := reagentv1.Finding_SEVERITY_INFO
+		switch strings.ToLower(f.Severity) {
+		case "error":
+			sev = reagentv1.Finding_SEVERITY_ERROR
+		case "warning":
+			sev = reagentv1.Finding_SEVERITY_WARNING
+		}
+		out = append(out, &reagentv1.Finding{
+			Path: f.Path, StartLine: f.StartLine, EndLine: f.EndLine,
+			Severity: sev, Body: f.Body, Suggestion: f.Suggestion,
+		})
+	}
+	return out
+}
+
+// killGroup makes cancelling a command kill everything it started.
+func killGroup(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	cmd.WaitDelay = 5 * time.Second
+}

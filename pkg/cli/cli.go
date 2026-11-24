@@ -1,0 +1,804 @@
+// Package cli implements the reagent command: server, runner and client
+// commands in one binary.
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"os"
+	"os/exec"
+	"runtime"
+	"sort"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/spf13/cobra"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/clientcmd"
+
+	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
+	"github.com/railgrid/reagent/pkg/agent"
+	"github.com/railgrid/reagent/pkg/client"
+	"github.com/railgrid/reagent/pkg/runner"
+	"github.com/railgrid/reagent/pkg/server"
+	"github.com/railgrid/reagent/pkg/version"
+)
+
+type app struct {
+	serverFlag string
+	orgFlag    string
+	output     string
+}
+
+// Execute runs the CLI and returns the process exit code.
+func Execute(ctx context.Context) int {
+	a := &app{}
+	root := &cobra.Command{
+		Use:           "reagent",
+		Short:         "Code review bot that runs your own coding harness",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+	}
+	root.PersistentFlags().StringVar(&a.serverFlag, "server", "", "server URL (overrides the current context; env REAGENT_SERVER)")
+	root.PersistentFlags().StringVar(&a.orgFlag, "org", "", "organization slug (overrides the current context; env REAGENT_ORG)")
+	root.PersistentFlags().StringVarP(&a.output, "output", "o", "table", "output format: table or json")
+
+	root.AddCommand(
+		a.serverCmd(),
+		a.runnerCmd(),
+		a.agentCmd(),
+		a.loginCmd(),
+		a.logoutCmd(),
+		a.whoamiCmd(),
+		a.orgCmd(),
+		a.contextCmd(),
+		&cobra.Command{
+			Use:   "version",
+			Short: "Print the version",
+			Args:  cobra.NoArgs,
+			Run:   func(*cobra.Command, []string) { fmt.Println(version.Version) },
+		},
+	)
+
+	if err := root.ExecuteContext(ctx); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", describe(err))
+		return 1
+	}
+	return 0
+}
+
+// describe renders an error for a person, unwrapping gRPC statuses.
+func describe(err error) string {
+	if st, ok := status.FromError(err); ok && st.Code() != codes.Unknown {
+		switch st.Code() {
+		case codes.Unauthenticated:
+			return st.Message() + " (run `reagent login`)"
+		case codes.Unavailable:
+			return "cannot reach the server: " + st.Message()
+		}
+		return st.Message()
+	}
+	return err.Error()
+}
+
+func envOr(name, fallback string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func newLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(os.Stderr, nil))
+}
+
+// ---- server ----
+
+func (a *app) serverCmd() *cobra.Command {
+	cfg := server.Config{}
+	cmd := &cobra.Command{
+		Use:   "server",
+		Short: "Run the control plane: API, web UI and runner tunnels",
+		Long: `Run the control plane: API, web UI and runner tunnels on one port.
+
+Every flag can also be set through the environment variable named in its
+description.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return server.Run(cmd.Context(), cfg, newLogger())
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&cfg.Listen, "listen", envOr("REAGENT_LISTEN", ":8080"), "listen address (env REAGENT_LISTEN)")
+	f.StringVar(&cfg.DatabaseURL, "database-url", os.Getenv("REAGENT_DATABASE_URL"), "Postgres connection string (env REAGENT_DATABASE_URL)")
+	f.StringVar(&cfg.ExternalURL, "external-url", envOr("REAGENT_EXTERNAL_URL", "http://localhost:8080"), "URL browsers and runners use to reach this server (env REAGENT_EXTERNAL_URL)")
+	f.BoolVar(&cfg.Dev, "dev", os.Getenv("REAGENT_DEV") == "true", "enable the insecure development login; never use in production (env REAGENT_DEV=true)")
+	f.StringVar(&cfg.GitHubClientID, "github-client-id", os.Getenv("REAGENT_GITHUB_CLIENT_ID"), "GitHub App client ID for sign-in (env REAGENT_GITHUB_CLIENT_ID)")
+	f.StringVar(&cfg.GitHubClientSecret, "github-client-secret", os.Getenv("REAGENT_GITHUB_CLIENT_SECRET"), "GitHub App client secret (env REAGENT_GITHUB_CLIENT_SECRET)")
+	f.StringVar(&cfg.GitHubURL, "github-url", os.Getenv("REAGENT_GITHUB_URL"), "GitHub web URL, for GitHub Enterprise Server (env REAGENT_GITHUB_URL)")
+	f.StringVar(&cfg.GitHubAPIURL, "github-api-url", os.Getenv("REAGENT_GITHUB_API_URL"), "GitHub API URL, for GitHub Enterprise Server (env REAGENT_GITHUB_API_URL)")
+	f.StringVar(&cfg.EncryptionKey, "encryption-key", os.Getenv("REAGENT_ENCRYPTION_KEY"), "base64 32-byte key that seals stored credentials; generate with `openssl rand -base64 32` (env REAGENT_ENCRYPTION_KEY)")
+	f.StringVar(&cfg.WebhookURL, "webhook-url", os.Getenv("REAGENT_WEBHOOK_URL"), "public URL GitHub sends webhooks to; defaults to <external-url>/webhooks/github (env REAGENT_WEBHOOK_URL)")
+	f.StringVar(&cfg.OIDCIssuerURL, "oidc-issuer-url", os.Getenv("REAGENT_OIDC_ISSUER_URL"), "OpenID Connect issuer URL for sign-in, such as Dex or Keycloak (env REAGENT_OIDC_ISSUER_URL)")
+	f.StringVar(&cfg.OIDCClientID, "oidc-client-id", os.Getenv("REAGENT_OIDC_CLIENT_ID"), "OIDC client ID (env REAGENT_OIDC_CLIENT_ID)")
+	f.StringVar(&cfg.OIDCClientSecret, "oidc-client-secret", os.Getenv("REAGENT_OIDC_CLIENT_SECRET"), "OIDC client secret (env REAGENT_OIDC_CLIENT_SECRET)")
+	f.StringVar(&cfg.OIDCName, "oidc-name", envOr("REAGENT_OIDC_NAME", "SSO"), "name on the OIDC sign-in button (env REAGENT_OIDC_NAME)")
+	return cmd
+}
+
+// ---- client session ----
+
+type session struct {
+	cfg    *Config
+	server string
+	token  string
+	org    string
+	conn   *grpc.ClientConn
+}
+
+// connect resolves the server, token and org from flags, environment and the
+// current context, in that order.
+func (a *app) connect(needToken bool) (*session, error) {
+	cfg, err := loadConfig()
+	if err != nil {
+		return nil, err
+	}
+	s := &session{cfg: cfg}
+	cur := cfg.current()
+
+	s.server = strings.TrimRight(firstNonEmpty(a.serverFlag, os.Getenv("REAGENT_SERVER")), "/")
+	if s.server == "" && cur != nil {
+		s.server = cur.Server
+	}
+	if s.server == "" {
+		return nil, errors.New("no server configured: run `reagent login --server URL`")
+	}
+	s.token = os.Getenv("REAGENT_TOKEN")
+	if s.token == "" {
+		// A stored token is only ever sent to the server it was issued by.
+		for _, c := range cfg.Contexts {
+			if c.Server == s.server {
+				s.token = c.Token
+			}
+		}
+	}
+	if needToken && s.token == "" {
+		return nil, fmt.Errorf("not logged in to %s: run `reagent login --server %s`", s.server, s.server)
+	}
+	s.org = firstNonEmpty(a.orgFlag, os.Getenv("REAGENT_ORG"))
+	if s.org == "" && cur != nil && cur.Server == s.server {
+		s.org = cur.Org
+	}
+	s.conn, err = client.Dial(s.server, s.token)
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *session) requireOrg() (string, error) {
+	if s.org == "" {
+		return "", errors.New("no organization selected: pass --org or run `reagent org use SLUG`")
+	}
+	return s.org, nil
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// print writes msg as JSON, or calls table to render it for a terminal.
+func (a *app) print(msg proto.Message, table func(w *tabwriter.Writer)) error {
+	switch a.output {
+	case "json":
+		data, err := protojson.MarshalOptions{Multiline: true, EmitUnpopulated: true}.Marshal(msg)
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(data))
+	case "table":
+		w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		table(w)
+		return w.Flush()
+	default:
+		return fmt.Errorf("unknown output format %q: use table or json", a.output)
+	}
+	return nil
+}
+
+func trimEnum(s, prefix string) string { return strings.ToLower(strings.TrimPrefix(s, prefix)) }
+
+// ---- login, logout, whoami ----
+
+func contextName(serverURL string) string {
+	u, err := url.Parse(serverURL)
+	if err != nil || u.Host == "" {
+		return serverURL
+	}
+	return u.Host
+}
+
+func openBrowser(target string) {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", target)
+	case "linux":
+		cmd = exec.Command("xdg-open", target)
+	default:
+		return
+	}
+	_ = cmd.Start()
+}
+
+func (a *app) loginCmd() *cobra.Command {
+	var noBrowser bool
+	cmd := &cobra.Command{
+		Use:   "login",
+		Short: "Log in through the browser and store an API token",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx := cmd.Context()
+			s, err := a.connect(false)
+			if err != nil {
+				return err
+			}
+			defer s.conn.Close()
+			// The login itself must not send a stale token.
+			conn, err := client.Dial(s.server, "")
+			if err != nil {
+				return err
+			}
+			defer conn.Close()
+			auth := reagentv1.NewAuthServiceClient(conn)
+
+			host, _ := os.Hostname()
+			login, err := auth.CreateCLILogin(ctx, &reagentv1.CreateCLILoginRequest{MachineName: host})
+			if err != nil {
+				return err
+			}
+			fmt.Printf("Open this page and confirm the code:\n\n    %s\n\n    code: %s\n\n", login.GetVerificationUrl(), login.GetUserCode())
+			if !noBrowser {
+				openBrowser(login.GetVerificationUrl())
+			}
+			fmt.Println("Waiting for approval...")
+
+			var result *reagentv1.PollCLILoginResponse
+			for result == nil {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(2 * time.Second):
+				}
+				resp, err := auth.PollCLILogin(ctx, &reagentv1.PollCLILoginRequest{PollToken: login.GetPollToken()})
+				if err != nil {
+					return err
+				}
+				switch resp.GetStatus() {
+				case reagentv1.PollCLILoginResponse_STATUS_APPROVED:
+					result = resp
+				case reagentv1.PollCLILoginResponse_STATUS_EXPIRED:
+					return errors.New("the login request expired before it was approved; run `reagent login` again")
+				}
+			}
+
+			name := contextName(s.server)
+			c := s.cfg.Contexts[name]
+			if c == nil {
+				c = &Context{}
+				s.cfg.Contexts[name] = c
+			}
+			c.Server, c.Token = s.server, result.GetApiToken()
+			s.cfg.CurrentContext = name
+
+			// Default to the personal org, which the server lists first.
+			if c.Org == "" {
+				authed, err := client.Dial(s.server, c.Token)
+				if err == nil {
+					defer authed.Close()
+					if orgs, err := reagentv1.NewOrgServiceClient(authed).ListOrgs(ctx, &reagentv1.ListOrgsRequest{}); err == nil && len(orgs.GetOrgs()) > 0 {
+						c.Org = orgs.GetOrgs()[0].GetSlug()
+					}
+				}
+			}
+			if err := s.cfg.save(); err != nil {
+				return fmt.Errorf("logged in, but could not save %s: %w", configPath(), err)
+			}
+			fmt.Printf("Logged in to %s as %s", s.server, result.GetUser().GetLogin())
+			if c.Org != "" {
+				fmt.Printf(" (organization %s)", c.Org)
+			}
+			fmt.Println(".")
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&noBrowser, "no-browser", false, "do not try to open a browser")
+	return cmd
+}
+
+func (a *app) logoutCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "logout",
+		Short: "Forget the stored API token for the current server",
+		Args:  cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			cfg, err := loadConfig()
+			if err != nil {
+				return err
+			}
+			c := cfg.current()
+			if c == nil || c.Token == "" {
+				fmt.Println("Not logged in.")
+				return nil
+			}
+			c.Token = ""
+			if err := cfg.save(); err != nil {
+				return err
+			}
+			fmt.Printf("Removed the local token for %s. It stays valid until you revoke it under Account in the web UI.\n", c.Server)
+			return nil
+		},
+	}
+}
+
+func (a *app) whoamiCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "whoami",
+		Short: "Show the logged-in user",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			s, err := a.connect(true)
+			if err != nil {
+				return err
+			}
+			defer s.conn.Close()
+			user, err := reagentv1.NewAuthServiceClient(s.conn).GetCurrentUser(cmd.Context(), &reagentv1.GetCurrentUserRequest{})
+			if err != nil {
+				return err
+			}
+			return a.print(user, func(w *tabwriter.Writer) {
+				fmt.Fprintf(w, "User:\t%s\n", user.GetLogin())
+				fmt.Fprintf(w, "Server:\t%s\n", s.server)
+				fmt.Fprintf(w, "Organization:\t%s\n", firstNonEmpty(s.org, "(none selected)"))
+			})
+		},
+	}
+}
+
+// ---- context ----
+
+func (a *app) contextCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "context", Short: "Switch between servers"}
+	cmd.AddCommand(
+		&cobra.Command{
+			Use:   "list",
+			Short: "List the servers this machine has logged in to",
+			Args:  cobra.NoArgs,
+			RunE: func(*cobra.Command, []string) error {
+				cfg, err := loadConfig()
+				if err != nil {
+					return err
+				}
+				names := make([]string, 0, len(cfg.Contexts))
+				for name := range cfg.Contexts {
+					names = append(names, name)
+				}
+				sort.Strings(names)
+				w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+				fmt.Fprintln(w, "CURRENT\tNAME\tSERVER\tORG\tLOGGED IN")
+				for _, name := range names {
+					c := cfg.Contexts[name]
+					marker := ""
+					if name == cfg.CurrentContext {
+						marker = "*"
+					}
+					fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%t\n", marker, name, c.Server, c.Org, c.Token != "")
+				}
+				return w.Flush()
+			},
+		},
+		&cobra.Command{
+			Use:   "use NAME",
+			Short: "Make a context current",
+			Args:  cobra.ExactArgs(1),
+			RunE: func(_ *cobra.Command, args []string) error {
+				cfg, err := loadConfig()
+				if err != nil {
+					return err
+				}
+				if cfg.Contexts[args[0]] == nil {
+					return fmt.Errorf("no context %q: see `reagent context list`", args[0])
+				}
+				cfg.CurrentContext = args[0]
+				return cfg.save()
+			},
+		},
+	)
+	return cmd
+}
+
+// ---- org ----
+
+func (a *app) orgCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "org", Short: "Manage organizations"}
+
+	var name string
+	create := &cobra.Command{
+		Use:   "create SLUG",
+		Short: "Create an organization",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, err := a.connect(true)
+			if err != nil {
+				return err
+			}
+			defer s.conn.Close()
+			org, err := reagentv1.NewOrgServiceClient(s.conn).CreateOrg(cmd.Context(), &reagentv1.CreateOrgRequest{Slug: args[0], Name: name})
+			if err != nil {
+				return err
+			}
+			return a.print(org, func(w *tabwriter.Writer) {
+				fmt.Fprintf(w, "Created organization %s. Switch to it with `reagent org use %s`.\n", org.GetSlug(), org.GetSlug())
+			})
+		},
+	}
+	create.Flags().StringVar(&name, "name", "", "display name (defaults to the slug)")
+
+	cmd.AddCommand(
+		&cobra.Command{
+			Use:   "list",
+			Short: "List your organizations",
+			Args:  cobra.NoArgs,
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				s, err := a.connect(true)
+				if err != nil {
+					return err
+				}
+				defer s.conn.Close()
+				resp, err := reagentv1.NewOrgServiceClient(s.conn).ListOrgs(cmd.Context(), &reagentv1.ListOrgsRequest{})
+				if err != nil {
+					return err
+				}
+				return a.print(resp, func(w *tabwriter.Writer) {
+					fmt.Fprintln(w, "CURRENT\tSLUG\tNAME\tROLE")
+					for _, o := range resp.GetOrgs() {
+						marker := ""
+						if o.GetSlug() == s.org {
+							marker = "*"
+						}
+						fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", marker, o.GetSlug(), o.GetName(), trimEnum(o.GetRole().String(), "ROLE_"))
+					}
+				})
+			},
+		},
+		&cobra.Command{
+			Use:   "use SLUG",
+			Short: "Set the organization later commands act on",
+			Args:  cobra.ExactArgs(1),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				s, err := a.connect(true)
+				if err != nil {
+					return err
+				}
+				defer s.conn.Close()
+				if _, err := reagentv1.NewOrgServiceClient(s.conn).GetOrg(cmd.Context(), &reagentv1.GetOrgRequest{Org: args[0]}); err != nil {
+					return err
+				}
+				c := s.cfg.current()
+				if c == nil || c.Server != s.server {
+					return errors.New("`org use` changes the current context; log in first, or pass --org on each command")
+				}
+				c.Org = args[0]
+				return s.cfg.save()
+			},
+		},
+		create,
+	)
+	return cmd
+}
+
+// ---- agent ----
+
+func (a *app) agentCmd() *cobra.Command {
+	o := agent.Options{}
+	var kubeconfig, nodeSelector string
+	cmd := &cobra.Command{
+		Use:   "agent",
+		Short: "Run a cluster agent: a runner that reviews each pull request in its own pod",
+		Long: `Run a cluster agent: a runner that reviews each pull request in its own pod.
+
+The agent runs inside a Kubernetes cluster and is created and registered like
+any runner: "Create runner" gives the --token for its first start, and the
+credential it gets back is kept in a Secret. For every review it starts a pod
+from --runner-image, hands it the job, relays the result and deletes the pod.
+
+Every flag can also be set through the environment variable named in its
+description. Install it with the chart in deploy/agent-chart.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := kubeConfig(kubeconfig)
+			if err != nil {
+				return err
+			}
+			if o.Kube, err = kubernetes.NewForConfig(cfg); err != nil {
+				return err
+			}
+			o.Server = firstNonEmpty(a.serverFlag, os.Getenv("REAGENT_SERVER"))
+			o.Log = newLogger()
+			if nodeSelector != "" {
+				o.Pod.NodeSelector = map[string]string{}
+				for _, kv := range strings.Split(nodeSelector, ",") {
+					k, v, ok := strings.Cut(strings.TrimSpace(kv), "=")
+					if !ok || k == "" {
+						return fmt.Errorf("--pod-node-selector entry %q is not key=value", kv)
+					}
+					o.Pod.NodeSelector[k] = v
+				}
+			}
+			return agent.Start(cmd.Context(), o)
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&o.Token, "token", os.Getenv("REAGENT_RUNNER_TOKEN"), "single-use registration token (env REAGENT_RUNNER_TOKEN)")
+	f.StringVar(&o.Name, "name", envOr("REAGENT_AGENT_NAME", "reagent-agent"), "name that marks this agent's pods (env REAGENT_AGENT_NAME)")
+	f.StringVar(&o.Namespace, "namespace", os.Getenv("REAGENT_AGENT_NAMESPACE"), "namespace for run pods and the credential Secret (env REAGENT_AGENT_NAMESPACE)")
+	f.StringVar(&o.StateSecret, "state-secret", envOr("REAGENT_AGENT_STATE_SECRET", "reagent-agent-credential"), "Secret that keeps the agent's credential (env REAGENT_AGENT_STATE_SECRET)")
+	f.StringVar(&o.Listen, "listen", envOr("REAGENT_AGENT_LISTEN", ":8443"), "address run pods connect to (env REAGENT_AGENT_LISTEN)")
+	f.StringVar(&o.AdvertiseURL, "advertise-url", os.Getenv("REAGENT_AGENT_ADVERTISE_URL"), "https URL run pods use to reach the agent, normally its Service (env REAGENT_AGENT_ADVERTISE_URL)")
+	f.StringVar(&o.Pod.Image, "runner-image", os.Getenv("REAGENT_RUNNER_IMAGE"), "image for run pods; must contain reagent and the harness (env REAGENT_RUNNER_IMAGE)")
+	f.StringSliceVar(&o.Pod.ImagePullSecrets, "pod-image-pull-secret", splitEnv("REAGENT_POD_IMAGE_PULL_SECRETS"), "pull secret for the runner image, repeatable (env REAGENT_POD_IMAGE_PULL_SECRETS, comma separated)")
+	f.StringVar(&o.Pod.EnvFromSecret, "pod-env-from-secret", os.Getenv("REAGENT_POD_ENV_FROM_SECRET"), "Secret whose keys become environment variables of each run, such as ANTHROPIC_API_KEY (env REAGENT_POD_ENV_FROM_SECRET)")
+	f.StringVar(&o.Pod.CPURequest, "pod-cpu-request", envOr("REAGENT_POD_CPU_REQUEST", "500m"), "CPU request of a run pod (env REAGENT_POD_CPU_REQUEST)")
+	f.StringVar(&o.Pod.MemoryRequest, "pod-memory-request", envOr("REAGENT_POD_MEMORY_REQUEST", "1Gi"), "memory request of a run pod (env REAGENT_POD_MEMORY_REQUEST)")
+	f.StringVar(&o.Pod.CPULimit, "pod-cpu-limit", envOr("REAGENT_POD_CPU_LIMIT", "2"), "CPU limit of a run pod (env REAGENT_POD_CPU_LIMIT)")
+	f.StringVar(&o.Pod.MemoryLimit, "pod-memory-limit", envOr("REAGENT_POD_MEMORY_LIMIT", "4Gi"), "memory limit of a run pod (env REAGENT_POD_MEMORY_LIMIT)")
+	f.StringVar(&o.Pod.RuntimeClass, "pod-runtime-class", os.Getenv("REAGENT_POD_RUNTIME_CLASS"), "RuntimeClass for run pods, such as gvisor (env REAGENT_POD_RUNTIME_CLASS)")
+	f.StringVar(&nodeSelector, "pod-node-selector", os.Getenv("REAGENT_POD_NODE_SELECTOR"), "node selector for run pods, as key=value,key=value (env REAGENT_POD_NODE_SELECTOR)")
+	f.DurationVar(&o.StartTimeout, "pod-start-timeout", 5*time.Minute, "how long a run pod may take to be scheduled, pull its image and start")
+	f.StringVar(&kubeconfig, "kubeconfig", os.Getenv("KUBECONFIG"), "kubeconfig to use outside a cluster; inside one the pod's service account is used (env KUBECONFIG)")
+	return cmd
+}
+
+func splitEnv(name string) []string {
+	var out []string
+	for _, v := range strings.Split(os.Getenv(name), ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// kubeConfig uses the given kubeconfig file, or the pod's service account
+// when there is none.
+func kubeConfig(path string) (*rest.Config, error) {
+	if path != "" {
+		return clientcmd.BuildConfigFromFlags("", path)
+	}
+	cfg, err := rest.InClusterConfig()
+	if err != nil {
+		return nil, fmt.Errorf("not running in a cluster and no --kubeconfig given: %w", err)
+	}
+	return cfg, nil
+}
+
+// ---- runner ----
+
+func (a *app) runnerCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "runner", Short: "Manage runners, or run one on this machine"}
+
+	var token, stateDir string
+	start := &cobra.Command{
+		Use:   "start",
+		Short: "Run a runner on this machine",
+		Long: `Run a runner on this machine.
+
+The first start needs --server and the --token shown by "Create runner". The
+runner exchanges the token for a credential and stores it in the state
+directory; later starts need no flags.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runner.Start(cmd.Context(), runner.Options{
+				Server:   firstNonEmpty(a.serverFlag, os.Getenv("REAGENT_SERVER")),
+				Token:    token,
+				StateDir: stateDir,
+				Log:      newLogger(),
+			})
+		},
+	}
+	start.Flags().StringVar(&token, "token", os.Getenv("REAGENT_RUNNER_TOKEN"), "single-use registration token (env REAGENT_RUNNER_TOKEN)")
+	start.Flags().StringVar(&stateDir, "state-dir", os.Getenv("REAGENT_RUNNER_STATE_DIR"),
+		"where the runner keeps its credential (env REAGENT_RUNNER_STATE_DIR; default "+runner.DefaultStateDir()+")")
+
+	var labels []string
+	var maxParallel int32
+	create := &cobra.Command{
+		Use:   "create NAME",
+		Short: "Create a runner and print its registration token",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, err := a.connect(true)
+			if err != nil {
+				return err
+			}
+			defer s.conn.Close()
+			org, err := s.requireOrg()
+			if err != nil {
+				return err
+			}
+			resp, err := reagentv1.NewHarnessProviderServiceClient(s.conn).CreateRunner(cmd.Context(), &reagentv1.CreateRunnerRequest{
+				Org: org, Name: args[0], Labels: labels, MaxParallel: maxParallel,
+			})
+			if err != nil {
+				return err
+			}
+			return a.print(resp, func(w *tabwriter.Writer) {
+				fmt.Fprintf(w, "Created runner %s in %s. Start it on the machine that will run reviews:\n\n    %s\n\n",
+					resp.GetRunner().GetName(), org, resp.GetStartCommand())
+				fmt.Fprintln(w, "The token is shown once, works once and expires in one hour.")
+			})
+		},
+	}
+	create.Flags().StringSliceVar(&labels, "label", nil, "label for matching rules to this runner (repeatable)")
+	create.Flags().Int32Var(&maxParallel, "max-parallel", 1, "how many reviews the runner takes at once")
+
+	var newName string
+	var newLabels []string
+	var newMaxParallel int32
+	update := &cobra.Command{
+		Use:   "update NAME_OR_ID",
+		Short: "Change a runner's name, labels or parallelism",
+		Long: "Change a runner's name, labels or parallelism. Only the flags given are changed.\n" +
+			"The change applies to the next review that is dispatched; reviews in progress are not touched.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			flags := cmd.Flags()
+			if !flags.Changed("name") && !flags.Changed("label") && !flags.Changed("max-parallel") {
+				return errors.New("nothing to change: pass --name, --label or --max-parallel")
+			}
+			s, err := a.connect(true)
+			if err != nil {
+				return err
+			}
+			defer s.conn.Close()
+			org, err := s.requireOrg()
+			if err != nil {
+				return err
+			}
+			providers := reagentv1.NewHarnessProviderServiceClient(s.conn)
+			list, err := providers.ListRunners(cmd.Context(), &reagentv1.ListRunnersRequest{Org: org})
+			if err != nil {
+				return err
+			}
+			for _, r := range list.GetRunners() {
+				if r.GetName() != args[0] && r.GetId() != args[0] {
+					continue
+				}
+				// The API replaces every field, so start from what is there.
+				req := &reagentv1.UpdateRunnerRequest{Org: org, Id: r.GetId(), Name: r.GetName(), Labels: r.GetLabels(), MaxParallel: r.GetMaxParallel()}
+				if flags.Changed("name") {
+					req.Name = newName
+				}
+				if flags.Changed("label") {
+					req.Labels = newLabels
+				}
+				if flags.Changed("max-parallel") {
+					req.MaxParallel = newMaxParallel
+				}
+				updated, err := providers.UpdateRunner(cmd.Context(), req)
+				if err != nil {
+					return err
+				}
+				return a.print(updated, func(w *tabwriter.Writer) {
+					fmt.Fprintf(w, "Updated runner %s: max parallel %d, labels %s.\n", updated.GetName(), updated.GetMaxParallel(),
+						orDash(strings.Join(updated.GetLabels(), ",")))
+				})
+			}
+			return fmt.Errorf("no runner %q in %s", args[0], org)
+		},
+	}
+	update.Flags().StringVar(&newName, "name", "", "new name")
+	update.Flags().StringSliceVar(&newLabels, "label", nil, "replace the labels (repeatable; --label \"\" removes all)")
+	update.Flags().Int32Var(&newMaxParallel, "max-parallel", 1, "how many reviews the runner takes at once")
+
+	// Run by the cluster agent inside the pods it starts; not for people.
+	pod := &cobra.Command{
+		Use:    "pod",
+		Short:  "Review one job handed over by a cluster agent, then exit",
+		Hidden: true,
+		Args:   cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return agent.RunPod(cmd.Context(), newLogger())
+		},
+	}
+
+	cmd.AddCommand(
+		start,
+		pod,
+		create,
+		update,
+		&cobra.Command{
+			Use:   "list",
+			Short: "List runners",
+			Args:  cobra.NoArgs,
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				s, err := a.connect(true)
+				if err != nil {
+					return err
+				}
+				defer s.conn.Close()
+				org, err := s.requireOrg()
+				if err != nil {
+					return err
+				}
+				resp, err := reagentv1.NewHarnessProviderServiceClient(s.conn).ListRunners(cmd.Context(), &reagentv1.ListRunnersRequest{Org: org})
+				if err != nil {
+					return err
+				}
+				return a.print(resp, func(w *tabwriter.Writer) {
+					fmt.Fprintln(w, "NAME\tSTATUS\tHOSTNAME\tHARNESSES\tPARALLEL\tLABELS\tID")
+					for _, r := range resp.GetRunners() {
+						fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\t%s\t%s\n", r.GetName(), trimEnum(r.GetStatus().String(), "STATUS_"),
+							r.GetHostname(), strings.Join(r.GetHarnesses(), ","), r.GetMaxParallel(), strings.Join(r.GetLabels(), ","), r.GetId())
+					}
+				})
+			},
+		},
+		&cobra.Command{
+			Use:   "delete NAME_OR_ID",
+			Short: "Revoke and delete a runner",
+			Args:  cobra.ExactArgs(1),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				s, err := a.connect(true)
+				if err != nil {
+					return err
+				}
+				defer s.conn.Close()
+				org, err := s.requireOrg()
+				if err != nil {
+					return err
+				}
+				providers := reagentv1.NewHarnessProviderServiceClient(s.conn)
+				list, err := providers.ListRunners(cmd.Context(), &reagentv1.ListRunnersRequest{Org: org})
+				if err != nil {
+					return err
+				}
+				for _, r := range list.GetRunners() {
+					if r.GetName() != args[0] && r.GetId() != args[0] {
+						continue
+					}
+					if _, err := providers.DeleteRunner(cmd.Context(), &reagentv1.DeleteRunnerRequest{Org: org, Id: r.GetId()}); err != nil {
+						return err
+					}
+					fmt.Printf("Deleted runner %s.\n", r.GetName())
+					return nil
+				}
+				return fmt.Errorf("no runner %q in %s", args[0], org)
+			},
+		},
+	)
+	return cmd
+}
+
+func orDash(v string) string {
+	if v == "" {
+		return "-"
+	}
+	return v
+}
