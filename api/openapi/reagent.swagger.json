@@ -7,38 +7,38 @@
   },
   "tags": [
     {
-      "name": "OrgService",
-      "description": "Organizations and their members."
-    },
-    {
-      "name": "HarnessProviderService",
-      "description": "Harness providers and the runners that belong to them. Not to be confused\nwith code providers, which host the repositories being reviewed."
-    },
-    {
-      "name": "CodeProviderService",
-      "description": "Connections to code providers, the installations that grant access to\naccounts, and the repositories those installations cover.\n\nA connection is one configured integration; on GitHub it is a GitHub App.\nAn installation is that integration granted access to one account, and\nbelongs to exactly one organization here."
-    },
-    {
-      "name": "RunService",
-      "description": "Review runs. A run is one review of one pull request at one commit."
+      "name": "AgentPodService",
+      "description": "The protocol between a cluster agent and the pods it starts, inside the\ntenant's cluster. The agent serves it; each pod is a client.\n\nThe control plane is not involved: to it, the agent is a runner. The agent\nreceives a job over its tunnel, starts a pod for it, hands the job to that\npod here and relays what the pod reports back.\n\nA pod authenticates with the single-use token the agent put in its\nenvironment, sent as a bearer token."
     },
     {
       "name": "AuthService",
       "description": "Sessions, the current user, API tokens and CLI login."
     },
     {
+      "name": "CodeProviderService",
+      "description": "Connections to code providers, the installations that grant access to\naccounts, and the repositories those installations cover.\n\nA connection is one configured integration; on GitHub it is a GitHub App.\nAn installation is that integration granted access to one account, and\nbelongs to exactly one organization here."
+    },
+    {
       "name": "ConfigService",
       "description": "What gets reviewed and how: rules, prompts and skills of an organization.\n\nWhen a pull request arrives, the organization's enabled rules are tried in\norder and the first one that matches decides: skip the pull request, or\nreview it with that rule's prompt, skills and runner selection. When no rule\nmatches, the pull request is reviewed with the built-in instructions.\n\nReading needs membership; every change needs the admin role."
+    },
+    {
+      "name": "HarnessProviderService",
+      "description": "Harness providers and the runners that belong to them. Not to be confused\nwith code providers, which host the repositories being reviewed."
+    },
+    {
+      "name": "OrgService",
+      "description": "Organizations and their members."
+    },
+    {
+      "name": "RunService",
+      "description": "Review runs. A run is one review of one pull request at one commit."
     },
     {
       "name": "RunnerRegistrationService"
     },
     {
       "name": "RunnerService"
-    },
-    {
-      "name": "AgentPodService",
-      "description": "The protocol between a cluster agent and the pods it starts, inside the\ntenant's cluster. The agent serves it; each pod is a client.\n\nThe control plane is not involved: to it, the agent is a runner. The agent\nreceives a job over its tunnel, starts a pod for it, hands the job to that\npod here and relays what the pod reports back.\n\nA pod authenticates with the single-use token the agent put in its\nenvironment, sent as a bearer token."
     }
   ],
   "schemes": [

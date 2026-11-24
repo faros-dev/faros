@@ -3,7 +3,9 @@
 Prow runs on the railgrid-dev cluster at https://prow-dev.railgrid.ai (log in
 with GitHub; railgrid org members only). Its deployment and configuration live
 in `railgrid/ops` (`cicd/apps/railgrid-dev/prow/`). This repository owns the
-job definitions and what they run. There are no GitHub Actions workflows.
+job definitions and what they run. The one GitHub Actions workflow,
+`.github/workflows/publish.yaml`, tests nothing: it publishes the images and
+charts when a version tag is pushed.
 
 | File | What |
 | ---- | ---- |

@@ -1,0 +1,120 @@
+# Builds and publishes the two container images and the two Helm charts when a
+# version tag is pushed. Pull requests are tested by Prow (.prow.yaml), not
+# here: this workflow only publishes a commit that was tagged as a release.
+#
+#   v1.2.3:  ghcr.io/railgrid/reagent:v1.2.3          server and cluster agent
+#            ghcr.io/railgrid/reagent-runner:v1.2.3   what a review pod runs
+#            oci://ghcr.io/railgrid/charts/reagent        1.2.3
+#            oci://ghcr.io/railgrid/charts/reagent-agent  1.2.3
+#
+# Each chart's appVersion is the image tag of the same build, and both charts
+# default their image tags to it, so a published chart installs the images it
+# was published with.
+name: publish
+
+on:
+  push:
+    tags:
+      - "v*"
+
+# One publish per tag at a time, and never cancel one halfway through a push.
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/railgrid/reagent
+  RUNNER_IMAGE: ghcr.io/railgrid/reagent-runner
+  CHART_REGISTRY: oci://ghcr.io/railgrid/charts
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      # The chart version is the tag without its "v" and must be semver, or
+      # helm refuses it after the images are already pushed.
+      - name: Version
+        id: v
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "tag '$tag' is not a version like v1.2.3 or v1.2.3-rc.1" >&2
+            exit 1
+          fi
+          {
+            echo "image_tag=$tag"
+            echo "chart_version=${tag#v}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Lint the charts
+        run: make lint-chart
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The Dockerfile's last stage: the binary in a distroless base.
+      - name: Build and push the server image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ steps.v.outputs.image_tag }}
+          build-args: |
+            VERSION=${{ steps.v.outputs.image_tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.v.outputs.image_tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # The `runner` stage: the same binary plus git and the harness. It
+      # shares the UI and Go build stages with the server image above.
+      - name: Build and push the runner image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runner
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.RUNNER_IMAGE }}:${{ steps.v.outputs.image_tag }}
+          build-args: |
+            VERSION=${{ steps.v.outputs.image_tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.v.outputs.image_tag }}
+          cache-from: |
+            type=gha
+            type=gha,scope=runner
+          cache-to: type=gha,mode=max,scope=runner
+
+      # After the images, so a published chart never names an image that is not there.
+      - name: Package and push the charts
+        env:
+          CHART_VERSION: ${{ steps.v.outputs.chart_version }}
+          APP_VERSION: ${{ steps.v.outputs.image_tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for dir in deploy/chart deploy/agent-chart; do
+            name="$(sed -n 's/^name: *//p' "$dir/Chart.yaml")"
+            helm package "$dir" --version "$CHART_VERSION" --app-version "$APP_VERSION" --destination "$RUNNER_TEMP/charts"
+            helm push "$RUNNER_TEMP/charts/$name-$CHART_VERSION.tgz" "$CHART_REGISTRY"
+          done

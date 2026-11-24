@@ -9,9 +9,9 @@ pull request and posted to GitHub. The cluster agent is built but has not run
 a real review. What remains is the managed provider, getting CI and releases
 live, hardening, and convenience.
 
-**Nothing is committed.** The whole tree is uncommitted and
-`github.com/railgrid/reagent` is still empty; how the first push happens is
-undecided (see Open decisions).
+**Repository:** the initial commit is on `main` of
+`github.com/railgrid/reagent` (2026-11-24). CI is not live yet (see section 1
+and Open decisions).
 
 **Not re-verified since the last large change:** no review has run since
 row-level security went in on 2026-11-24. The API, the runner tunnel and the
@@ -33,8 +33,8 @@ Legend: `[x]` done and verified, `[~]` written but not verified or partial,
 - [x] Production `Dockerfile`: server image and runner image both build and start
 - [x] `make verify`: generated code is current, gofmt, vet, chart lint, UI build, all tests
 - [x] Store tests against a real Postgres (`make test-db`), including a guard against two migrations sharing a number
-- [~] CI on Prow: `.prow.yaml`, `hack/ci/prow/`, `OWNERS` here; onboarding change prepared in a worktree of `railgrid/ops` (branch `prow-reagent`). Not live: nothing is committed or pushed, the deploy key and its Secret are not created, and the Prow GitHub App is not installed on the repository
-- [ ] Release pipeline: publish the two images and the two charts (the agent install command shown in the UI points at a chart that is not published yet)
+- [~] CI on Prow: `.prow.yaml`, `hack/ci/prow/`, `OWNERS` here; onboarding change merged as railgrid/ops#52 on 2026-11-24. Not live: the deploy key and its Secret are not created, and the Prow GitHub App is not installed on the repository
+- [~] Release pipeline: `.github/workflows/publish.yaml` publishes the two images and the two charts when a `v*` tag is pushed (written, never run; chart packaging checked locally). Until a tag is published, the agent install command shown in the UI points at a chart that does not exist, and the published packages start out private
 - [ ] Swagger UI assets served locally instead of from a CDN
 
 ## 2. Sign-in and tenancy
@@ -210,10 +210,9 @@ credential). Not yet seen: a real review running in a pod.
 
 ## Open decisions
 
-- How the first push to the empty `railgrid/reagent` happens, and whether the
-  `prow-reagent` change in `railgrid/ops` is committed. CI cannot go live
-  before both, plus the deploy key, its `reagent-clone-key` Secret and the
-  Prow GitHub App installed on the repository.
+- CI goes live once the deploy key and its `reagent-clone-key` Secret exist
+  and the Prow GitHub App is installed on the repository (railgrid/ops#52,
+  the onboarding config, is merged).
 - Free tier of the managed provider: what it allows, given the service pays
   for that compute.
 - Which model credential kinds come after Anthropic-compatible endpoints (Bedrock, Vertex, OpenAI-compatible for other harnesses).

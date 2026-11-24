@@ -172,5 +172,11 @@ make proto    # regenerate Go, gateway and Swagger code from api/proto
 make test
 ```
 
+To release, push a version tag (`git tag v0.1.0 && git push origin v0.1.0`).
+The `publish` workflow builds both images for amd64 and arm64 and pushes them
+to `ghcr.io/railgrid/reagent` and `ghcr.io/railgrid/reagent-runner` under that
+tag, then publishes both charts to `oci://ghcr.io/railgrid/charts` as version
+`0.1.0`, set to install those images.
+
 The API is defined in `api/proto/reagent/v1`. REST and the Swagger spec are
 generated from it; Swagger UI is served at `/swagger`.

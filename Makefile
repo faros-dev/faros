@@ -26,7 +26,9 @@ PROTOC_ARCH := x86_64
 endif
 
 PROTOC := $(TOOLS_BIN)/protoc
-PROTO_FILES := $(shell find api/proto -name '*.proto' 2>/dev/null)
+# Sorted: the order of the files decides the order of the merged Swagger
+# spec, and find's order differs between filesystems.
+PROTO_FILES := $(shell find api/proto -name '*.proto' 2>/dev/null | LC_ALL=C sort)
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X github.com/railgrid/reagent/pkg/version.Version=$(VERSION)
