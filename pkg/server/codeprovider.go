@@ -308,9 +308,13 @@ func (c *codeProviderService) StartGitHubAppManifest(ctx context.Context, req *r
 			s.cfg.ExternalURL + githubInstallCallback,
 			s.cfg.ExternalURL + "/auth/" + providerGitHub + "/callback",
 		},
-		// The shared app must be installable on any account. An org's own
-		// app stays private to the account that owns it.
-		Public: instanceWide,
+		// Always public. GitHub lets a private app be installed only on the
+		// account that owns it, so an app created under a personal account
+		// could never review an organization's repositories. A stranger
+		// installing a public app gains nothing: an installation is used
+		// only after it is bound to an organization here, which takes a
+		// signed-in admin whose GitHub account can access it.
+		Public: true,
 	}.JSON()
 	if err != nil {
 		return nil, err

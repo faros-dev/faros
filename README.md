@@ -79,7 +79,11 @@ the running pod. `make kind-down` deletes the cluster.
    repositories. Without it everything works except that pull requests do not
    reach the server.
 2. Open **GitHub Apps** in the UI and choose **Create GitHub App**. GitHub asks
-   you to confirm and sends you back.
+   you to confirm and sends you back. The app is created public, so it can be
+   installed on any account, including an organization when the app itself
+   lives under your personal account. Installing it somewhere gives nobody
+   reviews: an installation is used only after an admin here, whose GitHub
+   account can access it, connects it to their organization.
 3. Choose **Install on GitHub**, pick an account and repositories. You land on
    **Repositories** with them listed.
 4. Open or update a pull request. The delivery shows under **Recent webhook

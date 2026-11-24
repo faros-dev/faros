@@ -479,7 +479,10 @@ function CreateAppForm({
           spellCheck={false}
           autoCapitalize="none"
         />
-        <span className="field-hint">Optional. Leave empty to create it under your personal GitHub account.</span>
+        <span className="field-hint">
+          Optional. Leave empty to create it under your personal GitHub account. Either way the app is public on GitHub,
+          so it can be installed on any account you choose; installing it elsewhere gives nobody access to reviews here.
+        </span>
       </label>
       <div className="form-actions">
         <button type="submit" className="btn btn-primary" disabled={busy || !appName.trim()}>
