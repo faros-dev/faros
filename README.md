@@ -21,6 +21,25 @@ command the UI shows:
 bin/reagent runner start --server http://localhost:8080 --token rgr_...
 ```
 
+A new organization opens on **Get started**, which walks through the four
+steps to a first review (runner, GitHub App, repositories, pull request) and
+checks each one off as it is done.
+
+To keep a runner going without a terminal, install it as a service instead:
+
+```sh
+bin/reagent runner install --server http://localhost:8080 --token rgr_...
+```
+
+This registers the runner and installs a service of the current user that
+runs it: a launchd agent on macOS, a systemd user unit on Linux. No root is
+needed. The service runs the binary from where it is and with the `PATH` of
+the shell you ran the command in, so it finds the same `claude` and `git`;
+environment variables such as `ANTHROPIC_API_KEY` are not carried over, so
+use the harness's own login or a model credential. The command prints where
+the log is. `bin/reagent runner uninstall` removes the service and leaves the
+runner registered.
+
 The database user must own its database. On first start the server creates a
 second role, `reagent_tenant`, which API requests run as so that Postgres
 itself keeps organizations apart. That needs the `CREATEROLE` privilege; if

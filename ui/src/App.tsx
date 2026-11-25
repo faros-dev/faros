@@ -15,6 +15,7 @@ import { Runners } from "./pages/Runners";
 import { Rules } from "./pages/Rules";
 import { Runs } from "./pages/Runs";
 import { Settings } from "./pages/Settings";
+import { Setup } from "./pages/Setup";
 import { Skills } from "./pages/Skills";
 
 function NotFound() {
@@ -37,6 +38,7 @@ export function App() {
         <Route element={<AppShell />}>
           <Route path="/" element={<Home />} />
           <Route path="/orgs/new" element={<NewOrg />} />
+          <Route path="/orgs/:org/setup" element={<Setup />} />
           <Route path="/orgs/:org/runs" element={<Runs />} />
           <Route path="/orgs/:org/runs/:id" element={<RunDetail />} />
           <Route path="/orgs/:org/rules" element={<Rules />} />
