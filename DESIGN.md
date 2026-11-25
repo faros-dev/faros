@@ -282,6 +282,11 @@ a status and a response stream, not a message on a shared stream.
 
 - The tunnel is an HTTP upgrade (WebSocket) so it passes corporate proxies and
   ordinary ingress controllers.
+- The calls a runner and the CLI make to the control plane (registration,
+  login, everything the CLI does) are gRPC carried inside a WebSocket on
+  `/grpc`, for the same reason: plain gRPC is refused by some proxies,
+  Cloudflare among them unless gRPC is switched on for the zone. The server
+  still accepts plain gRPC on the same port.
 - Both ends send keepalives. The runner reconnects with jittered backoff.
 - A run survives a dropped tunnel: the runner keeps working and buffers events
   with sequence numbers, and the control plane resumes with `Attach` after

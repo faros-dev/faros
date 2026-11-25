@@ -138,7 +138,7 @@ func (l *singleListener) Addr() net.Addr { return l.c.LocalAddr() }
 // ErrUnauthorized if the credential was rejected, and the transport error
 // otherwise. onConnected, if set, is called once the tunnel is up.
 func Serve(ctx context.Context, serverURL, credential string, srv *grpc.Server, onConnected func()) error {
-	wsURL, err := websocketURL(serverURL)
+	wsURL, err := websocketURL(serverURL, Path)
 	if err != nil {
 		return err
 	}
@@ -179,7 +179,7 @@ func Serve(ctx context.Context, serverURL, credential string, srv *grpc.Server, 
 	}
 }
 
-func websocketURL(serverURL string) (string, error) {
+func websocketURL(serverURL, path string) (string, error) {
 	u, err := url.Parse(serverURL)
 	if err != nil {
 		return "", fmt.Errorf("invalid server URL %q: %w", serverURL, err)
@@ -192,6 +192,6 @@ func websocketURL(serverURL string) (string, error) {
 	default:
 		return "", fmt.Errorf("server URL %q must start with http:// or https://", serverURL)
 	}
-	u.Path = strings.TrimRight(u.Path, "/") + Path
+	u.Path = strings.TrimRight(u.Path, "/") + path
 	return u.String(), nil
 }
