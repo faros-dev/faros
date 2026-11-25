@@ -172,9 +172,10 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 		log.Warn("no sign-in method is configured: set up GitHub or OIDC sign-in")
 	}
 
-	// gRPC server, reachable two ways: over the public port for the CLI and
-	// runners, and over an in-memory listener for the REST gateway. Both paths
-	// run the same interceptors.
+	// gRPC server, reachable three ways: as plain gRPC on the public port,
+	// through a WebSocket on the same port (what the CLI and runners use), and
+	// over an in-memory listener for the REST gateway. All run the same
+	// interceptors.
 	grpcSrv := grpc.NewServer(
 		grpc.ChainUnaryInterceptor(s.unaryInterceptor),
 		grpc.ChainStreamInterceptor(s.streamInterceptor),
@@ -189,6 +190,10 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 
 	inproc := bufconn.Listen(1 << 20)
 	go grpcSrv.Serve(inproc) //nolint:errcheck
+	// The CLI and runners reach the API through a WebSocket, which passes
+	// proxies that refuse plain gRPC.
+	apiConns := tunnel.NewAPIListener()
+	go grpcSrv.Serve(apiConns) //nolint:errcheck
 	defer grpcSrv.Stop()
 
 	gwConn, err := grpc.NewClient("passthrough:///inproc",
@@ -251,6 +256,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 	mux.HandleFunc("GET "+githubInstallCallback, s.handleGitHubInstalled)
 	mux.HandleFunc("POST "+githubWebhookPath, s.handleGitHubWebhook)
 	mux.HandleFunc("GET "+tunnel.Path, s.handleTunnel)
+	mux.Handle("GET "+tunnel.APIPath, apiConns)
 	mux.Handle("/", uiHandler(ui.DistFS()))
 
 	root := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
