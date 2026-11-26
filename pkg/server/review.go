@@ -138,6 +138,31 @@ func parseReviewCommand(body string) (note string, ok bool) {
 	return note, true
 }
 
+// parseCommand reads a review command addressed to a GitHub user connection.
+// Besides the plain command it accepts the form that names the account,
+// "@login review ...", which is how one asks a person on GitHub and does not
+// collide with another bot's "/review" in the same repository.
+func parseCommand(body, login string) (note string, ok bool) {
+	if note, ok = parseReviewCommand(body); ok || login == "" {
+		return note, ok
+	}
+	text := strings.TrimSpace(body)
+	mention := "@" + login
+	if len(text) <= len(mention) || !strings.EqualFold(text[:len(mention)], mention) {
+		return "", false
+	}
+	rest := text[len(mention):]
+	// "@login-two" names someone else.
+	if !strings.ContainsAny(rest[:1], " \t\r\n") {
+		return "", false
+	}
+	rest = strings.TrimSpace(rest)
+	if !strings.HasPrefix(rest, "/") {
+		rest = "/" + rest
+	}
+	return parseReviewCommand(rest)
+}
+
 var severityLabel = map[string]string{"error": "Error", "warning": "Warning", "info": "Note"}
 
 var mentionRE = regexp.MustCompile(`@([A-Za-z0-9])`)

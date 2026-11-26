@@ -147,6 +147,35 @@ export interface CodeProviderServiceConnectGitHubAppBody {
   baseUrl?: string;
 }
 
+export interface CodeProviderServiceConnectGitHubUserBody {
+  /**
+   * A personal access token of the account. It needs to read the
+   * repositories and write pull request reviews: for a classic token the
+   * "public_repo" scope, or "repo" to include private repositories.
+   */
+  token?: string;
+  /**
+   * Who may ask for reviews by comment, as GitHub logins. Empty means only
+   * the account itself.
+   */
+  triggerLogins?: string[];
+  /** For GitHub Enterprise Server. Empty means github.com. */
+  baseUrl?: string;
+  /**
+   * How often each repository is polled. 0 means the default, one minute.
+   * @format int32
+   */
+  pollIntervalSeconds?: number;
+}
+
+export interface CodeProviderServiceImportRepositoryBody {
+  /**
+   * "owner/name", or any GitHub URL of the repository, such as that of one
+   * of its pull requests.
+   */
+  repository?: string;
+}
+
 export interface CodeProviderServiceStartGitHubAppManifestBody {
   /**
    *  - CONNECTION_SCOPE_INSTANCE: Shared by every organization on the instance.
@@ -177,6 +206,23 @@ export interface CodeProviderServiceUpdateGitHubAppBody {
   clientId?: string;
   clientSecret?: string;
   webhookSecret?: string;
+}
+
+export interface CodeProviderServiceUpdateGitHubUserBody {
+  /**
+   * Replaces the stored token when set and keeps it when empty. It must
+   * belong to the same account.
+   */
+  token?: string;
+  /** Replaces the list. Empty means only the account itself. */
+  triggerLogins?: string[];
+  /**
+   * Replaces the polling interval when set and keeps it when 0. Setting it,
+   * even to the value it has, also forgets an earlier rate limit: polling
+   * goes back to exactly this interval.
+   * @format int32
+   */
+  pollIntervalSeconds?: number;
 }
 
 export interface CodeProviderServiceUpdateRepositoryBody {
@@ -388,6 +434,8 @@ export interface V1Connection {
   /** Whether the caller may delete this connection. */
   canManage?: boolean;
   github?: V1GitHubApp;
+  /** A GitHub account that reviews through a personal access token. */
+  githubUser?: V1GitHubUser;
 }
 
 export interface V1ConnectionCheck {
@@ -458,6 +506,8 @@ export type V1DeleteOrgResponse = object;
 
 export type V1DeletePromptResponse = object;
 
+export type V1DeleteRepositoryResponse = object;
+
 export type V1DeleteRuleResponse = object;
 
 export type V1DeleteRunnerResponse = object;
@@ -492,6 +542,53 @@ export interface V1GitHubAppRequirements {
   events?: V1EventCheck[];
   /** Additional callback URL, needed only for signing in with the shared app. */
   signInCallbackUrl?: string;
+}
+
+/** A GitHub account that reviews through a personal access token. */
+export interface V1GitHubUser {
+  login?: string;
+  /** The account's profile on GitHub. */
+  htmlUrl?: string;
+  /**
+   * GitHub logins whose review commands are acted on: a comment on a pull
+   * request that starts with "/review", or with "@<login> review" naming this
+   * account. Anyone else's are ignored.
+   */
+  triggerLogins?: string[];
+  /**
+   * How often each of the account's repositories is asked for new comments,
+   * as chosen for this connection. Every repository with new comments costs
+   * one request against the token's rate limit per poll; an unchanged one
+   * costs none.
+   * @format int32
+   */
+  pollIntervalSeconds?: number;
+  /**
+   * The interval in force. Longer than poll_interval_seconds when GitHub
+   * rate limited the token and the server slowed down by itself: it doubles
+   * the interval each time, so this is the first value that held. Setting
+   * poll_interval_seconds to it makes the choice the connection's own.
+   * @format int32
+   */
+  effectivePollIntervalSeconds?: number;
+  /**
+   * When GitHub last rate limited the token. Unset when it never did since
+   * the interval was last set.
+   * @format date-time
+   */
+  rateLimitedAt?: string;
+  /**
+   * Set while polling is stopped because GitHub said when the limit lifts.
+   * @format date-time
+   */
+  pollingPausedUntil?: string;
+  /**
+   * The shortest and longest interval that can be set.
+   * @format int32
+   */
+  minPollIntervalSeconds?: number;
+  /** @format int32 */
+  maxPollIntervalSeconds?: number;
 }
 
 /**
@@ -537,6 +634,11 @@ export interface V1Installation {
   repositoryCount?: number;
   /** @format date-time */
   createdAt?: string;
+  /**
+   * True for the stand-in installation of a GitHub user connection: its
+   * repositories are added with ImportRepository and it cannot be synced.
+   */
+  manual?: boolean;
 }
 
 /**
@@ -791,8 +893,20 @@ export interface V1Repository {
   defaultBranch?: string;
   private?: boolean;
   htmlUrl?: string;
-  /** Whether pull requests in this repository are reviewed. */
+  /**
+   * Whether pull requests in this repository are reviewed. For a repository
+   * added by hand: whether its comments are polled for review commands.
+   */
   enabled?: boolean;
+  /** True when it was added with ImportRepository. */
+  manual?: boolean;
+  /**
+   * When a repository added by hand was last polled. Unset before the first time.
+   * @format date-time
+   */
+  polledAt?: string;
+  /** Why the last poll failed. Empty when it worked. */
+  pollError?: string;
 }
 
 export interface V1Rule {

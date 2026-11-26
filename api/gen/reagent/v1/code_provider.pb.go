@@ -174,7 +174,7 @@ func (x WebhookDelivery_Status) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use WebhookDelivery_Status.Descriptor instead.
 func (WebhookDelivery_Status) EnumDescriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{28, 0}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{34, 0}
 }
 
 type Connection struct {
@@ -197,6 +197,7 @@ type Connection struct {
 	// Types that are valid to be assigned to Provider:
 	//
 	//	*Connection_Github
+	//	*Connection_GithubUser
 	Provider      isConnection_Provider `protobuf_oneof:"provider"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -311,6 +312,15 @@ func (x *Connection) GetGithub() *GitHubApp {
 	return nil
 }
 
+func (x *Connection) GetGithubUser() *GitHubUser {
+	if x != nil {
+		if x, ok := x.Provider.(*Connection_GithubUser); ok {
+			return x.GithubUser
+		}
+	}
+	return nil
+}
+
 type isConnection_Provider interface {
 	isConnection_Provider()
 }
@@ -319,7 +329,13 @@ type Connection_Github struct {
 	Github *GitHubApp `protobuf:"bytes,20,opt,name=github,proto3,oneof"`
 }
 
+type Connection_GithubUser struct {
+	GithubUser *GitHubUser `protobuf:"bytes,21,opt,name=github_user,json=githubUser,proto3,oneof"`
+}
+
 func (*Connection_Github) isConnection_Provider() {}
+
+func (*Connection_GithubUser) isConnection_Provider() {}
 
 type GitHubApp struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -391,6 +407,131 @@ func (x *GitHubApp) GetOwnerLogin() string {
 	return ""
 }
 
+// A GitHub account that reviews through a personal access token.
+type GitHubUser struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Login string                 `protobuf:"bytes,1,opt,name=login,proto3" json:"login,omitempty"`
+	// The account's profile on GitHub.
+	HtmlUrl string `protobuf:"bytes,2,opt,name=html_url,json=htmlUrl,proto3" json:"html_url,omitempty"`
+	// GitHub logins whose review commands are acted on: a comment on a pull
+	// request that starts with "/review", or with "@<login> review" naming this
+	// account. Anyone else's are ignored.
+	TriggerLogins []string `protobuf:"bytes,3,rep,name=trigger_logins,json=triggerLogins,proto3" json:"trigger_logins,omitempty"`
+	// How often each of the account's repositories is asked for new comments,
+	// as chosen for this connection. Every repository with new comments costs
+	// one request against the token's rate limit per poll; an unchanged one
+	// costs none.
+	PollIntervalSeconds int32 `protobuf:"varint,4,opt,name=poll_interval_seconds,json=pollIntervalSeconds,proto3" json:"poll_interval_seconds,omitempty"`
+	// The interval in force. Longer than poll_interval_seconds when GitHub
+	// rate limited the token and the server slowed down by itself: it doubles
+	// the interval each time, so this is the first value that held. Setting
+	// poll_interval_seconds to it makes the choice the connection's own.
+	EffectivePollIntervalSeconds int32 `protobuf:"varint,5,opt,name=effective_poll_interval_seconds,json=effectivePollIntervalSeconds,proto3" json:"effective_poll_interval_seconds,omitempty"`
+	// When GitHub last rate limited the token. Unset when it never did since
+	// the interval was last set.
+	RateLimitedAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=rate_limited_at,json=rateLimitedAt,proto3" json:"rate_limited_at,omitempty"`
+	// Set while polling is stopped because GitHub said when the limit lifts.
+	PollingPausedUntil *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=polling_paused_until,json=pollingPausedUntil,proto3" json:"polling_paused_until,omitempty"`
+	// The shortest and longest interval that can be set.
+	MinPollIntervalSeconds int32 `protobuf:"varint,8,opt,name=min_poll_interval_seconds,json=minPollIntervalSeconds,proto3" json:"min_poll_interval_seconds,omitempty"`
+	MaxPollIntervalSeconds int32 `protobuf:"varint,9,opt,name=max_poll_interval_seconds,json=maxPollIntervalSeconds,proto3" json:"max_poll_interval_seconds,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *GitHubUser) Reset() {
+	*x = GitHubUser{}
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GitHubUser) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GitHubUser) ProtoMessage() {}
+
+func (x *GitHubUser) ProtoReflect() protoreflect.Message {
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GitHubUser.ProtoReflect.Descriptor instead.
+func (*GitHubUser) Descriptor() ([]byte, []int) {
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *GitHubUser) GetLogin() string {
+	if x != nil {
+		return x.Login
+	}
+	return ""
+}
+
+func (x *GitHubUser) GetHtmlUrl() string {
+	if x != nil {
+		return x.HtmlUrl
+	}
+	return ""
+}
+
+func (x *GitHubUser) GetTriggerLogins() []string {
+	if x != nil {
+		return x.TriggerLogins
+	}
+	return nil
+}
+
+func (x *GitHubUser) GetPollIntervalSeconds() int32 {
+	if x != nil {
+		return x.PollIntervalSeconds
+	}
+	return 0
+}
+
+func (x *GitHubUser) GetEffectivePollIntervalSeconds() int32 {
+	if x != nil {
+		return x.EffectivePollIntervalSeconds
+	}
+	return 0
+}
+
+func (x *GitHubUser) GetRateLimitedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.RateLimitedAt
+	}
+	return nil
+}
+
+func (x *GitHubUser) GetPollingPausedUntil() *timestamppb.Timestamp {
+	if x != nil {
+		return x.PollingPausedUntil
+	}
+	return nil
+}
+
+func (x *GitHubUser) GetMinPollIntervalSeconds() int32 {
+	if x != nil {
+		return x.MinPollIntervalSeconds
+	}
+	return 0
+}
+
+func (x *GitHubUser) GetMaxPollIntervalSeconds() int32 {
+	if x != nil {
+		return x.MaxPollIntervalSeconds
+	}
+	return 0
+}
+
 type ListConnectionsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Org           string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
@@ -400,7 +541,7 @@ type ListConnectionsRequest struct {
 
 func (x *ListConnectionsRequest) Reset() {
 	*x = ListConnectionsRequest{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[2]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -412,7 +553,7 @@ func (x *ListConnectionsRequest) String() string {
 func (*ListConnectionsRequest) ProtoMessage() {}
 
 func (x *ListConnectionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[2]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -425,7 +566,7 @@ func (x *ListConnectionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListConnectionsRequest.ProtoReflect.Descriptor instead.
 func (*ListConnectionsRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{2}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ListConnectionsRequest) GetOrg() string {
@@ -451,7 +592,7 @@ type ListConnectionsResponse struct {
 
 func (x *ListConnectionsResponse) Reset() {
 	*x = ListConnectionsResponse{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[3]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -463,7 +604,7 @@ func (x *ListConnectionsResponse) String() string {
 func (*ListConnectionsResponse) ProtoMessage() {}
 
 func (x *ListConnectionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[3]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -476,7 +617,7 @@ func (x *ListConnectionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListConnectionsResponse.ProtoReflect.Descriptor instead.
 func (*ListConnectionsResponse) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{3}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ListConnectionsResponse) GetConnections() []*Connection {
@@ -524,7 +665,7 @@ type GitHubAppRequirements struct {
 
 func (x *GitHubAppRequirements) Reset() {
 	*x = GitHubAppRequirements{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[4]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -536,7 +677,7 @@ func (x *GitHubAppRequirements) String() string {
 func (*GitHubAppRequirements) ProtoMessage() {}
 
 func (x *GitHubAppRequirements) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[4]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -549,7 +690,7 @@ func (x *GitHubAppRequirements) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitHubAppRequirements.ProtoReflect.Descriptor instead.
 func (*GitHubAppRequirements) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{4}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *GitHubAppRequirements) GetCallbackUrl() string {
@@ -605,7 +746,7 @@ type StartGitHubAppManifestRequest struct {
 
 func (x *StartGitHubAppManifestRequest) Reset() {
 	*x = StartGitHubAppManifestRequest{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[5]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -617,7 +758,7 @@ func (x *StartGitHubAppManifestRequest) String() string {
 func (*StartGitHubAppManifestRequest) ProtoMessage() {}
 
 func (x *StartGitHubAppManifestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[5]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -630,7 +771,7 @@ func (x *StartGitHubAppManifestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartGitHubAppManifestRequest.ProtoReflect.Descriptor instead.
 func (*StartGitHubAppManifestRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{5}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *StartGitHubAppManifestRequest) GetOrg() string {
@@ -680,7 +821,7 @@ type StartGitHubAppManifestResponse struct {
 
 func (x *StartGitHubAppManifestResponse) Reset() {
 	*x = StartGitHubAppManifestResponse{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[6]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -692,7 +833,7 @@ func (x *StartGitHubAppManifestResponse) String() string {
 func (*StartGitHubAppManifestResponse) ProtoMessage() {}
 
 func (x *StartGitHubAppManifestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[6]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -705,7 +846,7 @@ func (x *StartGitHubAppManifestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartGitHubAppManifestResponse.ProtoReflect.Descriptor instead.
 func (*StartGitHubAppManifestResponse) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{6}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *StartGitHubAppManifestResponse) GetActionUrl() string {
@@ -745,7 +886,7 @@ type ConnectGitHubAppRequest struct {
 
 func (x *ConnectGitHubAppRequest) Reset() {
 	*x = ConnectGitHubAppRequest{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[7]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -757,7 +898,7 @@ func (x *ConnectGitHubAppRequest) String() string {
 func (*ConnectGitHubAppRequest) ProtoMessage() {}
 
 func (x *ConnectGitHubAppRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[7]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -770,7 +911,7 @@ func (x *ConnectGitHubAppRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectGitHubAppRequest.ProtoReflect.Descriptor instead.
 func (*ConnectGitHubAppRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{7}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ConnectGitHubAppRequest) GetOrg() string {
@@ -844,7 +985,7 @@ type UpdateGitHubAppRequest struct {
 
 func (x *UpdateGitHubAppRequest) Reset() {
 	*x = UpdateGitHubAppRequest{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[8]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -856,7 +997,7 @@ func (x *UpdateGitHubAppRequest) String() string {
 func (*UpdateGitHubAppRequest) ProtoMessage() {}
 
 func (x *UpdateGitHubAppRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[8]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -869,7 +1010,7 @@ func (x *UpdateGitHubAppRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateGitHubAppRequest.ProtoReflect.Descriptor instead.
 func (*UpdateGitHubAppRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{8}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *UpdateGitHubAppRequest) GetOrg() string {
@@ -914,6 +1055,171 @@ func (x *UpdateGitHubAppRequest) GetWebhookSecret() string {
 	return ""
 }
 
+type ConnectGitHubUserRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Org   string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
+	// A personal access token of the account. It needs to read the
+	// repositories and write pull request reviews: for a classic token the
+	// "public_repo" scope, or "repo" to include private repositories.
+	Token string `protobuf:"bytes,2,opt,name=token,proto3" json:"token,omitempty"`
+	// Who may ask for reviews by comment, as GitHub logins. Empty means only
+	// the account itself.
+	TriggerLogins []string `protobuf:"bytes,3,rep,name=trigger_logins,json=triggerLogins,proto3" json:"trigger_logins,omitempty"`
+	// For GitHub Enterprise Server. Empty means github.com.
+	BaseUrl string `protobuf:"bytes,4,opt,name=base_url,json=baseUrl,proto3" json:"base_url,omitempty"`
+	// How often each repository is polled. 0 means the default, one minute.
+	PollIntervalSeconds int32 `protobuf:"varint,5,opt,name=poll_interval_seconds,json=pollIntervalSeconds,proto3" json:"poll_interval_seconds,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *ConnectGitHubUserRequest) Reset() {
+	*x = ConnectGitHubUserRequest{}
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConnectGitHubUserRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConnectGitHubUserRequest) ProtoMessage() {}
+
+func (x *ConnectGitHubUserRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConnectGitHubUserRequest.ProtoReflect.Descriptor instead.
+func (*ConnectGitHubUserRequest) Descriptor() ([]byte, []int) {
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ConnectGitHubUserRequest) GetOrg() string {
+	if x != nil {
+		return x.Org
+	}
+	return ""
+}
+
+func (x *ConnectGitHubUserRequest) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+func (x *ConnectGitHubUserRequest) GetTriggerLogins() []string {
+	if x != nil {
+		return x.TriggerLogins
+	}
+	return nil
+}
+
+func (x *ConnectGitHubUserRequest) GetBaseUrl() string {
+	if x != nil {
+		return x.BaseUrl
+	}
+	return ""
+}
+
+func (x *ConnectGitHubUserRequest) GetPollIntervalSeconds() int32 {
+	if x != nil {
+		return x.PollIntervalSeconds
+	}
+	return 0
+}
+
+type UpdateGitHubUserRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Org   string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
+	Id    string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	// Replaces the stored token when set and keeps it when empty. It must
+	// belong to the same account.
+	Token string `protobuf:"bytes,3,opt,name=token,proto3" json:"token,omitempty"`
+	// Replaces the list. Empty means only the account itself.
+	TriggerLogins []string `protobuf:"bytes,4,rep,name=trigger_logins,json=triggerLogins,proto3" json:"trigger_logins,omitempty"`
+	// Replaces the polling interval when set and keeps it when 0. Setting it,
+	// even to the value it has, also forgets an earlier rate limit: polling
+	// goes back to exactly this interval.
+	PollIntervalSeconds int32 `protobuf:"varint,5,opt,name=poll_interval_seconds,json=pollIntervalSeconds,proto3" json:"poll_interval_seconds,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *UpdateGitHubUserRequest) Reset() {
+	*x = UpdateGitHubUserRequest{}
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateGitHubUserRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateGitHubUserRequest) ProtoMessage() {}
+
+func (x *UpdateGitHubUserRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateGitHubUserRequest.ProtoReflect.Descriptor instead.
+func (*UpdateGitHubUserRequest) Descriptor() ([]byte, []int) {
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *UpdateGitHubUserRequest) GetOrg() string {
+	if x != nil {
+		return x.Org
+	}
+	return ""
+}
+
+func (x *UpdateGitHubUserRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *UpdateGitHubUserRequest) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+func (x *UpdateGitHubUserRequest) GetTriggerLogins() []string {
+	if x != nil {
+		return x.TriggerLogins
+	}
+	return nil
+}
+
+func (x *UpdateGitHubUserRequest) GetPollIntervalSeconds() int32 {
+	if x != nil {
+		return x.PollIntervalSeconds
+	}
+	return 0
+}
+
 type CheckConnectionRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Org           string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
@@ -924,7 +1230,7 @@ type CheckConnectionRequest struct {
 
 func (x *CheckConnectionRequest) Reset() {
 	*x = CheckConnectionRequest{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[9]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -936,7 +1242,7 @@ func (x *CheckConnectionRequest) String() string {
 func (*CheckConnectionRequest) ProtoMessage() {}
 
 func (x *CheckConnectionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[9]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -949,7 +1255,7 @@ func (x *CheckConnectionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckConnectionRequest.ProtoReflect.Descriptor instead.
 func (*CheckConnectionRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{9}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CheckConnectionRequest) GetOrg() string {
@@ -984,7 +1290,7 @@ type PermissionCheck struct {
 
 func (x *PermissionCheck) Reset() {
 	*x = PermissionCheck{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[10]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -996,7 +1302,7 @@ func (x *PermissionCheck) String() string {
 func (*PermissionCheck) ProtoMessage() {}
 
 func (x *PermissionCheck) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[10]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1009,7 +1315,7 @@ func (x *PermissionCheck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PermissionCheck.ProtoReflect.Descriptor instead.
 func (*PermissionCheck) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{10}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *PermissionCheck) GetName() string {
@@ -1059,7 +1365,7 @@ type EventCheck struct {
 
 func (x *EventCheck) Reset() {
 	*x = EventCheck{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[11]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1071,7 +1377,7 @@ func (x *EventCheck) String() string {
 func (*EventCheck) ProtoMessage() {}
 
 func (x *EventCheck) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[11]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1084,7 +1390,7 @@ func (x *EventCheck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventCheck.ProtoReflect.Descriptor instead.
 func (*EventCheck) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{11}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *EventCheck) GetName() string {
@@ -1126,7 +1432,7 @@ type InstallationCheck struct {
 
 func (x *InstallationCheck) Reset() {
 	*x = InstallationCheck{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[12]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1138,7 +1444,7 @@ func (x *InstallationCheck) String() string {
 func (*InstallationCheck) ProtoMessage() {}
 
 func (x *InstallationCheck) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[12]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1151,7 +1457,7 @@ func (x *InstallationCheck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstallationCheck.ProtoReflect.Descriptor instead.
 func (*InstallationCheck) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{12}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *InstallationCheck) GetInstallationId() string {
@@ -1217,7 +1523,7 @@ type ConnectionCheck struct {
 
 func (x *ConnectionCheck) Reset() {
 	*x = ConnectionCheck{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[13]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1229,7 +1535,7 @@ func (x *ConnectionCheck) String() string {
 func (*ConnectionCheck) ProtoMessage() {}
 
 func (x *ConnectionCheck) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[13]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1242,7 +1548,7 @@ func (x *ConnectionCheck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectionCheck.ProtoReflect.Descriptor instead.
 func (*ConnectionCheck) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{13}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ConnectionCheck) GetOk() bool {
@@ -1311,7 +1617,7 @@ type DeleteConnectionRequest struct {
 
 func (x *DeleteConnectionRequest) Reset() {
 	*x = DeleteConnectionRequest{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[14]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1323,7 +1629,7 @@ func (x *DeleteConnectionRequest) String() string {
 func (*DeleteConnectionRequest) ProtoMessage() {}
 
 func (x *DeleteConnectionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[14]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1336,7 +1642,7 @@ func (x *DeleteConnectionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteConnectionRequest.ProtoReflect.Descriptor instead.
 func (*DeleteConnectionRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{14}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *DeleteConnectionRequest) GetOrg() string {
@@ -1361,7 +1667,7 @@ type DeleteConnectionResponse struct {
 
 func (x *DeleteConnectionResponse) Reset() {
 	*x = DeleteConnectionResponse{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[15]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1373,7 +1679,7 @@ func (x *DeleteConnectionResponse) String() string {
 func (*DeleteConnectionResponse) ProtoMessage() {}
 
 func (x *DeleteConnectionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[15]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1386,7 +1692,7 @@ func (x *DeleteConnectionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteConnectionResponse.ProtoReflect.Descriptor instead.
 func (*DeleteConnectionResponse) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{15}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{18}
 }
 
 type Installation struct {
@@ -1409,13 +1715,16 @@ type Installation struct {
 	Suspended       bool                   `protobuf:"varint,10,opt,name=suspended,proto3" json:"suspended,omitempty"`
 	RepositoryCount int32                  `protobuf:"varint,11,opt,name=repository_count,json=repositoryCount,proto3" json:"repository_count,omitempty"`
 	CreatedAt       *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// True for the stand-in installation of a GitHub user connection: its
+	// repositories are added with ImportRepository and it cannot be synced.
+	Manual        bool `protobuf:"varint,13,opt,name=manual,proto3" json:"manual,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Installation) Reset() {
 	*x = Installation{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[16]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1427,7 +1736,7 @@ func (x *Installation) String() string {
 func (*Installation) ProtoMessage() {}
 
 func (x *Installation) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[16]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1440,7 +1749,7 @@ func (x *Installation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Installation.ProtoReflect.Descriptor instead.
 func (*Installation) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{16}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *Installation) GetId() string {
@@ -1527,6 +1836,13 @@ func (x *Installation) GetCreatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Installation) GetManual() bool {
+	if x != nil {
+		return x.Manual
+	}
+	return false
+}
+
 type StartInstallationRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Org           string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
@@ -1537,7 +1853,7 @@ type StartInstallationRequest struct {
 
 func (x *StartInstallationRequest) Reset() {
 	*x = StartInstallationRequest{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[17]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1549,7 +1865,7 @@ func (x *StartInstallationRequest) String() string {
 func (*StartInstallationRequest) ProtoMessage() {}
 
 func (x *StartInstallationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[17]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1562,7 +1878,7 @@ func (x *StartInstallationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartInstallationRequest.ProtoReflect.Descriptor instead.
 func (*StartInstallationRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{17}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *StartInstallationRequest) GetOrg() string {
@@ -1589,7 +1905,7 @@ type StartInstallationResponse struct {
 
 func (x *StartInstallationResponse) Reset() {
 	*x = StartInstallationResponse{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[18]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1601,7 +1917,7 @@ func (x *StartInstallationResponse) String() string {
 func (*StartInstallationResponse) ProtoMessage() {}
 
 func (x *StartInstallationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[18]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1614,7 +1930,7 @@ func (x *StartInstallationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartInstallationResponse.ProtoReflect.Descriptor instead.
 func (*StartInstallationResponse) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{18}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *StartInstallationResponse) GetUrl() string {
@@ -1633,7 +1949,7 @@ type ListInstallationsRequest struct {
 
 func (x *ListInstallationsRequest) Reset() {
 	*x = ListInstallationsRequest{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[19]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1645,7 +1961,7 @@ func (x *ListInstallationsRequest) String() string {
 func (*ListInstallationsRequest) ProtoMessage() {}
 
 func (x *ListInstallationsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[19]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1658,7 +1974,7 @@ func (x *ListInstallationsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListInstallationsRequest.ProtoReflect.Descriptor instead.
 func (*ListInstallationsRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{19}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ListInstallationsRequest) GetOrg() string {
@@ -1677,7 +1993,7 @@ type ListInstallationsResponse struct {
 
 func (x *ListInstallationsResponse) Reset() {
 	*x = ListInstallationsResponse{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[20]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1689,7 +2005,7 @@ func (x *ListInstallationsResponse) String() string {
 func (*ListInstallationsResponse) ProtoMessage() {}
 
 func (x *ListInstallationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[20]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1702,7 +2018,7 @@ func (x *ListInstallationsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListInstallationsResponse.ProtoReflect.Descriptor instead.
 func (*ListInstallationsResponse) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{20}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ListInstallationsResponse) GetInstallations() []*Installation {
@@ -1722,7 +2038,7 @@ type SyncInstallationRequest struct {
 
 func (x *SyncInstallationRequest) Reset() {
 	*x = SyncInstallationRequest{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[21]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1734,7 +2050,7 @@ func (x *SyncInstallationRequest) String() string {
 func (*SyncInstallationRequest) ProtoMessage() {}
 
 func (x *SyncInstallationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[21]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1747,7 +2063,7 @@ func (x *SyncInstallationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncInstallationRequest.ProtoReflect.Descriptor instead.
 func (*SyncInstallationRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{21}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *SyncInstallationRequest) GetOrg() string {
@@ -1774,7 +2090,7 @@ type DeleteInstallationRequest struct {
 
 func (x *DeleteInstallationRequest) Reset() {
 	*x = DeleteInstallationRequest{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[22]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1786,7 +2102,7 @@ func (x *DeleteInstallationRequest) String() string {
 func (*DeleteInstallationRequest) ProtoMessage() {}
 
 func (x *DeleteInstallationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[22]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1799,7 +2115,7 @@ func (x *DeleteInstallationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteInstallationRequest.ProtoReflect.Descriptor instead.
 func (*DeleteInstallationRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{22}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *DeleteInstallationRequest) GetOrg() string {
@@ -1824,7 +2140,7 @@ type DeleteInstallationResponse struct {
 
 func (x *DeleteInstallationResponse) Reset() {
 	*x = DeleteInstallationResponse{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[23]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1836,7 +2152,7 @@ func (x *DeleteInstallationResponse) String() string {
 func (*DeleteInstallationResponse) ProtoMessage() {}
 
 func (x *DeleteInstallationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[23]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1849,7 +2165,7 @@ func (x *DeleteInstallationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteInstallationResponse.ProtoReflect.Descriptor instead.
 func (*DeleteInstallationResponse) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{23}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{26}
 }
 
 type Repository struct {
@@ -1863,15 +2179,22 @@ type Repository struct {
 	DefaultBranch string `protobuf:"bytes,6,opt,name=default_branch,json=defaultBranch,proto3" json:"default_branch,omitempty"`
 	Private       bool   `protobuf:"varint,7,opt,name=private,proto3" json:"private,omitempty"`
 	HtmlUrl       string `protobuf:"bytes,8,opt,name=html_url,json=htmlUrl,proto3" json:"html_url,omitempty"`
-	// Whether pull requests in this repository are reviewed.
-	Enabled       bool `protobuf:"varint,9,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	// Whether pull requests in this repository are reviewed. For a repository
+	// added by hand: whether its comments are polled for review commands.
+	Enabled bool `protobuf:"varint,9,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	// True when it was added with ImportRepository.
+	Manual bool `protobuf:"varint,10,opt,name=manual,proto3" json:"manual,omitempty"`
+	// When a repository added by hand was last polled. Unset before the first time.
+	PolledAt *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=polled_at,json=polledAt,proto3" json:"polled_at,omitempty"`
+	// Why the last poll failed. Empty when it worked.
+	PollError     string `protobuf:"bytes,12,opt,name=poll_error,json=pollError,proto3" json:"poll_error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Repository) Reset() {
 	*x = Repository{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[24]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1883,7 +2206,7 @@ func (x *Repository) String() string {
 func (*Repository) ProtoMessage() {}
 
 func (x *Repository) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[24]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1896,7 +2219,7 @@ func (x *Repository) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Repository.ProtoReflect.Descriptor instead.
 func (*Repository) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{24}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *Repository) GetId() string {
@@ -1962,6 +2285,27 @@ func (x *Repository) GetEnabled() bool {
 	return false
 }
 
+func (x *Repository) GetManual() bool {
+	if x != nil {
+		return x.Manual
+	}
+	return false
+}
+
+func (x *Repository) GetPolledAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.PolledAt
+	}
+	return nil
+}
+
+func (x *Repository) GetPollError() string {
+	if x != nil {
+		return x.PollError
+	}
+	return ""
+}
+
 type ListRepositoriesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Org           string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
@@ -1971,7 +2315,7 @@ type ListRepositoriesRequest struct {
 
 func (x *ListRepositoriesRequest) Reset() {
 	*x = ListRepositoriesRequest{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[25]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1983,7 +2327,7 @@ func (x *ListRepositoriesRequest) String() string {
 func (*ListRepositoriesRequest) ProtoMessage() {}
 
 func (x *ListRepositoriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[25]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1996,7 +2340,7 @@ func (x *ListRepositoriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRepositoriesRequest.ProtoReflect.Descriptor instead.
 func (*ListRepositoriesRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{25}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ListRepositoriesRequest) GetOrg() string {
@@ -2015,7 +2359,7 @@ type ListRepositoriesResponse struct {
 
 func (x *ListRepositoriesResponse) Reset() {
 	*x = ListRepositoriesResponse{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[26]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2027,7 +2371,7 @@ func (x *ListRepositoriesResponse) String() string {
 func (*ListRepositoriesResponse) ProtoMessage() {}
 
 func (x *ListRepositoriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[26]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2040,7 +2384,7 @@ func (x *ListRepositoriesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRepositoriesResponse.ProtoReflect.Descriptor instead.
 func (*ListRepositoriesResponse) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{26}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ListRepositoriesResponse) GetRepositories() []*Repository {
@@ -2061,7 +2405,7 @@ type UpdateRepositoryRequest struct {
 
 func (x *UpdateRepositoryRequest) Reset() {
 	*x = UpdateRepositoryRequest{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[27]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2073,7 +2417,7 @@ func (x *UpdateRepositoryRequest) String() string {
 func (*UpdateRepositoryRequest) ProtoMessage() {}
 
 func (x *UpdateRepositoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[27]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2086,7 +2430,7 @@ func (x *UpdateRepositoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRepositoryRequest.ProtoReflect.Descriptor instead.
 func (*UpdateRepositoryRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{27}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *UpdateRepositoryRequest) GetOrg() string {
@@ -2110,6 +2454,156 @@ func (x *UpdateRepositoryRequest) GetEnabled() bool {
 	return false
 }
 
+type ImportRepositoryRequest struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Org          string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
+	ConnectionId string                 `protobuf:"bytes,2,opt,name=connection_id,json=connectionId,proto3" json:"connection_id,omitempty"`
+	// "owner/name", or any GitHub URL of the repository, such as that of one
+	// of its pull requests.
+	Repository    string `protobuf:"bytes,3,opt,name=repository,proto3" json:"repository,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportRepositoryRequest) Reset() {
+	*x = ImportRepositoryRequest{}
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportRepositoryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportRepositoryRequest) ProtoMessage() {}
+
+func (x *ImportRepositoryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportRepositoryRequest.ProtoReflect.Descriptor instead.
+func (*ImportRepositoryRequest) Descriptor() ([]byte, []int) {
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *ImportRepositoryRequest) GetOrg() string {
+	if x != nil {
+		return x.Org
+	}
+	return ""
+}
+
+func (x *ImportRepositoryRequest) GetConnectionId() string {
+	if x != nil {
+		return x.ConnectionId
+	}
+	return ""
+}
+
+func (x *ImportRepositoryRequest) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+type DeleteRepositoryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Org           string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
+	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteRepositoryRequest) Reset() {
+	*x = DeleteRepositoryRequest{}
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteRepositoryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteRepositoryRequest) ProtoMessage() {}
+
+func (x *DeleteRepositoryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteRepositoryRequest.ProtoReflect.Descriptor instead.
+func (*DeleteRepositoryRequest) Descriptor() ([]byte, []int) {
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *DeleteRepositoryRequest) GetOrg() string {
+	if x != nil {
+		return x.Org
+	}
+	return ""
+}
+
+func (x *DeleteRepositoryRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type DeleteRepositoryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteRepositoryResponse) Reset() {
+	*x = DeleteRepositoryResponse{}
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteRepositoryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteRepositoryResponse) ProtoMessage() {}
+
+func (x *DeleteRepositoryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteRepositoryResponse.ProtoReflect.Descriptor instead.
+func (*DeleteRepositoryResponse) Descriptor() ([]byte, []int) {
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{33}
+}
+
 type WebhookDelivery struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	Id           string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -2131,7 +2625,7 @@ type WebhookDelivery struct {
 
 func (x *WebhookDelivery) Reset() {
 	*x = WebhookDelivery{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[28]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2143,7 +2637,7 @@ func (x *WebhookDelivery) String() string {
 func (*WebhookDelivery) ProtoMessage() {}
 
 func (x *WebhookDelivery) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[28]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2156,7 +2650,7 @@ func (x *WebhookDelivery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WebhookDelivery.ProtoReflect.Descriptor instead.
 func (*WebhookDelivery) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{28}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *WebhookDelivery) GetId() string {
@@ -2231,7 +2725,7 @@ type ListWebhookDeliveriesRequest struct {
 
 func (x *ListWebhookDeliveriesRequest) Reset() {
 	*x = ListWebhookDeliveriesRequest{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[29]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2243,7 +2737,7 @@ func (x *ListWebhookDeliveriesRequest) String() string {
 func (*ListWebhookDeliveriesRequest) ProtoMessage() {}
 
 func (x *ListWebhookDeliveriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[29]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2256,7 +2750,7 @@ func (x *ListWebhookDeliveriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWebhookDeliveriesRequest.ProtoReflect.Descriptor instead.
 func (*ListWebhookDeliveriesRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{29}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ListWebhookDeliveriesRequest) GetOrg() string {
@@ -2275,7 +2769,7 @@ type ListWebhookDeliveriesResponse struct {
 
 func (x *ListWebhookDeliveriesResponse) Reset() {
 	*x = ListWebhookDeliveriesResponse{}
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[30]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2287,7 +2781,7 @@ func (x *ListWebhookDeliveriesResponse) String() string {
 func (*ListWebhookDeliveriesResponse) ProtoMessage() {}
 
 func (x *ListWebhookDeliveriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_code_provider_proto_msgTypes[30]
+	mi := &file_reagent_v1_code_provider_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2300,7 +2794,7 @@ func (x *ListWebhookDeliveriesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWebhookDeliveriesResponse.ProtoReflect.Descriptor instead.
 func (*ListWebhookDeliveriesResponse) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{30}
+	return file_reagent_v1_code_provider_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ListWebhookDeliveriesResponse) GetDeliveries() []*WebhookDelivery {
@@ -2315,7 +2809,7 @@ var File_reagent_v1_code_provider_proto protoreflect.FileDescriptor
 const file_reagent_v1_code_provider_proto_rawDesc = "" +
 	"\n" +
 	"\x1ereagent/v1/code_provider.proto\x12\n" +
-	"reagent.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x91\x03\n" +
+	"reagent.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xcc\x03\n" +
 	"\n" +
 	"Connection\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x120\n" +
@@ -2330,7 +2824,9 @@ const file_reagent_v1_code_provider_proto_rawDesc = "" +
 	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x1d\n" +
 	"\n" +
 	"can_manage\x18\t \x01(\bR\tcanManage\x12/\n" +
-	"\x06github\x18\x14 \x01(\v2\x15.reagent.v1.GitHubAppH\x00R\x06githubB\n" +
+	"\x06github\x18\x14 \x01(\v2\x15.reagent.v1.GitHubAppH\x00R\x06github\x129\n" +
+	"\vgithub_user\x18\x15 \x01(\v2\x16.reagent.v1.GitHubUserH\x00R\n" +
+	"githubUserB\n" +
 	"\n" +
 	"\bprovider\"r\n" +
 	"\tGitHubApp\x12\x15\n" +
@@ -2338,7 +2834,18 @@ const file_reagent_v1_code_provider_proto_rawDesc = "" +
 	"\x04slug\x18\x02 \x01(\tR\x04slug\x12\x19\n" +
 	"\bhtml_url\x18\x03 \x01(\tR\ahtmlUrl\x12\x1f\n" +
 	"\vowner_login\x18\x04 \x01(\tR\n" +
-	"ownerLogin\"*\n" +
+	"ownerLogin\"\xe7\x03\n" +
+	"\n" +
+	"GitHubUser\x12\x14\n" +
+	"\x05login\x18\x01 \x01(\tR\x05login\x12\x19\n" +
+	"\bhtml_url\x18\x02 \x01(\tR\ahtmlUrl\x12%\n" +
+	"\x0etrigger_logins\x18\x03 \x03(\tR\rtriggerLogins\x122\n" +
+	"\x15poll_interval_seconds\x18\x04 \x01(\x05R\x13pollIntervalSeconds\x12E\n" +
+	"\x1feffective_poll_interval_seconds\x18\x05 \x01(\x05R\x1ceffectivePollIntervalSeconds\x12B\n" +
+	"\x0frate_limited_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\rrateLimitedAt\x12L\n" +
+	"\x14polling_paused_until\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x12pollingPausedUntil\x129\n" +
+	"\x19min_poll_interval_seconds\x18\b \x01(\x05R\x16minPollIntervalSeconds\x129\n" +
+	"\x19max_poll_interval_seconds\x18\t \x01(\x05R\x16maxPollIntervalSeconds\"*\n" +
 	"\x16ListConnectionsRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\"\xa7\x02\n" +
 	"\x17ListConnectionsResponse\x128\n" +
@@ -2380,7 +2887,19 @@ const file_reagent_v1_code_provider_proto_rawDesc = "" +
 	"privateKey\x12\x1b\n" +
 	"\tclient_id\x18\x04 \x01(\tR\bclientId\x12#\n" +
 	"\rclient_secret\x18\x05 \x01(\tR\fclientSecret\x12%\n" +
-	"\x0ewebhook_secret\x18\x06 \x01(\tR\rwebhookSecret\":\n" +
+	"\x0ewebhook_secret\x18\x06 \x01(\tR\rwebhookSecret\"\xb8\x01\n" +
+	"\x18ConnectGitHubUserRequest\x12\x10\n" +
+	"\x03org\x18\x01 \x01(\tR\x03org\x12\x14\n" +
+	"\x05token\x18\x02 \x01(\tR\x05token\x12%\n" +
+	"\x0etrigger_logins\x18\x03 \x03(\tR\rtriggerLogins\x12\x19\n" +
+	"\bbase_url\x18\x04 \x01(\tR\abaseUrl\x122\n" +
+	"\x15poll_interval_seconds\x18\x05 \x01(\x05R\x13pollIntervalSeconds\"\xac\x01\n" +
+	"\x17UpdateGitHubUserRequest\x12\x10\n" +
+	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x12\x14\n" +
+	"\x05token\x18\x03 \x01(\tR\x05token\x12%\n" +
+	"\x0etrigger_logins\x18\x04 \x03(\tR\rtriggerLogins\x122\n" +
+	"\x15poll_interval_seconds\x18\x05 \x01(\x05R\x13pollIntervalSeconds\":\n" +
 	"\x16CheckConnectionRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"\x85\x01\n" +
@@ -2417,7 +2936,7 @@ const file_reagent_v1_code_provider_proto_rawDesc = "" +
 	"\x17DeleteConnectionRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"\x1a\n" +
-	"\x18DeleteConnectionResponse\"\xd4\x03\n" +
+	"\x18DeleteConnectionResponse\"\xec\x03\n" +
 	"\fInstallation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rconnection_id\x18\x02 \x01(\tR\fconnectionId\x120\n" +
@@ -2433,7 +2952,8 @@ const file_reagent_v1_code_provider_proto_rawDesc = "" +
 	" \x01(\bR\tsuspended\x12)\n" +
 	"\x10repository_count\x18\v \x01(\x05R\x0frepositoryCount\x129\n" +
 	"\n" +
-	"created_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"Q\n" +
+	"created_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x16\n" +
+	"\x06manual\x18\r \x01(\bR\x06manual\"Q\n" +
 	"\x18StartInstallationRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12#\n" +
 	"\rconnection_id\x18\x02 \x01(\tR\fconnectionId\"-\n" +
@@ -2449,7 +2969,7 @@ const file_reagent_v1_code_provider_proto_rawDesc = "" +
 	"\x19DeleteInstallationRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"\x1c\n" +
-	"\x1aDeleteInstallationResponse\"\xab\x02\n" +
+	"\x1aDeleteInstallationResponse\"\x9b\x03\n" +
 	"\n" +
 	"Repository\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12'\n" +
@@ -2461,7 +2981,12 @@ const file_reagent_v1_code_provider_proto_rawDesc = "" +
 	"\x0edefault_branch\x18\x06 \x01(\tR\rdefaultBranch\x12\x18\n" +
 	"\aprivate\x18\a \x01(\bR\aprivate\x12\x19\n" +
 	"\bhtml_url\x18\b \x01(\tR\ahtmlUrl\x12\x18\n" +
-	"\aenabled\x18\t \x01(\bR\aenabled\"+\n" +
+	"\aenabled\x18\t \x01(\bR\aenabled\x12\x16\n" +
+	"\x06manual\x18\n" +
+	" \x01(\bR\x06manual\x127\n" +
+	"\tpolled_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\bpolledAt\x12\x1d\n" +
+	"\n" +
+	"poll_error\x18\f \x01(\tR\tpollError\"+\n" +
 	"\x17ListRepositoriesRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\"V\n" +
 	"\x18ListRepositoriesResponse\x12:\n" +
@@ -2469,7 +2994,17 @@ const file_reagent_v1_code_provider_proto_rawDesc = "" +
 	"\x17UpdateRepositoryRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x18\n" +
-	"\aenabled\x18\x03 \x01(\bR\aenabled\"\xb6\x03\n" +
+	"\aenabled\x18\x03 \x01(\bR\aenabled\"p\n" +
+	"\x17ImportRepositoryRequest\x12\x10\n" +
+	"\x03org\x18\x01 \x01(\tR\x03org\x12#\n" +
+	"\rconnection_id\x18\x02 \x01(\tR\fconnectionId\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x03 \x01(\tR\n" +
+	"repository\";\n" +
+	"\x17DeleteRepositoryRequest\x12\x10\n" +
+	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"\x1a\n" +
+	"\x18DeleteRepositoryResponse\"\xb6\x03\n" +
 	"\x0fWebhookDelivery\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rconnection_id\x18\x02 \x01(\tR\fconnectionId\x120\n" +
@@ -2500,12 +3035,14 @@ const file_reagent_v1_code_provider_proto_rawDesc = "" +
 	"\x0fConnectionScope\x12 \n" +
 	"\x1cCONNECTION_SCOPE_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CONNECTION_SCOPE_INSTANCE\x10\x01\x12\x18\n" +
-	"\x14CONNECTION_SCOPE_ORG\x10\x022\xef\x0f\n" +
+	"\x14CONNECTION_SCOPE_ORG\x10\x022\xd1\x14\n" +
 	"\x13CodeProviderService\x12\x91\x01\n" +
 	"\x0fListConnections\x12\".reagent.v1.ListConnectionsRequest\x1a#.reagent.v1.ListConnectionsResponse\"5\x82\xd3\xe4\x93\x02/\x12-/api/v1/orgs/{org}/code-providers/connections\x12\xb2\x01\n" +
 	"\x16StartGitHubAppManifest\x12).reagent.v1.StartGitHubAppManifestRequest\x1a*.reagent.v1.StartGitHubAppManifestResponse\"A\x82\xd3\xe4\x93\x02;:\x01*\"6/api/v1/orgs/{org}/code-providers/github:startManifest\x12\x8c\x01\n" +
 	"\x10ConnectGitHubApp\x12#.reagent.v1.ConnectGitHubAppRequest\x1a\x16.reagent.v1.Connection\";\x82\xd3\xe4\x93\x025:\x01*\"0/api/v1/orgs/{org}/code-providers/github:connect\x12\x8c\x01\n" +
-	"\x0fUpdateGitHubApp\x12\".reagent.v1.UpdateGitHubAppRequest\x1a\x16.reagent.v1.Connection\"=\x82\xd3\xe4\x93\x027:\x01*22/api/v1/orgs/{org}/code-providers/connections/{id}\x12\x94\x01\n" +
+	"\x0fUpdateGitHubApp\x12\".reagent.v1.UpdateGitHubAppRequest\x1a\x16.reagent.v1.Connection\"=\x82\xd3\xe4\x93\x027:\x01*22/api/v1/orgs/{org}/code-providers/connections/{id}\x12\x92\x01\n" +
+	"\x11ConnectGitHubUser\x12$.reagent.v1.ConnectGitHubUserRequest\x1a\x16.reagent.v1.Connection\"?\x82\xd3\xe4\x93\x029:\x01*\"4/api/v1/orgs/{org}/code-providers/github:connectUser\x12\x93\x01\n" +
+	"\x10UpdateGitHubUser\x12#.reagent.v1.UpdateGitHubUserRequest\x1a\x16.reagent.v1.Connection\"B\x82\xd3\xe4\x93\x02<:\x01*27/api/v1/orgs/{org}/code-providers/user-connections/{id}\x12\x94\x01\n" +
 	"\x0fCheckConnection\x12\".reagent.v1.CheckConnectionRequest\x1a\x1b.reagent.v1.ConnectionCheck\"@\x82\xd3\xe4\x93\x02:\x128/api/v1/orgs/{org}/code-providers/connections/{id}:check\x12\x99\x01\n" +
 	"\x10DeleteConnection\x12#.reagent.v1.DeleteConnectionRequest\x1a$.reagent.v1.DeleteConnectionResponse\":\x82\xd3\xe4\x93\x024*2/api/v1/orgs/{org}/code-providers/connections/{id}\x12\xb2\x01\n" +
 	"\x11StartInstallation\x12$.reagent.v1.StartInstallationRequest\x1a%.reagent.v1.StartInstallationResponse\"P\x82\xd3\xe4\x93\x02J:\x01*\"E/api/v1/orgs/{org}/code-providers/connections/{connection_id}:install\x12\x99\x01\n" +
@@ -2513,7 +3050,9 @@ const file_reagent_v1_code_provider_proto_rawDesc = "" +
 	"\x10SyncInstallation\x12#.reagent.v1.SyncInstallationRequest\x1a\x18.reagent.v1.Installation\"D\x82\xd3\xe4\x93\x02>:\x01*\"9/api/v1/orgs/{org}/code-providers/installations/{id}:sync\x12\xa1\x01\n" +
 	"\x12DeleteInstallation\x12%.reagent.v1.DeleteInstallationRequest\x1a&.reagent.v1.DeleteInstallationResponse\"<\x82\xd3\xe4\x93\x026*4/api/v1/orgs/{org}/code-providers/installations/{id}\x12\x86\x01\n" +
 	"\x10ListRepositories\x12#.reagent.v1.ListRepositoriesRequest\x1a$.reagent.v1.ListRepositoriesResponse\"'\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/orgs/{org}/repositories\x12\x80\x01\n" +
-	"\x10UpdateRepository\x12#.reagent.v1.UpdateRepositoryRequest\x1a\x16.reagent.v1.Repository\"/\x82\xd3\xe4\x93\x02):\x01*2$/api/v1/orgs/{org}/repositories/{id}\x12\xa2\x01\n" +
+	"\x10UpdateRepository\x12#.reagent.v1.UpdateRepositoryRequest\x1a\x16.reagent.v1.Repository\"/\x82\xd3\xe4\x93\x02):\x01*2$/api/v1/orgs/{org}/repositories/{id}\x12\xa6\x01\n" +
+	"\x10ImportRepository\x12#.reagent.v1.ImportRepositoryRequest\x1a\x16.reagent.v1.Repository\"U\x82\xd3\xe4\x93\x02O:\x01*\"J/api/v1/orgs/{org}/code-providers/connections/{connection_id}/repositories\x12\x8b\x01\n" +
+	"\x10DeleteRepository\x12#.reagent.v1.DeleteRepositoryRequest\x1a$.reagent.v1.DeleteRepositoryResponse\",\x82\xd3\xe4\x93\x02&*$/api/v1/orgs/{org}/repositories/{id}\x12\xa2\x01\n" +
 	"\x15ListWebhookDeliveries\x12(.reagent.v1.ListWebhookDeliveriesRequest\x1a).reagent.v1.ListWebhookDeliveriesResponse\"4\x82\xd3\xe4\x93\x02.\x12,/api/v1/orgs/{org}/code-providers/deliveriesB:Z8github.com/railgrid/reagent/api/gen/reagent/v1;reagentv1b\x06proto3"
 
 var (
@@ -2529,99 +3068,117 @@ func file_reagent_v1_code_provider_proto_rawDescGZIP() []byte {
 }
 
 var file_reagent_v1_code_provider_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_reagent_v1_code_provider_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_reagent_v1_code_provider_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
 var file_reagent_v1_code_provider_proto_goTypes = []any{
 	(CodeProviderKind)(0),                  // 0: reagent.v1.CodeProviderKind
 	(ConnectionScope)(0),                   // 1: reagent.v1.ConnectionScope
 	(WebhookDelivery_Status)(0),            // 2: reagent.v1.WebhookDelivery.Status
 	(*Connection)(nil),                     // 3: reagent.v1.Connection
 	(*GitHubApp)(nil),                      // 4: reagent.v1.GitHubApp
-	(*ListConnectionsRequest)(nil),         // 5: reagent.v1.ListConnectionsRequest
-	(*ListConnectionsResponse)(nil),        // 6: reagent.v1.ListConnectionsResponse
-	(*GitHubAppRequirements)(nil),          // 7: reagent.v1.GitHubAppRequirements
-	(*StartGitHubAppManifestRequest)(nil),  // 8: reagent.v1.StartGitHubAppManifestRequest
-	(*StartGitHubAppManifestResponse)(nil), // 9: reagent.v1.StartGitHubAppManifestResponse
-	(*ConnectGitHubAppRequest)(nil),        // 10: reagent.v1.ConnectGitHubAppRequest
-	(*UpdateGitHubAppRequest)(nil),         // 11: reagent.v1.UpdateGitHubAppRequest
-	(*CheckConnectionRequest)(nil),         // 12: reagent.v1.CheckConnectionRequest
-	(*PermissionCheck)(nil),                // 13: reagent.v1.PermissionCheck
-	(*EventCheck)(nil),                     // 14: reagent.v1.EventCheck
-	(*InstallationCheck)(nil),              // 15: reagent.v1.InstallationCheck
-	(*ConnectionCheck)(nil),                // 16: reagent.v1.ConnectionCheck
-	(*DeleteConnectionRequest)(nil),        // 17: reagent.v1.DeleteConnectionRequest
-	(*DeleteConnectionResponse)(nil),       // 18: reagent.v1.DeleteConnectionResponse
-	(*Installation)(nil),                   // 19: reagent.v1.Installation
-	(*StartInstallationRequest)(nil),       // 20: reagent.v1.StartInstallationRequest
-	(*StartInstallationResponse)(nil),      // 21: reagent.v1.StartInstallationResponse
-	(*ListInstallationsRequest)(nil),       // 22: reagent.v1.ListInstallationsRequest
-	(*ListInstallationsResponse)(nil),      // 23: reagent.v1.ListInstallationsResponse
-	(*SyncInstallationRequest)(nil),        // 24: reagent.v1.SyncInstallationRequest
-	(*DeleteInstallationRequest)(nil),      // 25: reagent.v1.DeleteInstallationRequest
-	(*DeleteInstallationResponse)(nil),     // 26: reagent.v1.DeleteInstallationResponse
-	(*Repository)(nil),                     // 27: reagent.v1.Repository
-	(*ListRepositoriesRequest)(nil),        // 28: reagent.v1.ListRepositoriesRequest
-	(*ListRepositoriesResponse)(nil),       // 29: reagent.v1.ListRepositoriesResponse
-	(*UpdateRepositoryRequest)(nil),        // 30: reagent.v1.UpdateRepositoryRequest
-	(*WebhookDelivery)(nil),                // 31: reagent.v1.WebhookDelivery
-	(*ListWebhookDeliveriesRequest)(nil),   // 32: reagent.v1.ListWebhookDeliveriesRequest
-	(*ListWebhookDeliveriesResponse)(nil),  // 33: reagent.v1.ListWebhookDeliveriesResponse
-	(*timestamppb.Timestamp)(nil),          // 34: google.protobuf.Timestamp
+	(*GitHubUser)(nil),                     // 5: reagent.v1.GitHubUser
+	(*ListConnectionsRequest)(nil),         // 6: reagent.v1.ListConnectionsRequest
+	(*ListConnectionsResponse)(nil),        // 7: reagent.v1.ListConnectionsResponse
+	(*GitHubAppRequirements)(nil),          // 8: reagent.v1.GitHubAppRequirements
+	(*StartGitHubAppManifestRequest)(nil),  // 9: reagent.v1.StartGitHubAppManifestRequest
+	(*StartGitHubAppManifestResponse)(nil), // 10: reagent.v1.StartGitHubAppManifestResponse
+	(*ConnectGitHubAppRequest)(nil),        // 11: reagent.v1.ConnectGitHubAppRequest
+	(*UpdateGitHubAppRequest)(nil),         // 12: reagent.v1.UpdateGitHubAppRequest
+	(*ConnectGitHubUserRequest)(nil),       // 13: reagent.v1.ConnectGitHubUserRequest
+	(*UpdateGitHubUserRequest)(nil),        // 14: reagent.v1.UpdateGitHubUserRequest
+	(*CheckConnectionRequest)(nil),         // 15: reagent.v1.CheckConnectionRequest
+	(*PermissionCheck)(nil),                // 16: reagent.v1.PermissionCheck
+	(*EventCheck)(nil),                     // 17: reagent.v1.EventCheck
+	(*InstallationCheck)(nil),              // 18: reagent.v1.InstallationCheck
+	(*ConnectionCheck)(nil),                // 19: reagent.v1.ConnectionCheck
+	(*DeleteConnectionRequest)(nil),        // 20: reagent.v1.DeleteConnectionRequest
+	(*DeleteConnectionResponse)(nil),       // 21: reagent.v1.DeleteConnectionResponse
+	(*Installation)(nil),                   // 22: reagent.v1.Installation
+	(*StartInstallationRequest)(nil),       // 23: reagent.v1.StartInstallationRequest
+	(*StartInstallationResponse)(nil),      // 24: reagent.v1.StartInstallationResponse
+	(*ListInstallationsRequest)(nil),       // 25: reagent.v1.ListInstallationsRequest
+	(*ListInstallationsResponse)(nil),      // 26: reagent.v1.ListInstallationsResponse
+	(*SyncInstallationRequest)(nil),        // 27: reagent.v1.SyncInstallationRequest
+	(*DeleteInstallationRequest)(nil),      // 28: reagent.v1.DeleteInstallationRequest
+	(*DeleteInstallationResponse)(nil),     // 29: reagent.v1.DeleteInstallationResponse
+	(*Repository)(nil),                     // 30: reagent.v1.Repository
+	(*ListRepositoriesRequest)(nil),        // 31: reagent.v1.ListRepositoriesRequest
+	(*ListRepositoriesResponse)(nil),       // 32: reagent.v1.ListRepositoriesResponse
+	(*UpdateRepositoryRequest)(nil),        // 33: reagent.v1.UpdateRepositoryRequest
+	(*ImportRepositoryRequest)(nil),        // 34: reagent.v1.ImportRepositoryRequest
+	(*DeleteRepositoryRequest)(nil),        // 35: reagent.v1.DeleteRepositoryRequest
+	(*DeleteRepositoryResponse)(nil),       // 36: reagent.v1.DeleteRepositoryResponse
+	(*WebhookDelivery)(nil),                // 37: reagent.v1.WebhookDelivery
+	(*ListWebhookDeliveriesRequest)(nil),   // 38: reagent.v1.ListWebhookDeliveriesRequest
+	(*ListWebhookDeliveriesResponse)(nil),  // 39: reagent.v1.ListWebhookDeliveriesResponse
+	(*timestamppb.Timestamp)(nil),          // 40: google.protobuf.Timestamp
 }
 var file_reagent_v1_code_provider_proto_depIdxs = []int32{
 	0,  // 0: reagent.v1.Connection.kind:type_name -> reagent.v1.CodeProviderKind
 	1,  // 1: reagent.v1.Connection.scope:type_name -> reagent.v1.ConnectionScope
-	34, // 2: reagent.v1.Connection.created_at:type_name -> google.protobuf.Timestamp
+	40, // 2: reagent.v1.Connection.created_at:type_name -> google.protobuf.Timestamp
 	4,  // 3: reagent.v1.Connection.github:type_name -> reagent.v1.GitHubApp
-	3,  // 4: reagent.v1.ListConnectionsResponse.connections:type_name -> reagent.v1.Connection
-	7,  // 5: reagent.v1.ListConnectionsResponse.github_requirements:type_name -> reagent.v1.GitHubAppRequirements
-	13, // 6: reagent.v1.GitHubAppRequirements.permissions:type_name -> reagent.v1.PermissionCheck
-	14, // 7: reagent.v1.GitHubAppRequirements.events:type_name -> reagent.v1.EventCheck
-	1,  // 8: reagent.v1.StartGitHubAppManifestRequest.scope:type_name -> reagent.v1.ConnectionScope
-	1,  // 9: reagent.v1.ConnectGitHubAppRequest.scope:type_name -> reagent.v1.ConnectionScope
-	13, // 10: reagent.v1.InstallationCheck.permissions:type_name -> reagent.v1.PermissionCheck
-	13, // 11: reagent.v1.ConnectionCheck.permissions:type_name -> reagent.v1.PermissionCheck
-	14, // 12: reagent.v1.ConnectionCheck.events:type_name -> reagent.v1.EventCheck
-	15, // 13: reagent.v1.ConnectionCheck.installations:type_name -> reagent.v1.InstallationCheck
-	0,  // 14: reagent.v1.Installation.kind:type_name -> reagent.v1.CodeProviderKind
-	34, // 15: reagent.v1.Installation.created_at:type_name -> google.protobuf.Timestamp
-	19, // 16: reagent.v1.ListInstallationsResponse.installations:type_name -> reagent.v1.Installation
-	0,  // 17: reagent.v1.Repository.kind:type_name -> reagent.v1.CodeProviderKind
-	27, // 18: reagent.v1.ListRepositoriesResponse.repositories:type_name -> reagent.v1.Repository
-	0,  // 19: reagent.v1.WebhookDelivery.kind:type_name -> reagent.v1.CodeProviderKind
-	2,  // 20: reagent.v1.WebhookDelivery.status:type_name -> reagent.v1.WebhookDelivery.Status
-	34, // 21: reagent.v1.WebhookDelivery.received_at:type_name -> google.protobuf.Timestamp
-	31, // 22: reagent.v1.ListWebhookDeliveriesResponse.deliveries:type_name -> reagent.v1.WebhookDelivery
-	5,  // 23: reagent.v1.CodeProviderService.ListConnections:input_type -> reagent.v1.ListConnectionsRequest
-	8,  // 24: reagent.v1.CodeProviderService.StartGitHubAppManifest:input_type -> reagent.v1.StartGitHubAppManifestRequest
-	10, // 25: reagent.v1.CodeProviderService.ConnectGitHubApp:input_type -> reagent.v1.ConnectGitHubAppRequest
-	11, // 26: reagent.v1.CodeProviderService.UpdateGitHubApp:input_type -> reagent.v1.UpdateGitHubAppRequest
-	12, // 27: reagent.v1.CodeProviderService.CheckConnection:input_type -> reagent.v1.CheckConnectionRequest
-	17, // 28: reagent.v1.CodeProviderService.DeleteConnection:input_type -> reagent.v1.DeleteConnectionRequest
-	20, // 29: reagent.v1.CodeProviderService.StartInstallation:input_type -> reagent.v1.StartInstallationRequest
-	22, // 30: reagent.v1.CodeProviderService.ListInstallations:input_type -> reagent.v1.ListInstallationsRequest
-	24, // 31: reagent.v1.CodeProviderService.SyncInstallation:input_type -> reagent.v1.SyncInstallationRequest
-	25, // 32: reagent.v1.CodeProviderService.DeleteInstallation:input_type -> reagent.v1.DeleteInstallationRequest
-	28, // 33: reagent.v1.CodeProviderService.ListRepositories:input_type -> reagent.v1.ListRepositoriesRequest
-	30, // 34: reagent.v1.CodeProviderService.UpdateRepository:input_type -> reagent.v1.UpdateRepositoryRequest
-	32, // 35: reagent.v1.CodeProviderService.ListWebhookDeliveries:input_type -> reagent.v1.ListWebhookDeliveriesRequest
-	6,  // 36: reagent.v1.CodeProviderService.ListConnections:output_type -> reagent.v1.ListConnectionsResponse
-	9,  // 37: reagent.v1.CodeProviderService.StartGitHubAppManifest:output_type -> reagent.v1.StartGitHubAppManifestResponse
-	3,  // 38: reagent.v1.CodeProviderService.ConnectGitHubApp:output_type -> reagent.v1.Connection
-	3,  // 39: reagent.v1.CodeProviderService.UpdateGitHubApp:output_type -> reagent.v1.Connection
-	16, // 40: reagent.v1.CodeProviderService.CheckConnection:output_type -> reagent.v1.ConnectionCheck
-	18, // 41: reagent.v1.CodeProviderService.DeleteConnection:output_type -> reagent.v1.DeleteConnectionResponse
-	21, // 42: reagent.v1.CodeProviderService.StartInstallation:output_type -> reagent.v1.StartInstallationResponse
-	23, // 43: reagent.v1.CodeProviderService.ListInstallations:output_type -> reagent.v1.ListInstallationsResponse
-	19, // 44: reagent.v1.CodeProviderService.SyncInstallation:output_type -> reagent.v1.Installation
-	26, // 45: reagent.v1.CodeProviderService.DeleteInstallation:output_type -> reagent.v1.DeleteInstallationResponse
-	29, // 46: reagent.v1.CodeProviderService.ListRepositories:output_type -> reagent.v1.ListRepositoriesResponse
-	27, // 47: reagent.v1.CodeProviderService.UpdateRepository:output_type -> reagent.v1.Repository
-	33, // 48: reagent.v1.CodeProviderService.ListWebhookDeliveries:output_type -> reagent.v1.ListWebhookDeliveriesResponse
-	36, // [36:49] is the sub-list for method output_type
-	23, // [23:36] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	5,  // 4: reagent.v1.Connection.github_user:type_name -> reagent.v1.GitHubUser
+	40, // 5: reagent.v1.GitHubUser.rate_limited_at:type_name -> google.protobuf.Timestamp
+	40, // 6: reagent.v1.GitHubUser.polling_paused_until:type_name -> google.protobuf.Timestamp
+	3,  // 7: reagent.v1.ListConnectionsResponse.connections:type_name -> reagent.v1.Connection
+	8,  // 8: reagent.v1.ListConnectionsResponse.github_requirements:type_name -> reagent.v1.GitHubAppRequirements
+	16, // 9: reagent.v1.GitHubAppRequirements.permissions:type_name -> reagent.v1.PermissionCheck
+	17, // 10: reagent.v1.GitHubAppRequirements.events:type_name -> reagent.v1.EventCheck
+	1,  // 11: reagent.v1.StartGitHubAppManifestRequest.scope:type_name -> reagent.v1.ConnectionScope
+	1,  // 12: reagent.v1.ConnectGitHubAppRequest.scope:type_name -> reagent.v1.ConnectionScope
+	16, // 13: reagent.v1.InstallationCheck.permissions:type_name -> reagent.v1.PermissionCheck
+	16, // 14: reagent.v1.ConnectionCheck.permissions:type_name -> reagent.v1.PermissionCheck
+	17, // 15: reagent.v1.ConnectionCheck.events:type_name -> reagent.v1.EventCheck
+	18, // 16: reagent.v1.ConnectionCheck.installations:type_name -> reagent.v1.InstallationCheck
+	0,  // 17: reagent.v1.Installation.kind:type_name -> reagent.v1.CodeProviderKind
+	40, // 18: reagent.v1.Installation.created_at:type_name -> google.protobuf.Timestamp
+	22, // 19: reagent.v1.ListInstallationsResponse.installations:type_name -> reagent.v1.Installation
+	0,  // 20: reagent.v1.Repository.kind:type_name -> reagent.v1.CodeProviderKind
+	40, // 21: reagent.v1.Repository.polled_at:type_name -> google.protobuf.Timestamp
+	30, // 22: reagent.v1.ListRepositoriesResponse.repositories:type_name -> reagent.v1.Repository
+	0,  // 23: reagent.v1.WebhookDelivery.kind:type_name -> reagent.v1.CodeProviderKind
+	2,  // 24: reagent.v1.WebhookDelivery.status:type_name -> reagent.v1.WebhookDelivery.Status
+	40, // 25: reagent.v1.WebhookDelivery.received_at:type_name -> google.protobuf.Timestamp
+	37, // 26: reagent.v1.ListWebhookDeliveriesResponse.deliveries:type_name -> reagent.v1.WebhookDelivery
+	6,  // 27: reagent.v1.CodeProviderService.ListConnections:input_type -> reagent.v1.ListConnectionsRequest
+	9,  // 28: reagent.v1.CodeProviderService.StartGitHubAppManifest:input_type -> reagent.v1.StartGitHubAppManifestRequest
+	11, // 29: reagent.v1.CodeProviderService.ConnectGitHubApp:input_type -> reagent.v1.ConnectGitHubAppRequest
+	12, // 30: reagent.v1.CodeProviderService.UpdateGitHubApp:input_type -> reagent.v1.UpdateGitHubAppRequest
+	13, // 31: reagent.v1.CodeProviderService.ConnectGitHubUser:input_type -> reagent.v1.ConnectGitHubUserRequest
+	14, // 32: reagent.v1.CodeProviderService.UpdateGitHubUser:input_type -> reagent.v1.UpdateGitHubUserRequest
+	15, // 33: reagent.v1.CodeProviderService.CheckConnection:input_type -> reagent.v1.CheckConnectionRequest
+	20, // 34: reagent.v1.CodeProviderService.DeleteConnection:input_type -> reagent.v1.DeleteConnectionRequest
+	23, // 35: reagent.v1.CodeProviderService.StartInstallation:input_type -> reagent.v1.StartInstallationRequest
+	25, // 36: reagent.v1.CodeProviderService.ListInstallations:input_type -> reagent.v1.ListInstallationsRequest
+	27, // 37: reagent.v1.CodeProviderService.SyncInstallation:input_type -> reagent.v1.SyncInstallationRequest
+	28, // 38: reagent.v1.CodeProviderService.DeleteInstallation:input_type -> reagent.v1.DeleteInstallationRequest
+	31, // 39: reagent.v1.CodeProviderService.ListRepositories:input_type -> reagent.v1.ListRepositoriesRequest
+	33, // 40: reagent.v1.CodeProviderService.UpdateRepository:input_type -> reagent.v1.UpdateRepositoryRequest
+	34, // 41: reagent.v1.CodeProviderService.ImportRepository:input_type -> reagent.v1.ImportRepositoryRequest
+	35, // 42: reagent.v1.CodeProviderService.DeleteRepository:input_type -> reagent.v1.DeleteRepositoryRequest
+	38, // 43: reagent.v1.CodeProviderService.ListWebhookDeliveries:input_type -> reagent.v1.ListWebhookDeliveriesRequest
+	7,  // 44: reagent.v1.CodeProviderService.ListConnections:output_type -> reagent.v1.ListConnectionsResponse
+	10, // 45: reagent.v1.CodeProviderService.StartGitHubAppManifest:output_type -> reagent.v1.StartGitHubAppManifestResponse
+	3,  // 46: reagent.v1.CodeProviderService.ConnectGitHubApp:output_type -> reagent.v1.Connection
+	3,  // 47: reagent.v1.CodeProviderService.UpdateGitHubApp:output_type -> reagent.v1.Connection
+	3,  // 48: reagent.v1.CodeProviderService.ConnectGitHubUser:output_type -> reagent.v1.Connection
+	3,  // 49: reagent.v1.CodeProviderService.UpdateGitHubUser:output_type -> reagent.v1.Connection
+	19, // 50: reagent.v1.CodeProviderService.CheckConnection:output_type -> reagent.v1.ConnectionCheck
+	21, // 51: reagent.v1.CodeProviderService.DeleteConnection:output_type -> reagent.v1.DeleteConnectionResponse
+	24, // 52: reagent.v1.CodeProviderService.StartInstallation:output_type -> reagent.v1.StartInstallationResponse
+	26, // 53: reagent.v1.CodeProviderService.ListInstallations:output_type -> reagent.v1.ListInstallationsResponse
+	22, // 54: reagent.v1.CodeProviderService.SyncInstallation:output_type -> reagent.v1.Installation
+	29, // 55: reagent.v1.CodeProviderService.DeleteInstallation:output_type -> reagent.v1.DeleteInstallationResponse
+	32, // 56: reagent.v1.CodeProviderService.ListRepositories:output_type -> reagent.v1.ListRepositoriesResponse
+	30, // 57: reagent.v1.CodeProviderService.UpdateRepository:output_type -> reagent.v1.Repository
+	30, // 58: reagent.v1.CodeProviderService.ImportRepository:output_type -> reagent.v1.Repository
+	36, // 59: reagent.v1.CodeProviderService.DeleteRepository:output_type -> reagent.v1.DeleteRepositoryResponse
+	39, // 60: reagent.v1.CodeProviderService.ListWebhookDeliveries:output_type -> reagent.v1.ListWebhookDeliveriesResponse
+	44, // [44:61] is the sub-list for method output_type
+	27, // [27:44] is the sub-list for method input_type
+	27, // [27:27] is the sub-list for extension type_name
+	27, // [27:27] is the sub-list for extension extendee
+	0,  // [0:27] is the sub-list for field type_name
 }
 
 func init() { file_reagent_v1_code_provider_proto_init() }
@@ -2631,6 +3188,7 @@ func file_reagent_v1_code_provider_proto_init() {
 	}
 	file_reagent_v1_code_provider_proto_msgTypes[0].OneofWrappers = []any{
 		(*Connection_Github)(nil),
+		(*Connection_GithubUser)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -2638,7 +3196,7 @@ func file_reagent_v1_code_provider_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_reagent_v1_code_provider_proto_rawDesc), len(file_reagent_v1_code_provider_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   31,
+			NumMessages:   37,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

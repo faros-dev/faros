@@ -1,0 +1,318 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/railgrid/reagent/pkg/secrets"
+	"github.com/railgrid/reagent/pkg/store"
+)
+
+// testServer returns a Server on a fresh, migrated database, without its HTTP
+// side. Like the store's tests it needs a real Postgres: run with
+// `make test-db`, or set REAGENT_TEST_DATABASE_URL.
+func testServer(t *testing.T) *Server {
+	t.Helper()
+	admin := os.Getenv("REAGENT_TEST_DATABASE_URL")
+	if admin == "" {
+		t.Skip("REAGENT_TEST_DATABASE_URL is not set; run `make test-db`")
+	}
+	ctx := store.AsSystem(context.Background())
+	name := fmt.Sprintf("reagent_server_test_%d", time.Now().UnixNano())
+	conn, err := pgx.Connect(ctx, admin)
+	if err != nil {
+		t.Fatalf("connect to test server: %v", err)
+	}
+	if _, err := conn.Exec(ctx, `CREATE DATABASE `+name); err != nil {
+		t.Fatalf("create database: %v", err)
+	}
+	conn.Close(ctx)
+	u, err := url.Parse(admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Path = "/" + name
+	st, err := store.Open(ctx, u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		st.Close()
+		if conn, err := pgx.Connect(ctx, admin); err == nil {
+			_, _ = conn.Exec(ctx, `DROP DATABASE `+name+` WITH (FORCE)`)
+			conn.Close(ctx)
+		}
+	})
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	return &Server{
+		store: st, tunnels: newTunnelRegistry(), log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		box: secrets.NewInsecureDev(), runs: newRunTracker(), dispatchWake: make(chan struct{}, 1),
+	}
+}
+
+// fakeGitHub is the part of GitHub a poll touches, for one repository.
+type fakeGitHub struct {
+	mu       sync.Mutex
+	comments string // JSON array served for the comment list
+	etag     string
+	status   int // when not 0, every comment list answers with it
+	// limitReset, when set, makes the comment list answer as GitHub does
+	// when the hourly rate limit is used up.
+	limitReset time.Time
+	listed     int
+	reactions  []string
+}
+
+func (f *fakeGitHub) handler(t *testing.T) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/upstream/project/issues/comments", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.listed++
+		if r.Header.Get("Authorization") != "Bearer the-token" {
+			t.Errorf("comment list asked with %q", r.Header.Get("Authorization"))
+		}
+		switch {
+		case !f.limitReset.IsZero():
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.Header().Set("X-RateLimit-Reset", fmt.Sprint(f.limitReset.Unix()))
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `{"message":"API rate limit exceeded for user ID 7."}`)
+		case f.status != 0:
+			w.WriteHeader(f.status)
+			fmt.Fprint(w, `{"message":"Bad credentials"}`)
+		case f.etag != "" && r.Header.Get("If-None-Match") == f.etag:
+			w.WriteHeader(http.StatusNotModified)
+		default:
+			w.Header().Set("ETag", f.etag)
+			fmt.Fprint(w, f.comments)
+		}
+	})
+	pull := func(number int, state string) string {
+		return fmt.Sprintf(`{"number":%d,"title":"Add a thing","html_url":"https://github.invalid/upstream/project/pull/%d",
+			"state":%q,"head":{"sha":"head%d","ref":"feature","repo":{"id":2}},"base":{"sha":"base%d","ref":"main","repo":{"id":1}}}`,
+			number, number, state, number, number)
+	}
+	mux.HandleFunc("GET /repos/upstream/project/pulls/9", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, pull(9, "open")) })
+	mux.HandleFunc("GET /repos/upstream/project/pulls/10", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, pull(10, "closed")) })
+	mux.HandleFunc("POST /repos/upstream/project/issues/comments/{id}/reactions", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.reactions = append(f.reactions, r.PathValue("id"))
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprint(w, `{"id":1}`)
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		fmt.Fprint(w, `{"message":"Not Found"}`)
+	})
+	return mux
+}
+
+func comment(id int, login, kind string, number int, at time.Time, body string) string {
+	return fmt.Sprintf(`{"id":%d,"body":%q,"user":{"login":%q,"type":"User"},
+		"html_url":"https://github.invalid/upstream/project/%s/%d#issuecomment-%d","updated_at":%q}`,
+		id, body, login, kind, number, id, at.Format(time.RFC3339))
+}
+
+func TestPollRepositoryQueuesReviewCommands(t *testing.T) {
+	s := testServer(t)
+	ctx := store.AsSystem(context.Background())
+	gh := &fakeGitHub{etag: `"one"`}
+	srv := httptest.NewServer(gh.handler(t))
+	defer srv.Close()
+
+	user, err := s.store.SignIn(ctx, store.SignInParams{Provider: store.ProviderDev, Subject: "alice", Login: "alice", Name: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	orgs, err := s.store.ListOrgs(ctx, user.ID)
+	if err != nil || len(orgs) == 0 {
+		t.Fatalf("orgs: %v, %v", orgs, err)
+	}
+	org := orgs[0]
+	id, err := s.store.NewID(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := s.store.InsertConnection(ctx, &store.Connection{
+		ID: id, OrgID: &org.ID, Kind: store.KindGitHubUser, Name: "review-bot", Slug: "review-bot",
+		BaseURL: "https://github.invalid", APIURL: srv.URL, ExternalID: "7",
+		EncToken:      s.box.Seal([]byte("the-token"), secretLabel(id, "token")),
+		TriggerLogins: []string{"review-bot", "alice"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst, err := s.userInstallation(ctx, conn, org.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := s.store.ImportRepository(ctx, inst, store.RepositoryDetails{ExternalID: "500", FullName: "upstream/project"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	at := func(minutes int) time.Time { return start.Add(time.Duration(minutes) * time.Minute) }
+	gh.comments = "[" + strings.Join([]string{
+		comment(1, "alice", "pull", 9, at(1), "/review focus on the tests"),
+		comment(2, "mallory", "pull", 9, at(2), "/review"),
+		comment(3, "alice", "pull", 9, at(3), "nice work"),
+		comment(4, "alice", "issues", 3, at(4), "/review"),
+		comment(5, "alice", "pull", 10, at(5), "@review-bot review"),
+	}, ",") + "]"
+
+	poll := func(p store.RepositoryPoll) bool {
+		t.Helper()
+		p.ID, p.OrgID, p.ConnectionID = repo.ID, org.ID, conn.ID
+		return s.pollRepository(ctx, p)
+	}
+	// state reads back what the next poll would start from.
+	state := func() (store.RepositoryPoll, *store.Repository) {
+		t.Helper()
+		next, err := s.store.RepositoryPollState(ctx, repo.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		target, err := s.store.RepositoryTarget(ctx, org.ID, repo.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return *next, &target.Repository
+	}
+	check := func(wantRuns, wantDeliveries int) {
+		t.Helper()
+		runs, err := s.store.ListRuns(ctx, org.ID, "", 50)
+		if err != nil || len(runs) != wantRuns {
+			t.Fatalf("%d runs (%v), want %d", len(runs), err, wantRuns)
+		}
+		deliveries, err := s.store.ListDeliveries(ctx, org.ID, 50)
+		if err != nil || len(deliveries) != wantDeliveries {
+			t.Fatalf("%d deliveries (%v), want %d: %+v", len(deliveries), err, wantDeliveries, deliveries)
+		}
+	}
+
+	poll(store.RepositoryPoll{Cursor: start})
+
+	// One review: asked for by someone on the list, on an open pull request.
+	check(1, 3)
+	runs, _ := s.store.ListRuns(ctx, org.ID, "", 50)
+	run := runs[0]
+	if run.PRNumber != 9 || run.Trigger != store.TriggerComment || run.HeadSHA != "head9" || run.Status != store.RunQueued {
+		t.Errorf("run = %+v", run)
+	}
+	full, err := s.store.GetRun(ctx, org.ID, run.ID)
+	if err != nil || !strings.Contains(full.Prompt, "focus on the tests") {
+		t.Errorf("the note did not reach the prompt: %v", err)
+	}
+	details := map[string]string{}
+	deliveries, _ := s.store.ListDeliveries(ctx, org.ID, 50)
+	for _, d := range deliveries {
+		details[d.DeliveryID] = d.Status + ": " + d.Detail
+		if d.Event != "issue_comment" || d.Action != "polled" || d.Repository != "upstream/project" {
+			t.Errorf("delivery = %+v", d)
+		}
+	}
+	for id, want := range map[string]string{
+		"comment:1": "processed: pull request #9: review queued at the request of @alice",
+		"comment:2": "ignored: pull request #9: @mallory is not among the people who may ask review-bot for reviews",
+		"comment:5": "ignored: pull request #10: the pull request is closed",
+	} {
+		if details[id] != want {
+			t.Errorf("%s = %q, want %q", id, details[id], want)
+		}
+	}
+	// The eyes reaction is posted in the background.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		gh.mu.Lock()
+		reactions := strings.Join(gh.reactions, ",")
+		gh.mu.Unlock()
+		if reactions == "1" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("reactions = %q, want one on comment 1", reactions)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	// The next poll starts at the newest comment seen and asks afresh.
+	next, _ := state()
+	if !next.Cursor.Equal(at(5)) || next.ETag != "" {
+		t.Errorf("next poll = %+v, want cursor %s and no ETag", next, at(5))
+	}
+	// GitHub returns the comment at the cursor again; nothing is done twice.
+	gh.comments = "[" + comment(5, "alice", "pull", 10, at(5), "@review-bot review") + "]"
+	poll(next)
+	check(1, 3)
+	next, _ = state()
+	if !next.Cursor.Equal(at(5)) || next.ETag != `"one"` {
+		t.Errorf("after an unchanged poll = %+v", next)
+	}
+	// Unchanged since: GitHub says so and nothing is read.
+	poll(next)
+	check(1, 3)
+
+	// A rejected token is reported on the repository, and the cursor stays.
+	gh.status = http.StatusUnauthorized
+	poll(next)
+	next, stored := state()
+	if !strings.Contains(stored.PollError, "no longer accepts the token") || !next.Cursor.Equal(at(5)) {
+		t.Errorf("after a 401: error %q, next %+v", stored.PollError, next)
+	}
+	// It clears once polling works again, even when nothing changed.
+	gh.status = 0
+	poll(next)
+	if _, stored = state(); stored.PollError != "" {
+		t.Errorf("the error stayed after a good poll: %q", stored.PollError)
+	}
+
+	// A rate limit is the token's: polling stops until GitHub says it lifts
+	// and then goes on half as often. The cursor stays.
+	gh.limitReset = time.Now().Add(20 * time.Minute).Truncate(time.Second)
+	if !poll(next) {
+		t.Error("a rate limit was not reported as one")
+	}
+	next, stored = state()
+	slowed, err := s.store.Connection(ctx, conn.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slowed.PollIntervalSeconds != 60 || slowed.EffectivePollSeconds() != 120 || slowed.PollLimitedAt == nil ||
+		slowed.PollPausedUntil == nil || !slowed.PollPausedUntil.Equal(gh.limitReset) {
+		t.Errorf("after a rate limit: %+v", slowed)
+	}
+	if !strings.Contains(stored.PollError, "rate limited") || !next.Cursor.Equal(at(5)) {
+		t.Errorf("after a rate limit: error %q, next %+v", stored.PollError, next)
+	}
+	if due, err := s.store.ClaimRepositoriesToPoll(ctx, 10); err != nil || len(due) != 0 {
+		t.Errorf("polled while GitHub said to wait: %+v, %v", due, err)
+	}
+	gh.limitReset = time.Time{}
+	poll(next)
+	if _, stored = state(); stored.PollError != "" {
+		t.Errorf("the rate limit stayed on the repository after a good poll: %q", stored.PollError)
+	}
+
+	// A review asked for again replaces the one still waiting.
+	gh.etag = `"two"`
+	gh.comments = "[" + comment(6, "review-bot", "pull", 9, at(6), "@review-bot /review") + "]"
+	poll(next)
+	check(2, 4)
+}

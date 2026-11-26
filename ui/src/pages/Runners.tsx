@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { api, type CreateRunnerResponse, type Runner, type RunnerStatus } from "../api";
 import { errorMessage } from "../api/client";
 import { ConfirmButton, CopyBlock, ErrorBanner, Loading, PageHeader } from "../components/ui";
@@ -116,6 +116,98 @@ export function TokenReveal({ reveal, runner, onDismiss }: { reveal: Reveal; run
   );
 }
 
+// The service names below are the ones `reagent runner install` uses
+// (pkg/runner/install.go).
+const LAUNCHD_SERVICE = "gui/$(id -u)/ai.railgrid.reagent.runner";
+const SYSTEMD_UNIT = "reagent-runner.service";
+
+/** How to find out why a runner is offline, on the machine it runs on. */
+function Troubleshooting() {
+  return (
+    <>
+      <p>
+        A runner is <strong>Offline</strong> when the server holds no connection from it. The runner is the side that
+        connects, so the place to look is the machine it runs on: the <em>Hostname</em> column says which one.
+      </p>
+      <CopyBlock label="On that machine" value="reagent runner status" />
+      <p className="muted">
+        Shows whether the runner is registered there, whether its service is running, the end of its log and what to
+        do about what it finds. It changes nothing. A reagent that does not know this command yet is older than the
+        command; use the ones below.
+      </p>
+
+      <details className="help-group">
+        <summary>Installed as a service on macOS</summary>
+        <CopyBlock label="Is it running?" value={`launchctl print ${LAUNCHD_SERVICE} | grep -E "state =|pid =|last exit"`} />
+        <p className="muted">
+          <code>state = running</code> with a <code>pid</code> means the process is alive. An error instead means the
+          service is not loaded: run <code>reagent runner install</code> again, from a terminal on the Mac itself and
+          not over SSH. It needs no token on a machine that is already registered.
+        </p>
+        <CopyBlock label="Read its log" value="tail -n 50 ~/Library/Logs/reagent-runner.log" />
+        <CopyBlock label="Restart it" value={`launchctl kickstart -k ${LAUNCHD_SERVICE}`} />
+        <p className="muted">It runs only while you are logged in to the Mac, and not while the Mac sleeps.</p>
+      </details>
+
+      <details className="help-group">
+        <summary>Installed as a service on Linux</summary>
+        <CopyBlock label="Is it running?" value={`systemctl --user status ${SYSTEMD_UNIT}`} />
+        <CopyBlock label="Read its log" value={`journalctl --user -u ${SYSTEMD_UNIT} -n 50`} />
+        <CopyBlock label="Restart it" value={`systemctl --user restart ${SYSTEMD_UNIT}`} />
+        <p className="muted">
+          If it stops whenever you log out, lingering is off for your user:{" "}
+          <code>sudo loginctl enable-linger $USER</code> keeps it running.
+        </p>
+      </details>
+
+      <details className="help-group">
+        <summary>Started in a terminal, or as a cluster agent</summary>
+        <p className="muted">
+          <code>reagent runner start</code> writes its log to the terminal it was started in and stops when that
+          terminal closes; install it as a service to keep it running. A cluster agent logs in its pod:
+        </p>
+        <CopyBlock label="Cluster agent" value={"kubectl -n reagent-agent get pods\nkubectl -n reagent-agent logs POD --tail=50"} />
+      </details>
+
+      <details className="help-group">
+        <summary>What the log is telling you</summary>
+        <dl className="help-list">
+          <dt>
+            <code>connected</code> is the last line, yet the runner is Offline here
+          </dt>
+          <dd>The connection died without the runner noticing. Restart it.</dd>
+          <dt>
+            <code>connected</code> and <code>tunnel closed</code> take turns every second
+          </dt>
+          <dd>
+            Two processes are using the same registration and keep taking each other's place: usually{" "}
+            <code>reagent runner start</code> left open in a terminal next to the service. Find them with{" "}
+            <code>pgrep -fl "reagent runner"</code> and stop one.
+          </dd>
+          <dt>
+            <code>disconnected, retrying</code> with <code>no such host</code>, <code>connection refused</code> or a
+            timeout
+          </dt>
+          <dd>The machine cannot reach this server: no network, a VPN or a proxy. The runner retries by itself.</dd>
+          <dt>
+            <code>the server no longer accepts this runner's credential</code>
+          </dt>
+          <dd>
+            The runner was deleted here. Create a new one, remove the old state directory on the machine and run the
+            new install command.
+          </dd>
+          <dt>The runner is Online but reviews fail to start</dt>
+          <dd>
+            The service found no coding harness. It uses the <code>PATH</code> of the shell it was installed from, so
+            run <code>reagent runner install</code> again from a shell where <code>claude</code> (or your harness)
+            works. Each failed review says why on its page under Runs.
+          </dd>
+        </dl>
+      </details>
+    </>
+  );
+}
+
 /** Creates a runner, or edits the one given. */
 function RunnerForm({
   org,
@@ -209,6 +301,14 @@ export function Runners() {
   const [revealState, setRevealState] = useState<{ org: string; reveal: Reveal }>();
   const [actionError, setActionError] = useState<string>();
   const [busyId, setBusyId] = useState<string>();
+  const [helpOpen, setHelpOpen] = useState(() => window.location.hash === "#troubleshoot");
+  const help = useRef<HTMLDetailsElement>(null);
+
+  function showHelp() {
+    setHelpOpen(true);
+    // After the section has opened, so the browser scrolls to its real place.
+    window.setTimeout(() => help.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+  }
 
   const reveal = revealState?.org === org.slug ? revealState.reveal : undefined;
   const list = runners.data ?? [];
@@ -332,6 +432,11 @@ export function Runners() {
                     <th scope="row">{r.name}</th>
                     <td>
                       <StatusBadge status={r.status} />
+                      {r.status === "STATUS_OFFLINE" && (
+                        <button type="button" className="btn-link" onClick={showHelp}>
+                          Why?
+                        </button>
+                      )}
                     </td>
                     <td>{r.hostname || <span className="muted">—</span>}</td>
                     <td>
@@ -371,6 +476,19 @@ export function Runners() {
             </table>
           </div>
         )
+      )}
+
+      {list.length > 0 && (
+        <details
+          ref={help}
+          id="troubleshoot"
+          className="panel help"
+          open={helpOpen}
+          onToggle={(e) => setHelpOpen(e.currentTarget.open)}
+        >
+          <summary>A runner is offline, or reviews do not start?</summary>
+          <Troubleshooting />
+        </details>
       )}
     </>
   );

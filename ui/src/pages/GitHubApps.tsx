@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import {
   api,
   type Connection,
@@ -693,6 +694,352 @@ function ConnectionCard({
   );
 }
 
+/** Splits what a person types into GitHub logins: separated by commas or spaces, with or without "@". */
+function parseLogins(text: string): string[] {
+  return text
+    .split(/[\s,]+/)
+    .map((l) => l.replace(/^@/, ""))
+    .filter(Boolean);
+}
+
+const DEFAULT_POLL_SECONDS = 60;
+const MIN_POLL_SECONDS = 30;
+const MAX_POLL_SECONDS = 86400;
+
+/** "45 seconds", "1 minute", "2.5 minutes", "2 hours". */
+function formatInterval(seconds: number): string {
+  const unit = (n: number, name: string) => `${Number(n.toFixed(1))} ${name}${Number(n.toFixed(1)) === 1 ? "" : "s"}`;
+  if (seconds < 60) return unit(seconds, "second");
+  if (seconds < 3600) return unit(seconds / 60, "minute");
+  return unit(seconds / 3600, "hour");
+}
+
+/** The fields shared by connecting a GitHub account and editing a connected one. */
+function AccountFields({
+  token,
+  onToken,
+  logins,
+  onLogins,
+  interval,
+  onInterval,
+  editing,
+}: {
+  token: string;
+  onToken: (v: string) => void;
+  logins: string;
+  onLogins: (v: string) => void;
+  interval: string;
+  onInterval: (v: string) => void;
+  editing: boolean;
+}) {
+  return (
+    <>
+      <label className="field">
+        <span className="field-label">Personal access token</span>
+        <input
+          type="password"
+          value={token}
+          onChange={(e) => onToken(e.target.value)}
+          required={!editing}
+          autoComplete="new-password"
+          spellCheck={false}
+          placeholder="ghp_…"
+        />
+        <span className="field-hint">
+          A classic token of the account with the <code>public_repo</code> scope, or <code>repo</code> to review private
+          repositories it can see. It is stored encrypted and never shown again.
+          {editing && " Leave empty to keep the stored one."}
+        </span>
+      </label>
+      <label className="field">
+        <span className="field-label">Who may ask for reviews</span>
+        <input
+          value={logins}
+          onChange={(e) => onLogins(e.target.value)}
+          spellCheck={false}
+          autoCapitalize="none"
+          placeholder="your-login, a-colleague"
+        />
+        <span className="field-hint">
+          GitHub logins, separated by commas. Only their comments start a review; the account itself may always ask.
+          A review runs the pull request's code on your runner and is posted under the account's name, so name people
+          you trust.
+        </span>
+      </label>
+      <label className="field field-narrow">
+        <span className="field-label">Check for comments every (seconds)</span>
+        <input
+          type="number"
+          min={MIN_POLL_SECONDS}
+          max={MAX_POLL_SECONDS}
+          step={1}
+          inputMode="numeric"
+          value={interval}
+          onChange={(e) => onInterval(e.target.value)}
+          required
+        />
+        <span className="field-hint">
+          How often GitHub is asked about each repository of this account, and so how long a <code>/review</code>{" "}
+          comment can wait. Each repository with new comments costs one request per check against the token's limit
+          of 5,000 an hour, which the account shares with everything else that uses it. Raise this if GitHub rate
+          limits the token.
+        </span>
+      </label>
+    </>
+  );
+}
+
+function ConnectAccountForm({
+  org,
+  onConnected,
+  onCancel,
+}: {
+  org: string;
+  onConnected: () => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [token, setToken] = useState("");
+  const [logins, setLogins] = useState("");
+  const [interval, setIntervalText] = useState(String(DEFAULT_POLL_SECONDS));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.connectGitHubUser(org, {
+        token: token.trim(),
+        triggerLogins: parseLogins(logins),
+        pollIntervalSeconds: Number(interval),
+      });
+      await onConnected();
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="panel form form-wide" onSubmit={submit} aria-label="Connect a GitHub account">
+      <h2>Connect a GitHub account</h2>
+      <p className="muted">
+        For repositories where you cannot install a GitHub App, such as an open source project you contribute to.
+        reagent reviews as an ordinary GitHub account instead, through its token: your own, or better a separate
+        account made for the purpose, so that reviews are visibly not written by you and the token reaches nothing
+        else of yours.
+      </p>
+      <p className="muted">
+        GitHub does not tell an account about pull requests the way it tells an app. You add repositories one by one,
+        and a review starts when one of the people below comments <code>/review</code> on a pull request, or from the
+        Runs page.
+      </p>
+      {error && <ErrorBanner message={error} />}
+      <AccountFields
+        token={token}
+        onToken={setToken}
+        logins={logins}
+        onLogins={setLogins}
+        interval={interval}
+        onInterval={setIntervalText}
+        editing={false}
+      />
+      <div className="form-actions">
+        <button type="submit" className="btn btn-primary" disabled={busy || !token.trim()}>
+          {busy ? "Checking with GitHub…" : "Connect account"}
+        </button>
+        <button type="button" className="btn" onClick={onCancel} disabled={busy}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** A GitHub account that reviews through a personal access token, on repositories added by hand. */
+function AccountCard({
+  org,
+  connection,
+  repositoryCount,
+  onChanged,
+  onError,
+}: {
+  org: string;
+  connection: Connection;
+  repositoryCount: number;
+  onChanged: () => Promise<void>;
+  onError: (message: string | undefined) => void;
+}) {
+  const id = connection.id ?? "";
+  const login = connection.githubUser?.login || connection.name || "GitHub account";
+  const others = (connection.githubUser?.triggerLogins ?? []).filter((l) => l.toLowerCase() !== login.toLowerCase());
+  const chosen = connection.githubUser?.pollIntervalSeconds || DEFAULT_POLL_SECONDS;
+  const inForce = connection.githubUser?.effectivePollIntervalSeconds || chosen;
+  const limitedAt = connection.githubUser?.rateLimitedAt;
+  const pausedUntil = connection.githubUser?.pollingPausedUntil;
+  const [editing, setEditing] = useState(false);
+  const [token, setToken] = useState("");
+  const [logins, setLogins] = useState("");
+  const [interval, setIntervalText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+
+  function startEditing() {
+    setToken("");
+    setLogins(others.join(", "));
+    // What is in force is the better starting point: after a rate limit, the chosen value was too fast.
+    setIntervalText(String(inForce));
+    setError(undefined);
+    setEditing(true);
+  }
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.updateGitHubUser(org, id, {
+        token: token.trim(),
+        triggerLogins: parseLogins(logins),
+        pollIntervalSeconds: Number(interval),
+      });
+      setEditing(false);
+      await onChanged();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Makes the interval the server slowed down to the connection's own setting. */
+  async function adopt() {
+    setBusy(true);
+    onError(undefined);
+    try {
+      await api.updateGitHubUser(org, id, { token: "", triggerLogins: others, pollIntervalSeconds: inForce });
+      await onChanged();
+    } catch (err) {
+      onError(`Could not change the interval of ${login}: ${errorMessage(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    onError(undefined);
+    try {
+      await api.deleteConnection(org, id);
+      await onChanged();
+    } catch (err) {
+      onError(`Could not remove ${login}: ${errorMessage(err)}`);
+    }
+  }
+
+  return (
+    <section className="panel" aria-label={login}>
+      <div className="card-head">
+        <div>
+          <div className="card-title">
+            <h2>
+              {connection.githubUser?.htmlUrl ? (
+                <a href={connection.githubUser.htmlUrl} target="_blank" rel="noreferrer">
+                  {login}
+                </a>
+              ) : (
+                login
+              )}
+            </h2>
+            <span className="badge badge-plain badge-offline">GitHub account</span>
+          </div>
+          <p className="muted">
+            Reviews are posted as {login}, on {repositoryCount} {repositoryCount === 1 ? "repository" : "repositories"}{" "}
+            added by hand.
+          </p>
+        </div>
+        <div className="card-actions">
+          <Link className="btn btn-primary btn-small" to={`/orgs/${encodeURIComponent(org)}/repositories`}>
+            Add repositories
+          </Link>
+          {connection.canManage && !editing && (
+            <button type="button" className="btn btn-small" onClick={startEditing}>
+              Edit
+            </button>
+          )}
+          {connection.canManage && (
+            <ConfirmButton label="Remove" confirmLabel="Remove (with its repositories and their runs)" onConfirm={remove} />
+          )}
+        </div>
+      </div>
+
+      {limitedAt && (
+        <div className="banner banner-warn" role="alert">
+          <p>
+            <strong>GitHub rate limited this account's token {timeAgo(limitedAt)}.</strong>{" "}
+            {inForce > chosen ? (
+              <>
+                reagent slowed down by itself and now checks every {formatInterval(inForce)} instead of every{" "}
+                {formatInterval(chosen)}. It doubles the interval each time GitHub refuses, so this is the first
+                value that {pausedUntil ? "may hold" : "held"}.
+              </>
+            ) : (
+              <>It already checks only every {formatInterval(chosen)}, the slowest reagent goes by itself.</>
+            )}{" "}
+            {pausedUntil && <>Checking is stopped until {formatDateTime(pausedUntil)}, when GitHub lifts the limit. </>}
+            The limit is shared with everything else that uses the account, so the cause may lie elsewhere.
+          </p>
+          {connection.canManage && inForce > chosen && !editing && (
+            <div className="card-actions">
+              <button type="button" className="btn btn-small btn-primary" disabled={busy} onClick={() => void adopt()}>
+                {busy ? "Saving…" : `Set the interval to ${formatInterval(inForce)}`}
+              </button>
+              <button type="button" className="btn btn-small" onClick={startEditing}>
+                Choose another
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {editing ? (
+        <form className="form form-wide" onSubmit={save} aria-label={`Edit ${login}`}>
+          {error && <ErrorBanner message={error} />}
+          <AccountFields
+            token={token}
+            onToken={setToken}
+            logins={logins}
+            onLogins={setLogins}
+            interval={interval}
+            onInterval={setIntervalText}
+            editing
+          />
+          <div className="form-actions">
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              {busy ? "Saving…" : "Save"}
+            </button>
+            <button type="button" className="btn" onClick={() => setEditing(false)} disabled={busy}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : (
+        <>
+          <p>
+            A review starts when {[login, ...others].join(" or ")} comments{" "}
+            <code>/review</code> or <code>@{login} review</code> on a pull request in one of those repositories. Anyone
+            else's are ignored.
+          </p>
+          <p className="muted">
+            GitHub is asked about each repository every {formatInterval(inForce)}, so a review starts up to that long
+            after the comment. What was found is listed under the deliveries below.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
 function Deliveries({ org }: { org: string }) {
   const deliveries = useLoad(`deliveries:${org}`, () => api.listWebhookDeliveries(org), 5000);
   const list: WebhookDelivery[] = deliveries.data ?? [];
@@ -700,7 +1047,7 @@ function Deliveries({ org }: { org: string }) {
   return (
     <section aria-labelledby="deliveries-title">
       <h2 id="deliveries-title" className="section-title">
-        Recent webhook deliveries
+        Recent deliveries
       </h2>
       {deliveries.error && <ErrorBanner message={deliveries.error} onRetry={() => void deliveries.reload()} />}
       {deliveries.loading ? (
@@ -708,7 +1055,8 @@ function Deliveries({ org }: { org: string }) {
       ) : list.length === 0 ? (
         !deliveries.error && (
           <p className="empty-inline">
-            No deliveries yet. Open or update a pull request in a connected repository to see events arrive.
+            No deliveries yet. Open or update a pull request in a connected repository to see events arrive. Review
+            commands found in the repositories of a GitHub account are listed here too.
           </p>
         )
       ) : (
@@ -754,47 +1102,60 @@ export function GitHubApps() {
 
   const connections = useLoad(`connections:${org.slug}`, () => api.listConnections(org.slug));
   const installations = useLoad(`installations:${org.slug}`, () => api.listInstallations(org.slug));
+  const repositories = useLoad(`apps-repositories:${org.slug}`, () => api.listRepositories(org.slug));
 
   // Keyed by org so an open form does not follow the user to another organization.
   const [creating, setCreating] = useState<string>();
   const [connecting, setConnecting] = useState<string>();
-  const [connected, setConnected] = useState(false);
+  const [addingAccount, setAddingAccount] = useState<string>();
+  const [connected, setConnected] = useState<"app" | "account">();
   const [actionError, setActionError] = useState<string>();
 
   const list = connections.data?.connections ?? [];
   const scopes: ConnectionScope[] = [];
   if (connections.data?.canCreateInstanceConnection) scopes.push("CONNECTION_SCOPE_INSTANCE");
   if (connections.data?.canCreateOrgConnection) scopes.push("CONNECTION_SCOPE_ORG");
-  const showConnect = connecting === org.slug && scopes.length > 0;
-  const showForm = creating === org.slug && scopes.length > 0 && !showConnect;
-  const formOpen = showForm || showConnect;
+  // An account always belongs to the organization, so it takes an owner, not an instance administrator.
+  const canAddAccount = !!connections.data?.canCreateOrgConnection;
+  const showAccount = addingAccount === org.slug && canAddAccount;
+  const showConnect = connecting === org.slug && scopes.length > 0 && !showAccount;
+  const showForm = creating === org.slug && scopes.length > 0 && !showConnect && !showAccount;
+  const formOpen = showForm || showConnect || showAccount;
 
   async function reloadAll() {
-    await Promise.all([connections.reload(), installations.reload()]);
+    await Promise.all([connections.reload(), installations.reload(), repositories.reload()]);
   }
 
-  const createButton = scopes.length > 0 && !formOpen && (
+  function open(form: "create" | "connect" | "account") {
+    setConnected(undefined);
+    setCreating(form === "create" ? org.slug : undefined);
+    setConnecting(form === "connect" ? org.slug : undefined);
+    setAddingAccount(form === "account" ? org.slug : undefined);
+  }
+
+  /** How many repositories were added by hand to an account, found through its stand-in installation. */
+  function repositoryCount(connectionId: string | undefined): number {
+    const ids = new Set((installations.data ?? []).filter((i) => i.connectionId === connectionId).map((i) => i.id));
+    return (repositories.data ?? []).filter((r) => ids.has(r.installationId)).length;
+  }
+
+  const createButton = !formOpen && (scopes.length > 0 || canAddAccount) && (
     <>
-      <button
-        type="button"
-        className="btn btn-primary"
-        onClick={() => {
-          setConnected(false);
-          setCreating(org.slug);
-        }}
-      >
-        Create GitHub App
-      </button>
-      <button
-        type="button"
-        className="btn"
-        onClick={() => {
-          setConnected(false);
-          setConnecting(org.slug);
-        }}
-      >
-        Connect existing app
-      </button>
+      {scopes.length > 0 && (
+        <>
+          <button type="button" className="btn btn-primary" onClick={() => open("create")}>
+            Create GitHub App
+          </button>
+          <button type="button" className="btn" onClick={() => open("connect")}>
+            Connect existing app
+          </button>
+        </>
+      )}
+      {canAddAccount && (
+        <button type="button" className="btn" onClick={() => open("account")}>
+          Connect a GitHub account
+        </button>
+      )}
     </>
   );
 
@@ -805,7 +1166,7 @@ export function GitHubApps() {
     <>
       <PageHeader
         title="GitHub Apps"
-        description="How reagent gets access to your repositories and hears about pull requests."
+        description="How reagent gets access to repositories and hears about pull requests: a GitHub App, or a GitHub account where no app can be installed."
         actions={list.length > 0 ? createButton : undefined}
       />
 
@@ -818,9 +1179,15 @@ export function GitHubApps() {
       {actionError && <ErrorBanner message={actionError} />}
       {loadError && <ErrorBanner message={loadError} onRetry={() => void reloadAll()} />}
 
-      {connected && (
+      {connected === "app" && (
         <p className="banner banner-ok" role="status">
           GitHub App connected. Install it on an account to give reagent access to repositories.
+        </p>
+      )}
+      {connected === "account" && (
+        <p className="banner banner-ok" role="status">
+          GitHub account connected. Add the repositories it should review on the{" "}
+          <Link to={`/orgs/${encodeURIComponent(org.slug)}/repositories`}>Repositories</Link> page.
         </p>
       )}
 
@@ -832,10 +1199,21 @@ export function GitHubApps() {
           requirements={connections.data?.githubRequirements}
           onConnected={async () => {
             setConnecting(undefined);
-            setConnected(true);
+            setConnected("app");
             await reloadAll();
           }}
           onCancel={() => setConnecting(undefined)}
+        />
+      )}
+      {showAccount && (
+        <ConnectAccountForm
+          org={org.slug}
+          onConnected={async () => {
+            setAddingAccount(undefined);
+            setConnected("account");
+            await reloadAll();
+          }}
+          onCancel={() => setAddingAccount(undefined)}
         />
       )}
 
@@ -850,26 +1228,41 @@ export function GitHubApps() {
               repositories can be reviewed, and what GitHub notifies when a pull request changes. Reviews are posted
               under the app's name.
             </p>
-            {scopes.length > 0 ? (
+            <p className="muted">
+              For repositories where you cannot install an app, connect a GitHub account instead: reagent then reviews
+              as that account, on repositories you add by hand.
+            </p>
+            {createButton ? (
               <div className="form-actions">{createButton}</div>
             ) : (
-              <p className="muted">An instance administrator needs to set up the GitHub App.</p>
+              <p className="muted">An organization owner or an instance administrator needs to set this up.</p>
             )}
           </div>
         )
       ) : (
         <div className="stack">
-          {list.map((c) => (
-            <ConnectionCard
-              key={c.id}
-              org={org.slug}
-              connection={c}
-              installations={(installations.data ?? []).filter((i) => i.connectionId === c.id)}
-              canInstall={canInstall}
-              onChanged={reloadAll}
-              onError={setActionError}
-            />
-          ))}
+          {list.map((c) =>
+            c.githubUser ? (
+              <AccountCard
+                key={c.id}
+                org={org.slug}
+                connection={c}
+                repositoryCount={repositoryCount(c.id)}
+                onChanged={reloadAll}
+                onError={setActionError}
+              />
+            ) : (
+              <ConnectionCard
+                key={c.id}
+                org={org.slug}
+                connection={c}
+                installations={(installations.data ?? []).filter((i) => i.connectionId === c.id)}
+                canInstall={canInstall}
+                onChanged={reloadAll}
+                onError={setActionError}
+              />
+            ),
+          )}
         </div>
       )}
 

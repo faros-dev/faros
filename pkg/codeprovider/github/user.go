@@ -1,0 +1,100 @@
+package github
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// This file is what acting as an ordinary GitHub user needs, with a personal
+// access token instead of an app: reading who the token belongs to, reading a
+// repository by name, and polling a repository's comments, since a user gets
+// no webhooks for repositories they do not own.
+
+// User is a GitHub account.
+type User struct {
+	ID      int64  `json:"id"`
+	Login   string `json:"login"`
+	HTMLURL string `json:"html_url"`
+	// AvatarURL is the account's picture.
+	AvatarURL string `json:"avatar_url"`
+}
+
+// GetUser reads the account a token belongs to.
+func GetUser(ctx context.Context, apiURL, token string) (*User, error) {
+	var u User
+	if err := do(ctx, http.MethodGet, apiURL+"/user", "Bearer "+token, nil, &u); err != nil {
+		return nil, err
+	}
+	if u.ID == 0 || u.Login == "" {
+		return nil, errors.New("GitHub did not say whose token this is")
+	}
+	return &u, nil
+}
+
+// GetRepository reads a repository by its "owner/name".
+func (c *API) GetRepository(ctx context.Context, fullName string) (*Repository, error) {
+	var r Repository
+	if err := c.call(ctx, http.MethodGet, "/repos/"+repoPath(fullName), nil, &r); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// PullNumber returns the number of the pull request a conversation comment is
+// on, or 0 when it is on an issue or cannot be told.
+func (c *Comment) PullNumber() int {
+	u, err := url.Parse(c.HTMLURL)
+	if err != nil {
+		return 0
+	}
+	// /owner/name/pull/12
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(parts) < 4 || parts[len(parts)-2] != "pull" {
+		return 0
+	}
+	n, err := strconv.Atoi(parts[len(parts)-1])
+	if err != nil || n < 1 {
+		return 0
+	}
+	return n
+}
+
+// commentPages bounds one poll, at 100 comments per page.
+const commentPages = 10
+
+// ListCommentsSince lists the conversation comments of a repository's issues
+// and pull requests that were written or edited at or after since, oldest
+// change first.
+//
+// etag is the value an earlier call with the same since returned. When
+// nothing changed, GitHub answers without counting the request against the
+// rate limit and this returns ErrNotModified.
+func (c *API) ListCommentsSince(ctx context.Context, repo string, since time.Time, etag string) (comments []Comment, newETag string, err error) {
+	query := "sort=updated&direction=asc&per_page=100&since=" + url.QueryEscape(since.UTC().Format(time.RFC3339))
+	for page := 1; page <= commentPages; page++ {
+		target := fmt.Sprintf("%s/repos/%s/issues/comments?%s&page=%d", c.APIURL, repoPath(repo), query, page)
+		var headers map[string]string
+		if page == 1 && etag != "" {
+			headers = map[string]string{"If-None-Match": etag}
+		}
+		var batch []Comment
+		h, err := exchange(ctx, http.MethodGet, target, "Bearer "+c.Token, headers, nil, &batch)
+		if err != nil {
+			return nil, "", err
+		}
+		if page == 1 {
+			newETag = h.Get("ETag")
+		}
+		comments = append(comments, batch...)
+		if len(batch) < 100 {
+			break
+		}
+	}
+	return comments, newETag, nil
+}

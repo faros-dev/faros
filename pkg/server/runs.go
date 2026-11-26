@@ -68,7 +68,17 @@ func (t *runTracker) stop(id string) {
 // ---- GitHub helpers for a run ----
 
 // repoAPI returns a client limited to one repository and the given permissions.
+//
+// A GitHub user connection has one token for everything its account can do;
+// it cannot be narrowed, so the permissions do not apply to it.
 func (s *Server) repoAPI(ctx context.Context, t *store.RepositoryTarget, permissions map[string]string) (*gh.API, error) {
+	if t.Connection.Kind == store.KindGitHubUser {
+		token, err := s.userToken(t.Connection)
+		if err != nil {
+			return nil, err
+		}
+		return &gh.API{APIURL: t.Connection.APIURL, Token: token}, nil
+	}
 	app, err := s.githubApp(t.Connection)
 	if err != nil {
 		return nil, err
@@ -80,9 +90,32 @@ func (s *Server) repoAPI(ctx context.Context, t *store.RepositoryTarget, permiss
 	return &gh.API{APIURL: t.Connection.APIURL, Token: token}, nil
 }
 
+// cloneToken returns what the runner clones the repository with. Empty means
+// it clones without credentials.
+func (s *Server) cloneToken(ctx context.Context, t *store.RepositoryTarget) (string, error) {
+	if t.Connection.Kind == store.KindGitHubUser {
+		// A personal access token reaches everything its account can, and
+		// cannot be narrowed to one repository the way an installation token
+		// is. It leaves the server only when the clone needs it.
+		if !t.Repository.Private {
+			return "", nil
+		}
+		return s.userToken(t.Connection)
+	}
+	app, err := s.githubApp(t.Connection)
+	if err != nil {
+		return "", err
+	}
+	return app.RepoToken(ctx, t.Installation.ExternalID, t.Repository.ExternalID, clonePermissions)
+}
+
 // setCheck creates or updates the status check of a run. A check is a
 // courtesy on the pull request; failing to set it never fails the run.
 func (s *Server) setCheck(ctx context.Context, t *store.RepositoryTarget, run *store.Run, check gh.CheckRun) {
+	if t.Connection.Kind == store.KindGitHubUser {
+		// GitHub lets only apps create checks.
+		return
+	}
 	api, err := s.repoAPI(ctx, t, postPermissions)
 	if err == nil {
 		check.Name, check.HeadSHA = checkName, run.HeadSHA
@@ -266,14 +299,14 @@ func (s *Server) executeRun(parent context.Context, run *store.Run) {
 		requeue("the runner disconnected before the review started")
 		return
 	}
-	app, err := s.githubApp(t.Connection)
-	if err != nil {
-		fail("the server could not read the GitHub App's credentials", err)
-		return
-	}
-	cloneToken, err := app.RepoToken(ctx, t.Installation.ExternalID, t.Repository.ExternalID, clonePermissions)
-	if err != nil {
+	cloneToken, err := s.cloneToken(ctx, t)
+	var tokenErr *gh.APIError
+	switch {
+	case errors.As(err, &tokenErr):
 		fail("GitHub did not issue an access token for the repository: "+errText(err), err)
+		return
+	case err != nil:
+		fail("the server could not read the connection's credentials", err)
 		return
 	}
 
@@ -759,6 +792,30 @@ func (s *Server) queueFromComment(ctx context.Context, inst *store.Installation,
 	if permission != "admin" && permission != "write" {
 		return store.DeliveryIgnored, fmt.Sprintf("%s: %s cannot start a review; it takes write access to the repository", label, author), nil
 	}
+	return s.queueCommand(ctx, t, api, reviewCommandRequest{
+		Number: number, Note: note, Author: author, CommentID: c.ID, ReviewComment: reviewComment,
+	})
+}
+
+// reviewCommandRequest is a review asked for in a comment, by someone already
+// found to be allowed to.
+type reviewCommandRequest struct {
+	Number int
+	Note   string
+	// Author is who asked, as "@login".
+	Author    string
+	CommentID int64
+	// ReviewComment says the comment is on a line of the diff rather than on
+	// the conversation.
+	ReviewComment bool
+}
+
+// queueCommand queues the review a comment asked for and returns the delivery
+// status and detail to record. It is shared by comments that arrive by
+// webhook and comments found by polling.
+func (s *Server) queueCommand(ctx context.Context, t *store.RepositoryTarget, api *gh.API, req reviewCommandRequest) (string, string, error) {
+	number, note, author := req.Number, req.Note, req.Author
+	label := "pull request #" + strconv.Itoa(number)
 	pr, err := api.GetPullRequest(ctx, t.Repository.FullName, number)
 	if err != nil {
 		return "", "", err
@@ -782,7 +839,7 @@ func (s *Server) queueFromComment(ctx context.Context, inst *store.Installation,
 	// Tells the commenter the command was seen. A courtesy: failing to react
 	// does not affect the run.
 	s.background(func(ctx context.Context) {
-		if err := api.ReactToComment(ctx, t.Repository.FullName, c.ID, reviewComment, "eyes"); err != nil {
+		if err := api.ReactToComment(ctx, t.Repository.FullName, req.CommentID, req.ReviewComment, "eyes"); err != nil {
 			s.log.Warn("could not react to the review command", "repository", t.Repository.FullName, "error", err)
 		}
 	})

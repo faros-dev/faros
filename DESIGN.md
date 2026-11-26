@@ -188,6 +188,53 @@ issues write (for comment replies), metadata read. Events: `pull_request`,
 `issue_comment`, `pull_request_review_comment`, `installation`,
 `installation_repositories`.
 
+### GitHub users
+
+An app reviews only where it is installed, and installing takes an owner of
+the account. For repositories where that will not happen, such as an upstream
+open source project, a connection can instead be a GitHub user (kind
+`github_user`): the personal access token of an ordinary account, the user's
+own or a machine user. It always belongs to one org, and one account can be
+connected once per server, since two orgs polling as the same account would
+both answer the same comment.
+
+What differs from an app:
+
+- **Repositories are added by hand.** GitHub does not list what an account may
+  review. `ImportRepository` takes `owner/name` or a URL, reads the repository
+  with the token and stores it. So that the rest of the model holds, the
+  connection has one stand-in installation, for the account itself, and the
+  repositories hang off it. A repository already covered by an app is refused,
+  or it would be reviewed twice.
+- **Comments are polled.** No webhooks arrive. The server reads the
+  conversation comments of each such repository about once a minute
+  (`GET /repos/{repo}/issues/comments?since=`), with the ETag of the last
+  answer, so an unchanged repository costs no rate limit. Repositories are
+  claimed in the database before they are polled, which keeps replicas from
+  polling the same one. The interval is set per connection
+  (`poll_interval_seconds`), because the rate limit it spends is the token's.
+  When GitHub rate limits the token, polling of that connection stops until
+  the time GitHub gives and then goes on at twice the interval, up to an hour.
+  The doubled value is kept apart from the chosen one (`poll_backoff_seconds`)
+  and the UI offers it as the new setting; saving any interval clears it. It
+  never shrinks by itself: the cause is usually load that comes back. The
+  repository's comments are polled rather than the
+  account's notifications because GitHub does not notify an account of its own
+  comments: someone reviewing through their own account could never ask.
+- **Who may ask is a list.** With an app, starting a review by comment takes
+  write access to the repository. Here the repository is someone else's, so
+  the connection names the logins whose commands count (`trigger_logins`); the
+  account itself is always among them. The command is `/review`, or
+  `@<account> review`, which does not collide with another bot's `/review`.
+  Commands found are recorded like webhook deliveries, with the comment's ID
+  as the delivery ID, so each is acted on once.
+- **Nothing starts on its own.** Pull requests are reviewed when asked for, by
+  comment or from the UI. Reviewing every pull request of someone else's
+  repository is not a default worth having.
+- **No status check.** GitHub lets only apps create checks. The review is
+  posted as a comment review by the account.
+- **The token cannot be narrowed.** See Security.
+
 ## Harness providers
 
 ```go
@@ -435,6 +482,13 @@ run instead of running against a stale head.
   it. The runner therefore never holds a GitHub credential that can write.
 - Git tokens are installation tokens narrowed to one repository with contents
   read, valid for at most an hour.
+- A GitHub user connection is the exception. Its personal access token cannot
+  be narrowed and does not expire by itself. A public repository is therefore
+  cloned without credentials, and the token never leaves the server. A private
+  one can only be cloned with the token, so the runner gets it for the fetch;
+  as with any git token it is passed in git's environment and is not written
+  where the harness can read it. Whoever connects such an account for private
+  repositories is trusting the org's runners with that token.
 - All GitHub writes happen in the control plane, after validating findings
   (paths exist in the diff, size limits, comment count limits).
 - Runner, agent and job tokens are org-scoped and stored hashed.
@@ -768,6 +822,14 @@ Where the build departs from the design above:
   credentials to pods. A pod gets no service account token, runs non-root on
   a read-only root filesystem, and is deleted when the run ends or is
   cancelled.
+
+- GitHub user connections: a personal access token instead of an app,
+  repositories added by hand, comments polled for review commands. Verified
+  against a stand-in for the GitHub API, in tests and by hand; not yet run
+  against GitHub itself with a real token. Reviewing pull requests of such a
+  repository without being asked (for example those opened by named people),
+  and posting a review as a draft for the account's owner to submit, are not
+  built.
 
 Not built yet, in order: the managed provider; more harness adapters;
 instance-level and in-repository rules.

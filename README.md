@@ -40,6 +40,10 @@ use the harness's own login or a model credential. The command prints where
 the log is. `bin/reagent runner uninstall` removes the service and leaves the
 runner registered.
 
+When a runner shows as offline, `bin/reagent runner status` on its machine
+says whether it is registered, whether the service is running and what the
+end of its log means. The Runners page lists the same checks by hand.
+
 The database user must own its database. On first start the server creates a
 second role, `reagent_tenant`, which API requests run as so that Postgres
 itself keeps organizations apart. That needs the `CREATEROLE` privilege; if
@@ -105,7 +109,7 @@ the running pod. `make kind-down` deletes the cluster.
    account can access it, connects it to their organization.
 3. Choose **Install on GitHub**, pick an account and repositories. You land on
    **Repositories** with them listed.
-4. Open or update a pull request. The delivery shows under **Recent webhook
+4. Open or update a pull request. The delivery shows under **Recent
    deliveries** on the GitHub Apps page, and a run appears under **Runs** with
    a live log. When it finishes, the review is on the pull request.
 
@@ -156,6 +160,40 @@ connecting an app; it seals the app's private key in the database.
 
 The **Preview** on the Rules page shows, for any pull request, which rule
 decides and the exact prompt, without starting a review.
+
+### Review repositories where you cannot install an app
+
+A GitHub App reviews only where someone installed it. For other repositories,
+such as an open source project you contribute to, reagent can review as an
+ordinary GitHub account instead:
+
+1. On **GitHub Apps** choose **Connect a GitHub account** and paste a personal
+   access token of the account: a classic token with the `public_repo` scope,
+   or `repo` to include private repositories the account can see. Your own
+   account works. A separate one made for the purpose (GitHub calls it a
+   machine user and allows one per person) is better: its reviews are visibly
+   not written by you, and its token reaches nothing else of yours.
+2. Name the GitHub logins that may ask it for reviews. The account itself
+   always may.
+3. On **Repositories** add each repository by `owner/name` or by pasting a
+   URL, for instance that of a pull request. GitHub does not list what an
+   account may review, so there is nothing to sync.
+
+GitHub sends no webhooks for these repositories, so nothing is reviewed on its
+own. A review starts when one of the named people comments `/review` or
+`@<account> review` on a pull request, or from **Review a pull request** on
+the Runs page. Reviews are posted as the account, without a status check,
+since only apps can set one.
+
+Comments are read once a minute unless the account's **Edit** form says
+otherwise. Each repository with new comments costs one request per check
+against the token's rate limit, which the account shares with everything else
+that uses it. When GitHub rate limits the token, reagent waits until the limit
+lifts and then checks half as often, each time it happens. The account's card
+says so and offers the interval it arrived at as the new setting.
+
+Mind whose repository it is: many projects have rules about automated or
+AI-written reviews, and what is posted goes out under the account's name.
 
 ### Ask for a review in a comment
 
