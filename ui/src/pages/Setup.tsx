@@ -203,7 +203,11 @@ export function Setup() {
   if (!state.data) {
     return <ErrorBanner message={state.error ?? "Could not load the setup state."} onRetry={() => void state.reload()} />;
   }
-  const { runners, connections, installations, repositories, runs } = state.data;
+  const { runners, connections, installations: allInstallations, repositories, runs } = state.data;
+  // A GitHub account is not installed anywhere; its repositories are added by hand.
+  const apps = connections.filter((c) => !c.githubUser);
+  const accounts = connections.filter((c) => c.githubUser);
+  const installations = allInstallations.filter((i) => !i.manual);
 
   const online = runners.filter((r) => r.status === "STATUS_ONLINE");
   const enabled = repositories.filter((r) => r.enabled);
@@ -262,7 +266,7 @@ export function Setup() {
 
         <Step
           number={2}
-          title="Connect a GitHub App"
+          title="Connect to GitHub"
           state={stateOf(1)}
           summary={
             <>
@@ -274,6 +278,9 @@ export function Setup() {
           <p>
             Reviews are posted by a GitHub App, which is also how reagent hears about pull requests. Creating one takes
             a single confirmation on GitHub; an app you already have can be connected by its credentials instead.
+          </p>
+          <p className="muted">
+            For repositories where you cannot install an app, connect a GitHub account on the same page instead.
           </p>
           {canManage ? (
             <div className="form-actions">
@@ -319,10 +326,16 @@ export function Setup() {
             </>
           ) : (
             <>
-              <p>
-                Install the app on the GitHub account that owns your repositories and pick which ones it may read.
-                Repositories you pick one by one are reviewed right away.
-              </p>
+              {apps.length > 0 || accounts.length === 0 ? (
+                <p>
+                  Install the app on the GitHub account that owns your repositories and pick which ones it may read.
+                  Repositories you pick one by one are reviewed right away.
+                </p>
+              ) : (
+                <p>
+                  GitHub does not list what an account may review, so add the repositories by name, one by one.
+                </p>
+              )}
               {installations.length > 0 && (
                 <p className="banner banner-warn" role="status">
                   The app is installed on {installations.map((i) => i.accountName).join(", ")}, but it was given no
@@ -331,9 +344,14 @@ export function Setup() {
               )}
               {canManage ? (
                 <div className="form-actions">
-                  {connections.map((c, i) => (
+                  {apps.map((c, i) => (
                     <InstallButton key={c.id} org={org.slug} connection={c} primary={i === 0} />
                   ))}
+                  {accounts.length > 0 && (
+                    <Link className={apps.length > 0 ? "btn" : "btn btn-primary"} to={`${base}/repositories`}>
+                      Add a repository for {accounts[0].githubUser?.login || accounts[0].name}
+                    </Link>
+                  )}
                 </div>
               ) : (
                 <p className="muted">Ask an organization admin to install the app.</p>
@@ -368,7 +386,8 @@ export function Setup() {
               "an enabled repository"
             )}
             , or push a commit to one that is open. The review starts on its own and shows up here and on the pull
-            request. Drafts and pull requests from forks are skipped.
+            request. Drafts and pull requests from forks are skipped. In a repository added by hand for a GitHub
+            account, nothing starts on its own: ask for the review as below.
           </p>
           <p>
             For a pull request that is already open, comment <code>/review</code> on it, or choose{" "}

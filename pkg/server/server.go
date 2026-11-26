@@ -284,6 +284,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 	}
 
 	go s.runDispatcher(ctx)
+	go s.runRepositoryPoller(ctx)
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- httpSrv.ListenAndServe() }()

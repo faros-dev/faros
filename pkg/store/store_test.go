@@ -768,3 +768,173 @@ func TestDeleteOrg(t *testing.T) {
 		t.Errorf("orgs after delete = %+v", orgs)
 	}
 }
+
+func TestManualRepositoriesAndPolling(t *testing.T) {
+	s := testStore(t)
+	ctx := AsSystem(context.Background())
+	f := newFixture(t, s, "alice")
+
+	id, err := s.NewID(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := s.InsertConnection(ctx, &Connection{ID: id, OrgID: &f.org.ID, Kind: KindGitHubUser, Name: "bot",
+		BaseURL: "https://github.invalid", APIURL: "https://api.github.invalid", ExternalID: "7", Slug: "bot",
+		EncToken: []byte("sealed"), TriggerLogins: []string{"bot", "alice"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(conn.EncToken) != "sealed" || len(conn.TriggerLogins) != 2 {
+		t.Errorf("stored connection = %+v", conn)
+	}
+	// An app's numeric ID and a user's can be the same number.
+	if _, err := s.InsertConnection(ctx, &Connection{ID: mustID(t, s), OrgID: &f.org.ID, Kind: KindGitHub, Name: "app7",
+		BaseURL: "https://github.invalid", APIURL: "https://api.github.invalid", ExternalID: "7"}); err != nil {
+		t.Errorf("an app with the same external ID as a user: %v", err)
+	}
+	conn.TriggerLogins = nil
+	if conn, err = s.UpdateConnection(ctx, conn); err != nil || conn.TriggerLogins == nil || len(conn.TriggerLogins) != 0 {
+		t.Fatalf("clearing the logins: %+v, %v", conn, err)
+	}
+
+	inst, err := s.BindInstallation(ctx, conn.ID, f.org.ID, InstallationDetails{ExternalID: "7", AccountName: "bot", AccountType: "User"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := s.ImportRepository(ctx, inst, RepositoryDetails{ExternalID: "500", FullName: "upstream/project"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !repo.Enabled || !repo.Manual() || repo.PolledAt != nil {
+		t.Errorf("imported repository = %+v", repo)
+	}
+	if f.repo.Manual() {
+		t.Error("an app's repository reports as added by hand")
+	}
+	// Adding it again refreshes it and keeps the choice made since.
+	if _, err := s.SetRepositoryEnabled(ctx, f.org.ID, repo.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.ImportRepository(ctx, inst, RepositoryDetails{ExternalID: "500", FullName: "upstream/renamed"})
+	if err != nil || again.ID != repo.ID || again.FullName != "upstream/renamed" || again.Enabled {
+		t.Errorf("second import = %+v, %v", again, err)
+	}
+
+	// Reviews are off: nothing to poll. The app's repository is never polled.
+	if due, err := s.ClaimRepositoriesToPoll(ctx, 10); err != nil || len(due) != 0 {
+		t.Fatalf("due with reviews off = %v, %v", due, err)
+	}
+	if _, err := s.SetRepositoryEnabled(ctx, f.org.ID, repo.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	due, err := s.ClaimRepositoriesToPoll(ctx, 10)
+	if err != nil || len(due) != 1 || due[0].ID != repo.ID || due[0].OrgID != f.org.ID || due[0].ConnectionID != conn.ID || due[0].ETag != "" {
+		t.Fatalf("due = %+v, %v", due, err)
+	}
+	if time.Since(due[0].Cursor) > time.Minute {
+		t.Errorf("polling starts at %s, want about now", due[0].Cursor)
+	}
+	// Claimed: not due again until the connection's interval has passed.
+	claimable := func(polledSecondsAgo int) bool {
+		t.Helper()
+		if _, err := s.pool.Exec(ctx, `UPDATE repositories SET polled_at = now() - make_interval(secs => $2) WHERE id=$1`, repo.ID, polledSecondsAgo); err != nil {
+			t.Fatal(err)
+		}
+		due, err := s.ClaimRepositoriesToPoll(ctx, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(due) == 1
+	}
+	if again, _ := s.ClaimRepositoriesToPoll(ctx, 10); len(again) != 0 {
+		t.Errorf("claimed twice: %+v", again)
+	}
+	if conn.PollIntervalSeconds != DefaultPollIntervalSeconds || conn.EffectivePollSeconds() != 60 {
+		t.Errorf("default interval = %d", conn.PollIntervalSeconds)
+	}
+	if claimable(55) || !claimable(65) {
+		t.Error("the default interval is not a minute")
+	}
+	conn.PollIntervalSeconds = 300
+	if conn, err = s.UpdateConnection(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if claimable(290) || !claimable(310) {
+		t.Error("the connection's own interval is not followed")
+	}
+
+	cursor := due[0].Cursor.Add(5 * time.Second)
+	if err := s.SetRepositoryPoll(ctx, repo.ID, cursor, `"etag"`, "GitHub could not be reached"); err != nil {
+		t.Fatal(err)
+	}
+	if next, err := s.RepositoryPollState(ctx, repo.ID); err != nil || !next.Cursor.Equal(cursor) || next.ETag != `"etag"` {
+		t.Errorf("after recording a poll: %+v, %v", next, err)
+	}
+
+	// A rate limit doubles the interval and stops polling until it lifts.
+	lifts := time.Now().Add(10 * time.Minute)
+	limited, err := s.SlowConnectionPolling(ctx, conn.ID, &lifts, 3600)
+	if err != nil || limited.PollIntervalSeconds != 300 || limited.PollBackoffSeconds != 600 || limited.EffectivePollSeconds() != 600 ||
+		limited.PollLimitedAt == nil || limited.PollPausedUntil == nil {
+		t.Fatalf("after a rate limit: %+v, %v", limited, err)
+	}
+	if claimable(100000) {
+		t.Error("polled while GitHub said to wait")
+	}
+	// Other repositories running into the same limit do not double it again.
+	if limited, _ = s.SlowConnectionPolling(ctx, conn.ID, nil, 3600); limited.PollBackoffSeconds != 600 || limited.PollPausedUntil == nil {
+		t.Errorf("a second failure of the same limit: %+v", limited)
+	}
+	past := func(column string, ago time.Duration) {
+		t.Helper()
+		if _, err := s.pool.Exec(ctx, `UPDATE code_provider_connections SET `+column+` = $2 WHERE id=$1`, conn.ID, time.Now().Add(-ago)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	past("poll_paused_until", time.Second)
+	if claimable(590) || !claimable(610) {
+		t.Error("the slowed-down interval is not followed once the limit lifts")
+	}
+	// Limited again later: slower still, but never slower than the cap.
+	past("poll_limited_at", 11*time.Minute)
+	if limited, _ = s.SlowConnectionPolling(ctx, conn.ID, nil, 3600); limited.PollBackoffSeconds != 1200 {
+		t.Errorf("a later rate limit: backoff %d, want 1200", limited.PollBackoffSeconds)
+	}
+	past("poll_limited_at", 21*time.Minute)
+	if limited, _ = s.SlowConnectionPolling(ctx, conn.ID, nil, 2000); limited.PollBackoffSeconds != 2000 {
+		t.Errorf("at the cap: backoff %d, want 2000", limited.PollBackoffSeconds)
+	}
+	// A chosen interval above the cap is never shortened by it.
+	limited.PollIntervalSeconds, limited.PollBackoffSeconds, limited.PollLimitedAt = 7200, 0, nil
+	if _, err := s.UpdateConnection(ctx, limited); err != nil {
+		t.Fatal(err)
+	}
+	if limited, _ = s.SlowConnectionPolling(ctx, conn.ID, nil, 3600); limited.EffectivePollSeconds() != 7200 {
+		t.Errorf("above the cap: %d, want 7200", limited.EffectivePollSeconds())
+	}
+	t2, err := s.RepositoryTarget(ctx, f.org.ID, repo.ID)
+	if err != nil || t2.Repository.PolledAt == nil || t2.Repository.PollError != "GitHub could not be reached" || t2.Connection.Kind != KindGitHubUser {
+		t.Errorf("target = %+v, %v", t2, err)
+	}
+
+	// Another organization can neither see nor remove it.
+	g := newFixture(t, s, "bob")
+	if err := s.DeleteRepository(ctx, g.org.ID, repo.ID); err != ErrNotFound {
+		t.Errorf("delete from another org: %v, want ErrNotFound", err)
+	}
+	if err := s.DeleteRepository(ctx, f.org.ID, repo.ID); err != nil {
+		t.Fatal(err)
+	}
+	if repos, _ := s.ListRepositories(ctx, f.org.ID); len(repos) != 1 || repos[0].ID != f.repo.ID {
+		t.Errorf("after delete: %+v", repos)
+	}
+}
+
+func mustID(t *testing.T, s *Store) string {
+	t.Helper()
+	id, err := s.NewID(AsSystem(context.Background()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}

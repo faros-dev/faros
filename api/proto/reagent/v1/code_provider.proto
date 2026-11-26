@@ -18,9 +18,16 @@ enum CodeProviderKind {
 // Connections to code providers, the installations that grant access to
 // accounts, and the repositories those installations cover.
 //
-// A connection is one configured integration; on GitHub it is a GitHub App.
-// An installation is that integration granted access to one account, and
-// belongs to exactly one organization here.
+// A connection is one configured integration. On GitHub it is usually a
+// GitHub App, and an installation is that app granted access to one account;
+// an installation belongs to exactly one organization here.
+//
+// A connection can also be a GitHub user: the personal access token of an
+// ordinary account, often a machine user. It is for repositories where nobody
+// can or will install an app. Reviews are posted as that account. GitHub
+// neither lists its repositories nor sends webhooks for them, so repositories
+// are added one by one (ImportRepository) and their comments are polled for
+// review commands.
 service CodeProviderService {
   // Connections usable by this organization: the instance-wide one, if any,
   // and the organization's own.
@@ -46,6 +53,17 @@ service CodeProviderService {
   // the connection.
   rpc UpdateGitHubApp(UpdateGitHubAppRequest) returns (Connection) {
     option (google.api.http) = {patch: "/api/v1/orgs/{org}/code-providers/connections/{id}" body: "*"};
+  }
+  // Connects a GitHub user from a personal access token. The server reads
+  // whose token it is from GitHub. Owners only; the connection always belongs
+  // to this organization.
+  rpc ConnectGitHubUser(ConnectGitHubUserRequest) returns (Connection) {
+    option (google.api.http) = {post: "/api/v1/orgs/{org}/code-providers/github:connectUser" body: "*"};
+  }
+  // Replaces the token of a connected GitHub user, or who may ask it for
+  // reviews. Owners only.
+  rpc UpdateGitHubUser(UpdateGitHubUserRequest) returns (Connection) {
+    option (google.api.http) = {patch: "/api/v1/orgs/{org}/code-providers/user-connections/{id}" body: "*"};
   }
   // Asks the provider what the connection is allowed to do and compares it
   // with what reviews need: permissions, subscribed events, the webhook URL,
@@ -86,8 +104,19 @@ service CodeProviderService {
   rpc UpdateRepository(UpdateRepositoryRequest) returns (Repository) {
     option (google.api.http) = {patch: "/api/v1/orgs/{org}/repositories/{id}" body: "*"};
   }
+  // Adds a repository to a GitHub user connection, with reviews on. The
+  // connection's account must be able to read it. Admins only.
+  rpc ImportRepository(ImportRepositoryRequest) returns (Repository) {
+    option (google.api.http) = {post: "/api/v1/orgs/{org}/code-providers/connections/{connection_id}/repositories" body: "*"};
+  }
+  // Forgets a repository that was added with ImportRepository, and its runs.
+  // A GitHub App's repositories are changed at GitHub instead. Admins only.
+  rpc DeleteRepository(DeleteRepositoryRequest) returns (DeleteRepositoryResponse) {
+    option (google.api.http) = {delete: "/api/v1/orgs/{org}/repositories/{id}"};
+  }
 
-  // The most recent webhook deliveries that concern this organization, newest first.
+  // The most recent webhook deliveries that concern this organization, newest
+  // first. Review commands found by polling are listed here too.
   rpc ListWebhookDeliveries(ListWebhookDeliveriesRequest) returns (ListWebhookDeliveriesResponse) {
     option (google.api.http) = {get: "/api/v1/orgs/{org}/code-providers/deliveries"};
   }
@@ -120,6 +149,7 @@ message Connection {
 
   oneof provider {
     GitHubApp github = 20;
+    GitHubUser github_user = 21;
   }
 }
 
@@ -130,6 +160,35 @@ message GitHubApp {
   string html_url = 3;
   // Account that owns the app.
   string owner_login = 4;
+}
+
+// A GitHub account that reviews through a personal access token.
+message GitHubUser {
+  string login = 1;
+  // The account's profile on GitHub.
+  string html_url = 2;
+  // GitHub logins whose review commands are acted on: a comment on a pull
+  // request that starts with "/review", or with "@<login> review" naming this
+  // account. Anyone else's are ignored.
+  repeated string trigger_logins = 3;
+  // How often each of the account's repositories is asked for new comments,
+  // as chosen for this connection. Every repository with new comments costs
+  // one request against the token's rate limit per poll; an unchanged one
+  // costs none.
+  int32 poll_interval_seconds = 4;
+  // The interval in force. Longer than poll_interval_seconds when GitHub
+  // rate limited the token and the server slowed down by itself: it doubles
+  // the interval each time, so this is the first value that held. Setting
+  // poll_interval_seconds to it makes the choice the connection's own.
+  int32 effective_poll_interval_seconds = 5;
+  // When GitHub last rate limited the token. Unset when it never did since
+  // the interval was last set.
+  google.protobuf.Timestamp rate_limited_at = 6;
+  // Set while polling is stopped because GitHub said when the limit lifts.
+  google.protobuf.Timestamp polling_paused_until = 7;
+  // The shortest and longest interval that can be set.
+  int32 min_poll_interval_seconds = 8;
+  int32 max_poll_interval_seconds = 9;
 }
 
 message ListConnectionsRequest {
@@ -204,6 +263,35 @@ message UpdateGitHubAppRequest {
   string client_id = 4;
   string client_secret = 5;
   string webhook_secret = 6;
+}
+
+message ConnectGitHubUserRequest {
+  string org = 1;
+  // A personal access token of the account. It needs to read the
+  // repositories and write pull request reviews: for a classic token the
+  // "public_repo" scope, or "repo" to include private repositories.
+  string token = 2;
+  // Who may ask for reviews by comment, as GitHub logins. Empty means only
+  // the account itself.
+  repeated string trigger_logins = 3;
+  // For GitHub Enterprise Server. Empty means github.com.
+  string base_url = 4;
+  // How often each repository is polled. 0 means the default, one minute.
+  int32 poll_interval_seconds = 5;
+}
+
+message UpdateGitHubUserRequest {
+  string org = 1;
+  string id = 2;
+  // Replaces the stored token when set and keeps it when empty. It must
+  // belong to the same account.
+  string token = 3;
+  // Replaces the list. Empty means only the account itself.
+  repeated string trigger_logins = 4;
+  // Replaces the polling interval when set and keeps it when 0. Setting it,
+  // even to the value it has, also forgets an earlier rate limit: polling
+  // goes back to exactly this interval.
+  int32 poll_interval_seconds = 5;
 }
 
 message CheckConnectionRequest {
@@ -285,6 +373,9 @@ message Installation {
   bool suspended = 10;
   int32 repository_count = 11;
   google.protobuf.Timestamp created_at = 12;
+  // True for the stand-in installation of a GitHub user connection: its
+  // repositories are added with ImportRepository and it cannot be synced.
+  bool manual = 13;
 }
 
 message StartInstallationRequest {
@@ -324,8 +415,15 @@ message Repository {
   string default_branch = 6;
   bool private = 7;
   string html_url = 8;
-  // Whether pull requests in this repository are reviewed.
+  // Whether pull requests in this repository are reviewed. For a repository
+  // added by hand: whether its comments are polled for review commands.
   bool enabled = 9;
+  // True when it was added with ImportRepository.
+  bool manual = 10;
+  // When a repository added by hand was last polled. Unset before the first time.
+  google.protobuf.Timestamp polled_at = 11;
+  // Why the last poll failed. Empty when it worked.
+  string poll_error = 12;
 }
 
 message ListRepositoriesRequest {
@@ -340,6 +438,20 @@ message UpdateRepositoryRequest {
   string id = 2;
   bool enabled = 3;
 }
+
+message ImportRepositoryRequest {
+  string org = 1;
+  string connection_id = 2;
+  // "owner/name", or any GitHub URL of the repository, such as that of one
+  // of its pull requests.
+  string repository = 3;
+}
+
+message DeleteRepositoryRequest {
+  string org = 1;
+  string id = 2;
+}
+message DeleteRepositoryResponse {}
 
 message WebhookDelivery {
   enum Status {

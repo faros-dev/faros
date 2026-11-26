@@ -152,7 +152,7 @@ type codeProviderService struct {
 }
 
 func kindPB(kind string) reagentv1.CodeProviderKind {
-	if kind == store.KindGitHub {
+	if kind == store.KindGitHub || kind == store.KindGitHubUser {
 		return reagentv1.CodeProviderKind_CODE_PROVIDER_KIND_GITHUB
 	}
 	return reagentv1.CodeProviderKind_CODE_PROVIDER_KIND_UNSPECIFIED
@@ -183,13 +183,31 @@ func (c *codeProviderService) connectionPB(conn *store.Connection, org *store.Or
 		CreatedAt:      ts(conn.CreatedAt),
 		CanManage:      canManageConnection(conn, org, user),
 	}
-	if conn.Kind == store.KindGitHub {
+	switch conn.Kind {
+	case store.KindGitHub:
 		pb.Provider = &reagentv1.Connection_Github{Github: &reagentv1.GitHubApp{
 			AppId:      conn.ExternalID,
 			Slug:       conn.Slug,
 			HtmlUrl:    conn.HTMLURL,
 			OwnerLogin: conn.OwnerLogin,
 		}}
+	case store.KindGitHubUser:
+		// Nothing is sent to a user connection; it polls.
+		pb.WebhookUrl = ""
+		user := &reagentv1.GitHubUser{
+			Login:                        conn.Slug,
+			HtmlUrl:                      conn.HTMLURL,
+			TriggerLogins:                conn.TriggerLogins,
+			PollIntervalSeconds:          conn.PollIntervalSeconds,
+			EffectivePollIntervalSeconds: conn.EffectivePollSeconds(),
+			RateLimitedAt:                tsPtr(conn.PollLimitedAt),
+			MinPollIntervalSeconds:       minPollIntervalSeconds,
+			MaxPollIntervalSeconds:       maxPollIntervalSeconds,
+		}
+		if conn.PollPausedUntil != nil && conn.PollPausedUntil.After(time.Now()) {
+			user.PollingPausedUntil = tsPtr(conn.PollPausedUntil)
+		}
+		pb.Provider = &reagentv1.Connection_GithubUser{GithubUser: user}
 	}
 	return pb
 }
@@ -208,6 +226,7 @@ func installationPB(i *store.Installation) *reagentv1.Installation {
 		Suspended:        i.Suspended,
 		RepositoryCount:  i.RepositoryCount,
 		CreatedAt:        ts(i.CreatedAt),
+		Manual:           i.Kind == store.KindGitHubUser,
 	}
 }
 
@@ -222,6 +241,9 @@ func repositoryPB(r *store.Repository) *reagentv1.Repository {
 		Private:        r.Private,
 		HtmlUrl:        r.HTMLURL,
 		Enabled:        r.Enabled,
+		Manual:         r.Manual(),
+		PolledAt:       tsPtr(r.PolledAt),
+		PollError:      r.PollError,
 	}
 }
 
@@ -338,7 +360,7 @@ func (c *codeProviderService) DeleteConnection(ctx context.Context, req *reagent
 		if conn.OrgID == nil {
 			return nil, status.Error(codes.PermissionDenied, "only an instance administrator can remove the shared GitHub App")
 		}
-		return nil, status.Error(codes.PermissionDenied, "only an owner can remove this organization's GitHub App")
+		return nil, status.Error(codes.PermissionDenied, "only an owner can remove this organization's connections to GitHub")
 	}
 	if err := c.s.store.DeleteConnection(sharedScope(ctx, conn), conn.ID); err != nil {
 		return nil, err
@@ -400,6 +422,9 @@ func (c *codeProviderService) SyncInstallation(ctx context.Context, req *reagent
 	conn, err := c.s.store.Connection(ctx, inst.ConnectionID)
 	if err != nil {
 		return nil, err
+	}
+	if conn.Kind != store.KindGitHub {
+		return nil, status.Error(codes.FailedPrecondition, "GitHub does not list what a user connection may review; its repositories are added by hand")
 	}
 	updated, err := c.s.syncInstallation(ctx, conn, org.ID, inst.ExternalID)
 	if err != nil {

@@ -174,6 +174,18 @@ export const api = {
     request<V1Connection>("POST", `/api/v1/orgs/${seg(org)}/code-providers/github:connect`, body),
   updateGitHubApp: (org: string, id: string, body: GitHubAppCredentials) =>
     request<V1Connection>("PATCH", `/api/v1/orgs/${seg(org)}/code-providers/connections/${seg(id)}`, body),
+  connectGitHubUser: (org: string, body: { token: string; triggerLogins: string[]; pollIntervalSeconds: number }) =>
+    request<V1Connection>("POST", `/api/v1/orgs/${seg(org)}/code-providers/github:connectUser`, body),
+  /**
+   * An empty token keeps the stored one; the logins replace the list. A polling interval of 0 keeps the current
+   * one; any other value sets it and forgets an earlier rate limit.
+   */
+  updateGitHubUser: (
+    org: string,
+    id: string,
+    body: { token: string; triggerLogins: string[]; pollIntervalSeconds: number },
+  ) =>
+    request<V1Connection>("PATCH", `/api/v1/orgs/${seg(org)}/code-providers/user-connections/${seg(id)}`, body),
   checkConnection: (org: string, id: string) =>
     request<V1ConnectionCheck>("GET", `/api/v1/orgs/${seg(org)}/code-providers/connections/${seg(id)}:check`),
   deleteConnection: (org: string, id: string) =>
@@ -196,6 +208,15 @@ export const api = {
     (await request<V1ListRepositoriesResponse>("GET", `/api/v1/orgs/${seg(org)}/repositories`)).repositories ?? [],
   updateRepository: (org: string, id: string, enabled: boolean) =>
     request<V1Repository>("PATCH", `/api/v1/orgs/${seg(org)}/repositories/${seg(id)}`, { enabled }),
+
+  /** Adds a repository by hand to a GitHub account connection. `repository` is owner/name or a GitHub URL. */
+  importRepository: (org: string, connectionId: string, repository: string) =>
+    request<V1Repository>(
+      "POST",
+      `/api/v1/orgs/${seg(org)}/code-providers/connections/${seg(connectionId)}/repositories`,
+      { repository },
+    ),
+  deleteRepository: (org: string, id: string) => request<object>("DELETE", `/api/v1/orgs/${seg(org)}/repositories/${seg(id)}`),
 
   listRuns: async (org: string): Promise<V1Run[]> =>
     (await request<V1ListRunsResponse>("GET", `/api/v1/orgs/${seg(org)}/runs`)).runs ?? [],

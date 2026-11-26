@@ -672,6 +672,29 @@ tbody tr:last-child td {
 .step-done .step-body {
   gap: 2px;
 }
+/* A form with a short summary panel beside it. */
+.side-by-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+.reviewers {
+  min-width: 240px;
+}
+.reviewer-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.reviewer-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+}
 .reveal-head {
   display: flex;
   align-items: center;

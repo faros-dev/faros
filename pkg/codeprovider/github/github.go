@@ -47,25 +47,40 @@ var httpClient = &http.Client{Timeout: 20 * time.Second}
 type APIError struct {
 	Status  int
 	Message string
+	// RateLimited says GitHub refused because the caller made too many
+	// requests, rather than because it may not make this one.
+	RateLimited bool
+	// RetryAt is when GitHub said to come back. Zero when it did not say.
+	RetryAt time.Time
 }
 
 func (e *APIError) Error() string {
 	return fmt.Sprintf("GitHub responded %d: %s", e.Status, e.Message)
 }
 
+// ErrNotModified is returned for a conditional request whose answer has not
+// changed since the ETag it was made with.
+var ErrNotModified = errors.New("GitHub: not modified")
+
 // do sends a request and decodes a JSON response into out (which may be nil).
 func do(ctx context.Context, method, target, authorization string, body, out any) error {
+	_, err := exchange(ctx, method, target, authorization, nil, body, out)
+	return err
+}
+
+// exchange is do with extra request headers, and returns the response's.
+func exchange(ctx context.Context, method, target, authorization string, headers map[string]string, body, out any) (http.Header, error) {
 	var reader io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		reader = bytes.NewReader(data)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target, reader)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
@@ -76,14 +91,20 @@ func do(ctx context.Context, method, target, authorization string, body, out any
 	if authorization != "" {
 		req.Header.Set("Authorization", authorization)
 	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotModified {
+		return resp.Header, ErrNotModified
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		var msg struct {
@@ -93,12 +114,37 @@ func do(ctx context.Context, method, target, authorization string, body, out any
 		if msg.Message == "" {
 			msg.Message = http.StatusText(resp.StatusCode)
 		}
-		return &APIError{Status: resp.StatusCode, Message: msg.Message}
+		apiErr := &APIError{Status: resp.StatusCode, Message: msg.Message}
+		apiErr.RateLimited, apiErr.RetryAt = rateLimited(resp, msg.Message, time.Now())
+		return resp.Header, apiErr
 	}
 	if out == nil || len(data) == 0 {
-		return nil
+		return resp.Header, nil
 	}
-	return json.Unmarshal(data, out)
+	return resp.Header, json.Unmarshal(data, out)
+}
+
+// rateLimited reads from a refusal whether it is a rate limit and when it
+// lifts. GitHub has two: the hourly one, which answers 403 or 429 with
+// X-RateLimit-Remaining at 0 and the reset time, and the secondary one
+// against bursts, which answers with Retry-After or only says so in words.
+func rateLimited(resp *http.Response, message string, now time.Time) (bool, time.Time) {
+	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
+		return false, time.Time{}
+	}
+	if secs, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && secs >= 0 {
+		return true, now.Add(time.Duration(secs) * time.Second)
+	}
+	if resp.Header.Get("X-RateLimit-Remaining") == "0" {
+		if reset, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil && reset > 0 {
+			return true, time.Unix(reset, 0)
+		}
+		return true, time.Time{}
+	}
+	if resp.StatusCode == http.StatusTooManyRequests || strings.Contains(strings.ToLower(message), "rate limit") {
+		return true, time.Time{}
+	}
+	return false, time.Time{}
 }
 
 // ---- manifest flow ----
@@ -443,6 +489,10 @@ type Comment struct {
 		// Type is "User", "Bot" or "Organization".
 		Type string `json:"type"`
 	} `json:"user"`
+	// HTMLURL says what the comment is on: ".../pull/12#issuecomment-34" for
+	// a pull request, ".../issues/12#..." for an issue.
+	HTMLURL   string    `json:"html_url"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // ParseEvent decodes a webhook body.

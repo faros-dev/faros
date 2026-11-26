@@ -16,7 +16,7 @@
     },
     {
       "name": "CodeProviderService",
-      "description": "Connections to code providers, the installations that grant access to\naccounts, and the repositories those installations cover.\n\nA connection is one configured integration; on GitHub it is a GitHub App.\nAn installation is that integration granted access to one account, and\nbelongs to exactly one organization here."
+      "description": "Connections to code providers, the installations that grant access to\naccounts, and the repositories those installations cover.\n\nA connection is one configured integration. On GitHub it is usually a\nGitHub App, and an installation is that app granted access to one account;\nan installation belongs to exactly one organization here.\n\nA connection can also be a GitHub user: the personal access token of an\nordinary account, often a machine user. It is for repositories where nobody\ncan or will install an app. Reviews are posted as that account. GitHub\nneither lists its repositories nor sends webhooks for them, so repositories\nare added one by one (ImportRepository) and their comments are polled for\nreview commands."
     },
     {
       "name": "ConfigService",
@@ -510,6 +510,51 @@
         ]
       }
     },
+    "/api/v1/orgs/{org}/code-providers/connections/{connectionId}/repositories": {
+      "post": {
+        "summary": "Adds a repository to a GitHub user connection, with reviews on. The\nconnection's account must be able to read it. Admins only.",
+        "operationId": "CodeProviderService_ImportRepository",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Repository"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CodeProviderServiceImportRepositoryBody"
+            }
+          }
+        ],
+        "tags": [
+          "CodeProviderService"
+        ]
+      }
+    },
     "/api/v1/orgs/{org}/code-providers/connections/{connectionId}:install": {
       "post": {
         "summary": "Returns the provider URL where the user picks an account and\nrepositories. Admins only. The provider sends the user back afterwards\nand the installation is bound to this organization.",
@@ -674,7 +719,7 @@
     },
     "/api/v1/orgs/{org}/code-providers/deliveries": {
       "get": {
-        "summary": "The most recent webhook deliveries that concern this organization, newest first.",
+        "summary": "The most recent webhook deliveries that concern this organization, newest\nfirst. Review commands found by polling are listed here too.",
         "operationId": "CodeProviderService_ListWebhookDeliveries",
         "responses": {
           "200": {
@@ -734,6 +779,45 @@
             "required": true,
             "schema": {
               "$ref": "#/definitions/CodeProviderServiceConnectGitHubAppBody"
+            }
+          }
+        ],
+        "tags": [
+          "CodeProviderService"
+        ]
+      }
+    },
+    "/api/v1/orgs/{org}/code-providers/github:connectUser": {
+      "post": {
+        "summary": "Connects a GitHub user from a personal access token. The server reads\nwhose token it is from GitHub. Owners only; the connection always belongs\nto this organization.",
+        "operationId": "CodeProviderService_ConnectGitHubUser",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Connection"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CodeProviderServiceConnectGitHubUserBody"
             }
           }
         ],
@@ -885,6 +969,51 @@
             "required": true,
             "schema": {
               "$ref": "#/definitions/CodeProviderServiceSyncInstallationBody"
+            }
+          }
+        ],
+        "tags": [
+          "CodeProviderService"
+        ]
+      }
+    },
+    "/api/v1/orgs/{org}/code-providers/user-connections/{id}": {
+      "patch": {
+        "summary": "Replaces the token of a connected GitHub user, or who may ask it for\nreviews. Owners only.",
+        "operationId": "CodeProviderService_UpdateGitHubUser",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Connection"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CodeProviderServiceUpdateGitHubUserBody"
             }
           }
         ],
@@ -1365,6 +1494,41 @@
       }
     },
     "/api/v1/orgs/{org}/repositories/{id}": {
+      "delete": {
+        "summary": "Forgets a repository that was added with ImportRepository, and its runs.\nA GitHub App's repositories are changed at GitHub instead. Admins only.",
+        "operationId": "CodeProviderService_DeleteRepository",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1DeleteRepositoryResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "CodeProviderService"
+        ]
+      },
       "patch": {
         "summary": "Turns reviews on or off for a repository. Admins only.",
         "operationId": "CodeProviderService_UpdateRepository",
@@ -2331,6 +2495,40 @@
         }
       }
     },
+    "CodeProviderServiceConnectGitHubUserBody": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "description": "A personal access token of the account. It needs to read the\nrepositories and write pull request reviews: for a classic token the\n\"public_repo\" scope, or \"repo\" to include private repositories."
+        },
+        "triggerLogins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Who may ask for reviews by comment, as GitHub logins. Empty means only\nthe account itself."
+        },
+        "baseUrl": {
+          "type": "string",
+          "description": "For GitHub Enterprise Server. Empty means github.com."
+        },
+        "pollIntervalSeconds": {
+          "type": "integer",
+          "format": "int32",
+          "description": "How often each repository is polled. 0 means the default, one minute."
+        }
+      }
+    },
+    "CodeProviderServiceImportRepositoryBody": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string",
+          "description": "\"owner/name\", or any GitHub URL of the repository, such as that of one\nof its pull requests."
+        }
+      }
+    },
     "CodeProviderServiceStartGitHubAppManifestBody": {
       "type": "object",
       "properties": {
@@ -2372,6 +2570,27 @@
         },
         "webhookSecret": {
           "type": "string"
+        }
+      }
+    },
+    "CodeProviderServiceUpdateGitHubUserBody": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "description": "Replaces the stored token when set and keeps it when empty. It must\nbelong to the same account."
+        },
+        "triggerLogins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Replaces the list. Empty means only the account itself."
+        },
+        "pollIntervalSeconds": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Replaces the polling interval when set and keeps it when 0. Setting it,\neven to the value it has, also forgets an earlier rate limit: polling\ngoes back to exactly this interval."
         }
       }
     },
@@ -2814,6 +3033,9 @@
         },
         "github": {
           "$ref": "#/definitions/v1GitHubApp"
+        },
+        "githubUser": {
+          "$ref": "#/definitions/v1GitHubUser"
         }
       }
     },
@@ -2959,6 +3181,9 @@
     "v1DeletePromptResponse": {
       "type": "object"
     },
+    "v1DeleteRepositoryResponse": {
+      "type": "object"
+    },
     "v1DeleteRuleResponse": {
       "type": "object"
     },
@@ -3033,6 +3258,55 @@
         }
       }
     },
+    "v1GitHubUser": {
+      "type": "object",
+      "properties": {
+        "login": {
+          "type": "string"
+        },
+        "htmlUrl": {
+          "type": "string",
+          "description": "The account's profile on GitHub."
+        },
+        "triggerLogins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "GitHub logins whose review commands are acted on: a comment on a pull\nrequest that starts with \"/review\", or with \"@\u003clogin\u003e review\" naming this\naccount. Anyone else's are ignored."
+        },
+        "pollIntervalSeconds": {
+          "type": "integer",
+          "format": "int32",
+          "description": "How often each of the account's repositories is asked for new comments,\nas chosen for this connection. Every repository with new comments costs\none request against the token's rate limit per poll; an unchanged one\ncosts none."
+        },
+        "effectivePollIntervalSeconds": {
+          "type": "integer",
+          "format": "int32",
+          "description": "The interval in force. Longer than poll_interval_seconds when GitHub\nrate limited the token and the server slowed down by itself: it doubles\nthe interval each time, so this is the first value that held. Setting\npoll_interval_seconds to it makes the choice the connection's own."
+        },
+        "rateLimitedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When GitHub last rate limited the token. Unset when it never did since\nthe interval was last set."
+        },
+        "pollingPausedUntil": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Set while polling is stopped because GitHub said when the limit lifts."
+        },
+        "minPollIntervalSeconds": {
+          "type": "integer",
+          "format": "int32",
+          "description": "The shortest and longest interval that can be set."
+        },
+        "maxPollIntervalSeconds": {
+          "type": "integer",
+          "format": "int32"
+        }
+      },
+      "description": "A GitHub account that reviews through a personal access token."
+    },
     "v1IdentityProvider": {
       "type": "object",
       "properties": {
@@ -3100,6 +3374,10 @@
         "createdAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "manual": {
+          "type": "boolean",
+          "description": "True for the stand-in installation of a GitHub user connection: its\nrepositories are added with ImportRepository and it cannot be synced."
         }
       }
     },
@@ -3599,7 +3877,20 @@
         },
         "enabled": {
           "type": "boolean",
-          "description": "Whether pull requests in this repository are reviewed."
+          "description": "Whether pull requests in this repository are reviewed. For a repository\nadded by hand: whether its comments are polled for review commands."
+        },
+        "manual": {
+          "type": "boolean",
+          "description": "True when it was added with ImportRepository."
+        },
+        "polledAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When a repository added by hand was last polled. Unset before the first time."
+        },
+        "pollError": {
+          "type": "string",
+          "description": "Why the last poll failed. Empty when it worked."
         }
       }
     },

@@ -23,6 +23,8 @@ const (
 	CodeProviderService_StartGitHubAppManifest_FullMethodName = "/reagent.v1.CodeProviderService/StartGitHubAppManifest"
 	CodeProviderService_ConnectGitHubApp_FullMethodName       = "/reagent.v1.CodeProviderService/ConnectGitHubApp"
 	CodeProviderService_UpdateGitHubApp_FullMethodName        = "/reagent.v1.CodeProviderService/UpdateGitHubApp"
+	CodeProviderService_ConnectGitHubUser_FullMethodName      = "/reagent.v1.CodeProviderService/ConnectGitHubUser"
+	CodeProviderService_UpdateGitHubUser_FullMethodName       = "/reagent.v1.CodeProviderService/UpdateGitHubUser"
 	CodeProviderService_CheckConnection_FullMethodName        = "/reagent.v1.CodeProviderService/CheckConnection"
 	CodeProviderService_DeleteConnection_FullMethodName       = "/reagent.v1.CodeProviderService/DeleteConnection"
 	CodeProviderService_StartInstallation_FullMethodName      = "/reagent.v1.CodeProviderService/StartInstallation"
@@ -31,6 +33,8 @@ const (
 	CodeProviderService_DeleteInstallation_FullMethodName     = "/reagent.v1.CodeProviderService/DeleteInstallation"
 	CodeProviderService_ListRepositories_FullMethodName       = "/reagent.v1.CodeProviderService/ListRepositories"
 	CodeProviderService_UpdateRepository_FullMethodName       = "/reagent.v1.CodeProviderService/UpdateRepository"
+	CodeProviderService_ImportRepository_FullMethodName       = "/reagent.v1.CodeProviderService/ImportRepository"
+	CodeProviderService_DeleteRepository_FullMethodName       = "/reagent.v1.CodeProviderService/DeleteRepository"
 	CodeProviderService_ListWebhookDeliveries_FullMethodName  = "/reagent.v1.CodeProviderService/ListWebhookDeliveries"
 )
 
@@ -41,9 +45,16 @@ const (
 // Connections to code providers, the installations that grant access to
 // accounts, and the repositories those installations cover.
 //
-// A connection is one configured integration; on GitHub it is a GitHub App.
-// An installation is that integration granted access to one account, and
-// belongs to exactly one organization here.
+// A connection is one configured integration. On GitHub it is usually a
+// GitHub App, and an installation is that app granted access to one account;
+// an installation belongs to exactly one organization here.
+//
+// A connection can also be a GitHub user: the personal access token of an
+// ordinary account, often a machine user. It is for repositories where nobody
+// can or will install an app. Reviews are posted as that account. GitHub
+// neither lists its repositories nor sends webhooks for them, so repositories
+// are added one by one (ImportRepository) and their comments are polled for
+// review commands.
 type CodeProviderServiceClient interface {
 	// Connections usable by this organization: the instance-wide one, if any,
 	// and the organization's own.
@@ -62,6 +73,13 @@ type CodeProviderServiceClient interface {
 	// GitHub. A credential left empty is kept. Needs the same role as deleting
 	// the connection.
 	UpdateGitHubApp(ctx context.Context, in *UpdateGitHubAppRequest, opts ...grpc.CallOption) (*Connection, error)
+	// Connects a GitHub user from a personal access token. The server reads
+	// whose token it is from GitHub. Owners only; the connection always belongs
+	// to this organization.
+	ConnectGitHubUser(ctx context.Context, in *ConnectGitHubUserRequest, opts ...grpc.CallOption) (*Connection, error)
+	// Replaces the token of a connected GitHub user, or who may ask it for
+	// reviews. Owners only.
+	UpdateGitHubUser(ctx context.Context, in *UpdateGitHubUserRequest, opts ...grpc.CallOption) (*Connection, error)
 	// Asks the provider what the connection is allowed to do and compares it
 	// with what reviews need: permissions, subscribed events, the webhook URL,
 	// and the permissions each of this organization's installations has
@@ -83,7 +101,14 @@ type CodeProviderServiceClient interface {
 	ListRepositories(ctx context.Context, in *ListRepositoriesRequest, opts ...grpc.CallOption) (*ListRepositoriesResponse, error)
 	// Turns reviews on or off for a repository. Admins only.
 	UpdateRepository(ctx context.Context, in *UpdateRepositoryRequest, opts ...grpc.CallOption) (*Repository, error)
-	// The most recent webhook deliveries that concern this organization, newest first.
+	// Adds a repository to a GitHub user connection, with reviews on. The
+	// connection's account must be able to read it. Admins only.
+	ImportRepository(ctx context.Context, in *ImportRepositoryRequest, opts ...grpc.CallOption) (*Repository, error)
+	// Forgets a repository that was added with ImportRepository, and its runs.
+	// A GitHub App's repositories are changed at GitHub instead. Admins only.
+	DeleteRepository(ctx context.Context, in *DeleteRepositoryRequest, opts ...grpc.CallOption) (*DeleteRepositoryResponse, error)
+	// The most recent webhook deliveries that concern this organization, newest
+	// first. Review commands found by polling are listed here too.
 	ListWebhookDeliveries(ctx context.Context, in *ListWebhookDeliveriesRequest, opts ...grpc.CallOption) (*ListWebhookDeliveriesResponse, error)
 }
 
@@ -129,6 +154,26 @@ func (c *codeProviderServiceClient) UpdateGitHubApp(ctx context.Context, in *Upd
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Connection)
 	err := c.cc.Invoke(ctx, CodeProviderService_UpdateGitHubApp_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *codeProviderServiceClient) ConnectGitHubUser(ctx context.Context, in *ConnectGitHubUserRequest, opts ...grpc.CallOption) (*Connection, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Connection)
+	err := c.cc.Invoke(ctx, CodeProviderService_ConnectGitHubUser_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *codeProviderServiceClient) UpdateGitHubUser(ctx context.Context, in *UpdateGitHubUserRequest, opts ...grpc.CallOption) (*Connection, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Connection)
+	err := c.cc.Invoke(ctx, CodeProviderService_UpdateGitHubUser_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -215,6 +260,26 @@ func (c *codeProviderServiceClient) UpdateRepository(ctx context.Context, in *Up
 	return out, nil
 }
 
+func (c *codeProviderServiceClient) ImportRepository(ctx context.Context, in *ImportRepositoryRequest, opts ...grpc.CallOption) (*Repository, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Repository)
+	err := c.cc.Invoke(ctx, CodeProviderService_ImportRepository_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *codeProviderServiceClient) DeleteRepository(ctx context.Context, in *DeleteRepositoryRequest, opts ...grpc.CallOption) (*DeleteRepositoryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteRepositoryResponse)
+	err := c.cc.Invoke(ctx, CodeProviderService_DeleteRepository_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *codeProviderServiceClient) ListWebhookDeliveries(ctx context.Context, in *ListWebhookDeliveriesRequest, opts ...grpc.CallOption) (*ListWebhookDeliveriesResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListWebhookDeliveriesResponse)
@@ -232,9 +297,16 @@ func (c *codeProviderServiceClient) ListWebhookDeliveries(ctx context.Context, i
 // Connections to code providers, the installations that grant access to
 // accounts, and the repositories those installations cover.
 //
-// A connection is one configured integration; on GitHub it is a GitHub App.
-// An installation is that integration granted access to one account, and
-// belongs to exactly one organization here.
+// A connection is one configured integration. On GitHub it is usually a
+// GitHub App, and an installation is that app granted access to one account;
+// an installation belongs to exactly one organization here.
+//
+// A connection can also be a GitHub user: the personal access token of an
+// ordinary account, often a machine user. It is for repositories where nobody
+// can or will install an app. Reviews are posted as that account. GitHub
+// neither lists its repositories nor sends webhooks for them, so repositories
+// are added one by one (ImportRepository) and their comments are polled for
+// review commands.
 type CodeProviderServiceServer interface {
 	// Connections usable by this organization: the instance-wide one, if any,
 	// and the organization's own.
@@ -253,6 +325,13 @@ type CodeProviderServiceServer interface {
 	// GitHub. A credential left empty is kept. Needs the same role as deleting
 	// the connection.
 	UpdateGitHubApp(context.Context, *UpdateGitHubAppRequest) (*Connection, error)
+	// Connects a GitHub user from a personal access token. The server reads
+	// whose token it is from GitHub. Owners only; the connection always belongs
+	// to this organization.
+	ConnectGitHubUser(context.Context, *ConnectGitHubUserRequest) (*Connection, error)
+	// Replaces the token of a connected GitHub user, or who may ask it for
+	// reviews. Owners only.
+	UpdateGitHubUser(context.Context, *UpdateGitHubUserRequest) (*Connection, error)
 	// Asks the provider what the connection is allowed to do and compares it
 	// with what reviews need: permissions, subscribed events, the webhook URL,
 	// and the permissions each of this organization's installations has
@@ -274,7 +353,14 @@ type CodeProviderServiceServer interface {
 	ListRepositories(context.Context, *ListRepositoriesRequest) (*ListRepositoriesResponse, error)
 	// Turns reviews on or off for a repository. Admins only.
 	UpdateRepository(context.Context, *UpdateRepositoryRequest) (*Repository, error)
-	// The most recent webhook deliveries that concern this organization, newest first.
+	// Adds a repository to a GitHub user connection, with reviews on. The
+	// connection's account must be able to read it. Admins only.
+	ImportRepository(context.Context, *ImportRepositoryRequest) (*Repository, error)
+	// Forgets a repository that was added with ImportRepository, and its runs.
+	// A GitHub App's repositories are changed at GitHub instead. Admins only.
+	DeleteRepository(context.Context, *DeleteRepositoryRequest) (*DeleteRepositoryResponse, error)
+	// The most recent webhook deliveries that concern this organization, newest
+	// first. Review commands found by polling are listed here too.
 	ListWebhookDeliveries(context.Context, *ListWebhookDeliveriesRequest) (*ListWebhookDeliveriesResponse, error)
 	mustEmbedUnimplementedCodeProviderServiceServer()
 }
@@ -297,6 +383,12 @@ func (UnimplementedCodeProviderServiceServer) ConnectGitHubApp(context.Context, 
 }
 func (UnimplementedCodeProviderServiceServer) UpdateGitHubApp(context.Context, *UpdateGitHubAppRequest) (*Connection, error) {
 	return nil, status.Error(codes.Unimplemented, "method UpdateGitHubApp not implemented")
+}
+func (UnimplementedCodeProviderServiceServer) ConnectGitHubUser(context.Context, *ConnectGitHubUserRequest) (*Connection, error) {
+	return nil, status.Error(codes.Unimplemented, "method ConnectGitHubUser not implemented")
+}
+func (UnimplementedCodeProviderServiceServer) UpdateGitHubUser(context.Context, *UpdateGitHubUserRequest) (*Connection, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateGitHubUser not implemented")
 }
 func (UnimplementedCodeProviderServiceServer) CheckConnection(context.Context, *CheckConnectionRequest) (*ConnectionCheck, error) {
 	return nil, status.Error(codes.Unimplemented, "method CheckConnection not implemented")
@@ -321,6 +413,12 @@ func (UnimplementedCodeProviderServiceServer) ListRepositories(context.Context, 
 }
 func (UnimplementedCodeProviderServiceServer) UpdateRepository(context.Context, *UpdateRepositoryRequest) (*Repository, error) {
 	return nil, status.Error(codes.Unimplemented, "method UpdateRepository not implemented")
+}
+func (UnimplementedCodeProviderServiceServer) ImportRepository(context.Context, *ImportRepositoryRequest) (*Repository, error) {
+	return nil, status.Error(codes.Unimplemented, "method ImportRepository not implemented")
+}
+func (UnimplementedCodeProviderServiceServer) DeleteRepository(context.Context, *DeleteRepositoryRequest) (*DeleteRepositoryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteRepository not implemented")
 }
 func (UnimplementedCodeProviderServiceServer) ListWebhookDeliveries(context.Context, *ListWebhookDeliveriesRequest) (*ListWebhookDeliveriesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListWebhookDeliveries not implemented")
@@ -414,6 +512,42 @@ func _CodeProviderService_UpdateGitHubApp_Handler(srv interface{}, ctx context.C
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(CodeProviderServiceServer).UpdateGitHubApp(ctx, req.(*UpdateGitHubAppRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CodeProviderService_ConnectGitHubUser_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ConnectGitHubUserRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CodeProviderServiceServer).ConnectGitHubUser(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CodeProviderService_ConnectGitHubUser_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CodeProviderServiceServer).ConnectGitHubUser(ctx, req.(*ConnectGitHubUserRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CodeProviderService_UpdateGitHubUser_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateGitHubUserRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CodeProviderServiceServer).UpdateGitHubUser(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CodeProviderService_UpdateGitHubUser_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CodeProviderServiceServer).UpdateGitHubUser(ctx, req.(*UpdateGitHubUserRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -562,6 +696,42 @@ func _CodeProviderService_UpdateRepository_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _CodeProviderService_ImportRepository_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ImportRepositoryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CodeProviderServiceServer).ImportRepository(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CodeProviderService_ImportRepository_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CodeProviderServiceServer).ImportRepository(ctx, req.(*ImportRepositoryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CodeProviderService_DeleteRepository_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteRepositoryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CodeProviderServiceServer).DeleteRepository(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CodeProviderService_DeleteRepository_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CodeProviderServiceServer).DeleteRepository(ctx, req.(*DeleteRepositoryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _CodeProviderService_ListWebhookDeliveries_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListWebhookDeliveriesRequest)
 	if err := dec(in); err != nil {
@@ -604,6 +774,14 @@ var CodeProviderService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _CodeProviderService_UpdateGitHubApp_Handler,
 		},
 		{
+			MethodName: "ConnectGitHubUser",
+			Handler:    _CodeProviderService_ConnectGitHubUser_Handler,
+		},
+		{
+			MethodName: "UpdateGitHubUser",
+			Handler:    _CodeProviderService_UpdateGitHubUser_Handler,
+		},
+		{
 			MethodName: "CheckConnection",
 			Handler:    _CodeProviderService_CheckConnection_Handler,
 		},
@@ -634,6 +812,14 @@ var CodeProviderService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "UpdateRepository",
 			Handler:    _CodeProviderService_UpdateRepository_Handler,
+		},
+		{
+			MethodName: "ImportRepository",
+			Handler:    _CodeProviderService_ImportRepository_Handler,
+		},
+		{
+			MethodName: "DeleteRepository",
+			Handler:    _CodeProviderService_DeleteRepository_Handler,
 		},
 		{
 			MethodName: "ListWebhookDeliveries",

@@ -2,13 +2,21 @@ package store
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 )
 
-// KindGitHub is the code provider kind for GitHub.
-const KindGitHub = "github"
+// Connection kinds. Both are GitHub; they differ in what reagent acts as.
+const (
+	// KindGitHub is a GitHub App: installed on accounts, told about pull
+	// requests by webhook.
+	KindGitHub = "github"
+	// KindGitHubUser is an ordinary GitHub account acting through a personal
+	// access token. Its repositories are added by hand and polled.
+	KindGitHubUser = "github_user"
+)
 
 // Connection is one configured integration with a code provider. OrgID is nil
 // for the connection shared by the whole instance. Secrets are stored sealed;
@@ -29,18 +37,45 @@ type Connection struct {
 	EncPrivateKey    []byte
 	EncWebhookSecret []byte
 	WebhooksActive   bool
-	CreatedBy        *string
-	CreatedAt        time.Time
+	// EncToken is the sealed personal access token of a KindGitHubUser.
+	EncToken []byte
+	// TriggerLogins are the provider logins whose review commands a
+	// KindGitHubUser connection acts on.
+	TriggerLogins []string
+	// PollIntervalSeconds is how often each repository of a KindGitHubUser
+	// is polled, as its owner chose. 0 on insert means the default.
+	PollIntervalSeconds int32
+	// PollBackoffSeconds is the longer interval the server slowed down to
+	// after the provider rate limited the token; 0 when it never had to.
+	PollBackoffSeconds int32
+	// PollLimitedAt is when the provider last rate limited the token.
+	PollLimitedAt *time.Time
+	// PollPausedUntil is when the provider said the limit lifts.
+	PollPausedUntil *time.Time
+	CreatedBy       *string
+	CreatedAt       time.Time
+}
+
+// DefaultPollIntervalSeconds is how often a repository added by hand is
+// polled unless the connection says otherwise.
+const DefaultPollIntervalSeconds = 60
+
+// EffectivePollSeconds is the polling interval in force: the chosen one, or
+// the longer one the server slowed down to.
+func (c *Connection) EffectivePollSeconds() int32 {
+	return max(c.PollIntervalSeconds, c.PollBackoffSeconds)
 }
 
 const connectionCols = `id, org_id, kind, name, base_url, api_url, external_id, slug, owner_login, html_url,
-	client_id, enc_client_secret, enc_private_key, enc_webhook_secret, webhooks_active, created_by, created_at`
+	client_id, enc_client_secret, enc_private_key, enc_webhook_secret, webhooks_active, enc_token, trigger_logins,
+	poll_interval_seconds, poll_backoff_seconds, poll_limited_at, poll_paused_until, created_by, created_at`
 
 func scanConnection(row pgx.Row) (*Connection, error) {
 	var c Connection
 	if err := row.Scan(&c.ID, &c.OrgID, &c.Kind, &c.Name, &c.BaseURL, &c.APIURL, &c.ExternalID, &c.Slug, &c.OwnerLogin,
 		&c.HTMLURL, &c.ClientID, &c.EncClientSecret, &c.EncPrivateKey, &c.EncWebhookSecret, &c.WebhooksActive,
-		&c.CreatedBy, &c.CreatedAt); err != nil {
+		&c.EncToken, &c.TriggerLogins, &c.PollIntervalSeconds, &c.PollBackoffSeconds, &c.PollLimitedAt,
+		&c.PollPausedUntil, &c.CreatedBy, &c.CreatedAt); err != nil {
 		return nil, mapErr(err)
 	}
 	return &c, nil
@@ -51,23 +86,50 @@ func scanConnection(row pgx.Row) (*Connection, error) {
 func (s *Store) InsertConnection(ctx context.Context, c *Connection) (*Connection, error) {
 	return scanConnection(s.pool.QueryRow(ctx, `
 		INSERT INTO code_provider_connections (id, org_id, kind, name, base_url, api_url, external_id, slug, owner_login,
-			html_url, client_id, enc_client_secret, enc_private_key, enc_webhook_secret, webhooks_active, created_by)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING `+connectionCols,
+			html_url, client_id, enc_client_secret, enc_private_key, enc_webhook_secret, webhooks_active, created_by,
+			enc_token, trigger_logins, poll_interval_seconds)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,coalesce($18::text[], '{}'),
+			coalesce(nullif($19::integer, 0), `+strconv.Itoa(DefaultPollIntervalSeconds)+`))
+		RETURNING `+connectionCols,
 		c.ID, c.OrgID, c.Kind, c.Name, c.BaseURL, c.APIURL, c.ExternalID, c.Slug, c.OwnerLogin, c.HTMLURL,
-		c.ClientID, c.EncClientSecret, c.EncPrivateKey, c.EncWebhookSecret, c.WebhooksActive, c.CreatedBy))
+		c.ClientID, c.EncClientSecret, c.EncPrivateKey, c.EncWebhookSecret, c.WebhooksActive, c.CreatedBy,
+		c.EncToken, c.TriggerLogins, c.PollIntervalSeconds))
 }
 
 // UpdateConnection stores what can change on a connection after it is made:
-// what the provider calls it, and its credentials. Which provider-side
+// what the provider calls it, its credentials and its polling. Which provider-side
 // integration it is (kind, base URL, external ID) and who owns it never
 // change.
 func (s *Store) UpdateConnection(ctx context.Context, c *Connection) (*Connection, error) {
 	return scanConnection(s.pool.QueryRow(ctx, `
 		UPDATE code_provider_connections SET name=$2, slug=$3, owner_login=$4, html_url=$5, client_id=$6,
-			enc_client_secret=$7, enc_private_key=$8, enc_webhook_secret=$9, webhooks_active=$10
+			enc_client_secret=$7, enc_private_key=$8, enc_webhook_secret=$9, webhooks_active=$10,
+			enc_token=$11, trigger_logins=coalesce($12::text[], '{}'),
+			poll_interval_seconds=$13, poll_backoff_seconds=$14, poll_limited_at=$15, poll_paused_until=$16
 		WHERE id=$1 RETURNING `+connectionCols,
 		c.ID, c.Name, c.Slug, c.OwnerLogin, c.HTMLURL, c.ClientID,
-		c.EncClientSecret, c.EncPrivateKey, c.EncWebhookSecret, c.WebhooksActive))
+		c.EncClientSecret, c.EncPrivateKey, c.EncWebhookSecret, c.WebhooksActive, c.EncToken, c.TriggerLogins,
+		c.PollIntervalSeconds, c.PollBackoffSeconds, c.PollLimitedAt, c.PollPausedUntil))
+}
+
+// SlowConnectionPolling records that the provider rate limited a connection's
+// token, and makes it poll half as often, up to once per maxSeconds (or its
+// chosen interval, if that is longer). until, when set, is when the provider
+// said the limit lifts; nothing is polled before then.
+//
+// One exhausted limit fails every repository polled around that moment, so
+// the interval grows at most once per interval in force.
+func (s *Store) SlowConnectionPolling(ctx context.Context, id string, until *time.Time, maxSeconds int32) (*Connection, error) {
+	return scanConnection(s.pool.QueryRow(ctx, `
+		UPDATE code_provider_connections SET
+			poll_backoff_seconds = CASE
+				WHEN poll_limited_at IS NULL
+					OR poll_limited_at < now() - make_interval(secs => greatest(poll_interval_seconds, poll_backoff_seconds))
+				THEN least(greatest(poll_interval_seconds, poll_backoff_seconds) * 2, greatest($3::integer, poll_interval_seconds))
+				ELSE poll_backoff_seconds END,
+			poll_limited_at = now(),
+			poll_paused_until = coalesce($2, poll_paused_until)
+		WHERE id=$1 RETURNING `+connectionCols, id, until, maxSeconds))
 }
 
 // NewID returns a fresh UUID from the database.
@@ -298,10 +360,18 @@ type Repository struct {
 	Private        bool
 	HTMLURL        string
 	Enabled        bool
+	// PolledAt and PollError describe the last poll of a repository added by
+	// hand. PolledAt is nil before the first one and for an app's repository.
+	PolledAt  *time.Time
+	PollError string
 }
 
+// Manual reports whether the repository was added by hand to a connection
+// that cannot list its repositories, rather than read from an installation.
+func (r *Repository) Manual() bool { return r.Kind == KindGitHubUser }
+
 const repositoryCols = `r.id, r.org_id, r.installation_id, c.kind, r.external_id, r.full_name, r.default_branch,
-	r.private, r.html_url, r.enabled`
+	r.private, r.html_url, r.enabled, r.polled_at, r.poll_error`
 
 const repositoryFrom = ` FROM repositories r JOIN installations i ON i.id=r.installation_id
 	JOIN code_provider_connections c ON c.id=i.connection_id `
@@ -309,7 +379,7 @@ const repositoryFrom = ` FROM repositories r JOIN installations i ON i.id=r.inst
 func scanRepository(row pgx.Row) (*Repository, error) {
 	var r Repository
 	if err := row.Scan(&r.ID, &r.OrgID, &r.InstallationID, &r.Kind, &r.ExternalID, &r.FullName, &r.DefaultBranch,
-		&r.Private, &r.HTMLURL, &r.Enabled); err != nil {
+		&r.Private, &r.HTMLURL, &r.Enabled, &r.PolledAt, &r.PollError); err != nil {
 		return nil, mapErr(err)
 	}
 	return &r, nil
@@ -358,7 +428,13 @@ func (s *Store) ListRepositories(ctx context.Context, orgID string) ([]*Reposito
 
 // SetRepositoryEnabled turns reviews on or off for one repository of an org.
 func (s *Store) SetRepositoryEnabled(ctx context.Context, orgID, id string, enabled bool) (*Repository, error) {
-	tag, err := s.pool.Exec(ctx, `UPDATE repositories SET enabled=$3 WHERE org_id=$1 AND id=$2`, orgID, id, enabled)
+	// Turning reviews back on starts polling from now, so commands written
+	// while they were off are not acted on late.
+	tag, err := s.pool.Exec(ctx, `UPDATE repositories SET
+			poll_cursor = CASE WHEN $3 AND NOT enabled THEN now() ELSE poll_cursor END,
+			poll_etag = CASE WHEN $3 AND NOT enabled THEN '' ELSE poll_etag END,
+			enabled=$3
+		WHERE org_id=$1 AND id=$2`, orgID, id, enabled)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -366,6 +442,108 @@ func (s *Store) SetRepositoryEnabled(ctx context.Context, orgID, id string, enab
 		return nil, ErrNotFound
 	}
 	return scanRepository(s.pool.QueryRow(ctx, `SELECT `+repositoryCols+repositoryFrom+`WHERE r.org_id=$1 AND r.id=$2`, orgID, id))
+}
+
+// ImportRepository adds one repository by hand to an installation whose
+// provider cannot list them, or refreshes its details if it is already there.
+// A new one has reviews on, since adding it was the request to review it, and
+// starts polling from now: comments made before it was added are not read.
+func (s *Store) ImportRepository(ctx context.Context, inst *Installation, d RepositoryDetails) (*Repository, error) {
+	var id string
+	err := s.pool.QueryRow(ctx, `
+		INSERT INTO repositories (org_id, installation_id, external_id, full_name, default_branch, private, html_url,
+			enabled, poll_cursor)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,true,now())
+		ON CONFLICT (installation_id, external_id) DO UPDATE SET
+			full_name=EXCLUDED.full_name, default_branch=EXCLUDED.default_branch,
+			private=EXCLUDED.private, html_url=EXCLUDED.html_url
+		RETURNING id`,
+		inst.OrgID, inst.ID, d.ExternalID, d.FullName, d.DefaultBranch, d.Private, d.HTMLURL).Scan(&id)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return scanRepository(s.pool.QueryRow(ctx, `SELECT `+repositoryCols+repositoryFrom+`WHERE r.id=$1`, id))
+}
+
+// DeleteRepository forgets one repository of an org, with its runs.
+func (s *Store) DeleteRepository(ctx context.Context, orgID, id string) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM repositories WHERE org_id=$1 AND id=$2`, orgID, id)
+	if err != nil {
+		return mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// RepositoryPoll is a repository that is due to be polled.
+type RepositoryPoll struct {
+	ID           string
+	OrgID        string
+	ConnectionID string
+	// Cursor is the time up to which comments were read.
+	Cursor time.Time
+	// ETag is from the last answer for this cursor; empty when there is none.
+	ETag string
+}
+
+// ClaimRepositoriesToPoll returns repositories added by hand, with reviews
+// on, that are due by their connection's polling interval, and marks them
+// polled now. Marking is what keeps several servers from polling the same
+// repository. A connection the provider has rate limited is left alone until
+// the limit lifts.
+func (s *Store) ClaimRepositoriesToPoll(ctx context.Context, limit int) ([]RepositoryPoll, error) {
+	rows, err := s.pool.Query(ctx, `
+		UPDATE repositories SET polled_at=now() WHERE id IN (
+			SELECT r.id FROM repositories r
+			JOIN installations i ON i.id=r.installation_id
+			JOIN code_provider_connections c ON c.id=i.connection_id
+			WHERE c.kind=$1 AND r.enabled
+				AND (c.poll_paused_until IS NULL OR c.poll_paused_until < now())
+				AND (r.polled_at IS NULL OR r.polled_at < now()
+					- make_interval(secs => greatest(c.poll_interval_seconds, c.poll_backoff_seconds)))
+			ORDER BY r.polled_at NULLS FIRST LIMIT $2
+			FOR UPDATE OF r SKIP LOCKED)
+		RETURNING id`,
+		KindGitHubUser, limit)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	due := make([]RepositoryPoll, 0, len(ids))
+	for _, id := range ids {
+		p, err := s.RepositoryPollState(ctx, id)
+		if err == ErrNotFound {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		due = append(due, *p)
+	}
+	return due, nil
+}
+
+// RepositoryPollState returns where the next poll of a repository starts.
+func (s *Store) RepositoryPollState(ctx context.Context, id string) (*RepositoryPoll, error) {
+	var p RepositoryPoll
+	err := s.pool.QueryRow(ctx, `
+		SELECT r.id, r.org_id, i.connection_id, coalesce(r.poll_cursor, r.created_at), r.poll_etag
+		FROM repositories r JOIN installations i ON i.id=r.installation_id WHERE r.id=$1`, id).
+		Scan(&p.ID, &p.OrgID, &p.ConnectionID, &p.Cursor, &p.ETag)
+	return &p, mapErr(err)
+}
+
+// SetRepositoryPoll records the outcome of a poll: how far comments were read,
+// the ETag to ask with next time, and what went wrong, if anything.
+func (s *Store) SetRepositoryPoll(ctx context.Context, id string, cursor time.Time, etag, pollError string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE repositories SET poll_cursor=$2, poll_etag=$3, poll_error=$4 WHERE id=$1`,
+		id, cursor, etag, pollError)
+	return mapErr(err)
 }
 
 // RepositoryEnabled reports whether a repository of an installation is known
