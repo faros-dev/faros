@@ -997,8 +997,11 @@ type CreateRunnerResponse struct {
 	// service of the current user (launchd on macOS, systemd on Linux), so it
 	// keeps running without a terminal.
 	ServiceInstallCommand string `protobuf:"bytes,5,opt,name=service_install_command,json=serviceInstallCommand,proto3" json:"service_install_command,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// Ready-to-copy command that installs the reagent binary on the machine,
+	// from this server. Empty when the server has no binaries to hand out.
+	InstallCommand string `protobuf:"bytes,6,opt,name=install_command,json=installCommand,proto3" json:"install_command,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *CreateRunnerResponse) Reset() {
@@ -1062,6 +1065,13 @@ func (x *CreateRunnerResponse) GetAgentInstallCommand() string {
 func (x *CreateRunnerResponse) GetServiceInstallCommand() string {
 	if x != nil {
 		return x.ServiceInstallCommand
+	}
+	return ""
+}
+
+func (x *CreateRunnerResponse) GetInstallCommand() string {
+	if x != nil {
+		return x.InstallCommand
 	}
 	return ""
 }
@@ -1427,13 +1437,14 @@ const file_reagent_v1_harness_provider_proto_rawDesc = "" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
 	"\x06labels\x18\x03 \x03(\tR\x06labels\x12!\n" +
-	"\fmax_parallel\x18\x04 \x01(\x05R\vmaxParallel\"\x82\x02\n" +
+	"\fmax_parallel\x18\x04 \x01(\x05R\vmaxParallel\"\xab\x02\n" +
 	"\x14CreateRunnerResponse\x12*\n" +
 	"\x06runner\x18\x01 \x01(\v2\x12.reagent.v1.RunnerR\x06runner\x12-\n" +
 	"\x12registration_token\x18\x02 \x01(\tR\x11registrationToken\x12#\n" +
 	"\rstart_command\x18\x03 \x01(\tR\fstartCommand\x122\n" +
 	"\x15agent_install_command\x18\x04 \x01(\tR\x13agentInstallCommand\x126\n" +
-	"\x17service_install_command\x18\x05 \x01(\tR\x15serviceInstallCommand\"\x86\x01\n" +
+	"\x17service_install_command\x18\x05 \x01(\tR\x15serviceInstallCommand\x12'\n" +
+	"\x0finstall_command\x18\x06 \x01(\tR\x0einstallCommand\"\x86\x01\n" +
 	"\x13UpdateRunnerRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x12\n" +

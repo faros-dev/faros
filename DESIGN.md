@@ -304,6 +304,17 @@ A runner exists in the control plane before it runs anywhere.
    the UI shows it as `online`.
 5. Later starts need no flags; the runner reuses the stored credential.
 
+The machine gets the `reagent` binary from the server it will connect to:
+`curl -fsSL URL/install.sh | sh`, shown above the command with the token. The
+published server image carries the binary for Linux and macOS on amd64 and
+arm64 and serves the archives at `/download/` with their SHA-256 checksums.
+Installing a runner therefore needs nothing but the server: no access to the
+source repository or its releases, which stays true for a self-hosted server
+without internet access, and the runner is the server's own version. Both
+routes are public; the binary holds no secrets. The checksum guards against a
+broken download, not against a server that cannot be trusted: the runner
+trusts that server with its reviews anyway.
+
 Revoking a runner in the UI invalidates its credential and drops its
 connection. A lost or expired registration token is replaced with "Regenerate
 token" on a pending runner. Cluster agents register the same way, with the

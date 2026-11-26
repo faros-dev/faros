@@ -1,11 +1,12 @@
-# Builds and publishes the two container images and the two Helm charts when a
-# version tag is pushed. Pull requests are tested by Prow (.prow.yaml), not
+# Builds and publishes the two container images, the two Helm charts and the
+# binaries when a version tag is pushed. Pull requests are tested by Prow (.prow.yaml), not
 # here: this workflow only publishes a commit that was tagged as a release.
 #
 #   v1.2.3:  ghcr.io/railgrid/reagent:v1.2.3          server and cluster agent
 #            ghcr.io/railgrid/reagent-runner:v1.2.3   what a review pod runs
 #            oci://ghcr.io/railgrid/charts/reagent        1.2.3
 #            oci://ghcr.io/railgrid/charts/reagent-agent  1.2.3
+#            GitHub release v1.2.3                    reagent_<os>_<arch>.tar.gz
 #
 # Each chart's appVersion is the image tag of the same build, and both charts
 # default their image tags to it, so a published chart installs the images it
@@ -118,3 +119,29 @@ jobs:
             helm package "$dir" --version "$CHART_VERSION" --app-version "$APP_VERSION" --destination "$RUNNER_TEMP/charts"
             helm push "$RUNNER_TEMP/charts/$name-$CHART_VERSION.tgz" "$CHART_REGISTRY"
           done
+
+  # The binary for Linux and macOS, attached to the tag's GitHub release
+  # (.goreleaser.yaml). The server image carries the same four binaries and
+  # hands them out itself, so installing a runner does not depend on this job.
+  binaries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      # The whole history: GoReleaser reads the tags.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

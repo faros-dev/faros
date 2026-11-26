@@ -492,6 +492,11 @@ export interface V1CreateRunnerResponse {
    * keeps running without a terminal.
    */
   serviceInstallCommand?: string;
+  /**
+   * Ready-to-copy command that installs the reagent binary on the machine,
+   * from this server. Empty when the server has no binaries to hand out.
+   */
+  installCommand?: string;
 }
 
 export type V1DeleteAPITokenResponse = object;
