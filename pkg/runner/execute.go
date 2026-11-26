@@ -139,6 +139,17 @@ func (s *service) execute(parent context.Context, job *reagentv1.JobAssignment, 
 	// while it reads untrusted code, so its output is scrubbed on the way out.
 	scrub := redactor(job.GetModel().GetSecret())
 	emit := func(kind, text string) { out.event(kind, scrub(text)) }
+	// The review's own output goes to the control plane; the runner's log
+	// only says that a review started and how it ended.
+	started := time.Now()
+	logEnd := func(msg string, args ...any) {
+		if s.log != nil {
+			s.log.Info(msg, append([]any{"run", job.GetRunId(), "took", time.Since(started).Round(time.Second)}, args...)...)
+		}
+	}
+	if s.log != nil {
+		s.log.Info("review started", "run", job.GetRunId(), "head", short(job.GetHeadSha()))
+	}
 	review, err := s.review(ctx, job, emit)
 	switch {
 	case err == nil:
@@ -152,12 +163,16 @@ func (s *service) execute(parent context.Context, job *reagentv1.JobAssignment, 
 		res.Error = fmt.Sprintf("the review did not finish within %s", timeout)
 	case ctx.Err() != nil:
 		// Cancelled by the control plane; nobody is listening for a result.
+		logEnd("review cancelled")
 		return status.FromContextError(ctx.Err()).Err()
 	default:
 		res.Error = scrub(err.Error())
 	}
 	if res.Error != "" {
 		emit("error", res.Error)
+		logEnd("review failed", "error", res.Error)
+	} else {
+		logEnd("review finished", "findings", len(res.Findings))
 	}
 	return out.result(res)
 }

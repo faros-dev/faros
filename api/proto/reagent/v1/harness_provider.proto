@@ -180,6 +180,10 @@ message CreateRunnerResponse {
   // Ready-to-copy command that installs it as a cluster agent instead, which
   // runs each review in a pod of its own.
   string agent_install_command = 4;
+  // Ready-to-copy command that registers the runner and installs it as a
+  // service of the current user (launchd on macOS, systemd on Linux), so it
+  // keeps running without a terminal.
+  string service_install_command = 5;
 }
 
 message UpdateRunnerRequest {

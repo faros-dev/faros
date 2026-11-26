@@ -20,6 +20,7 @@ const GROUPS = [
   {
     label: "Setup",
     sections: [
+      { path: "setup", label: "Get started" },
       { path: "runners", label: "Runners" },
       { path: "github-apps", label: "GitHub Apps" },
       { path: "model-credentials", label: "Model credentials" },

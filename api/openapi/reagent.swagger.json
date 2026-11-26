@@ -2934,6 +2934,10 @@
         "agentInstallCommand": {
           "type": "string",
           "description": "Ready-to-copy command that installs it as a cluster agent instead, which\nruns each review in a pod of its own."
+        },
+        "serviceInstallCommand": {
+          "type": "string",
+          "description": "Ready-to-copy command that registers the runner and installs it as a\nservice of the current user (launchd on macOS, systemd on Linux), so it\nkeeps running without a terminal."
         }
       }
     },

@@ -171,8 +171,9 @@ func register(ctx context.Context, o Options) (*state, error) {
 	return st, nil
 }
 
-// Start registers if needed, then serves until ctx is cancelled.
-func Start(ctx context.Context, o Options) error {
+// ensureRegistered fills in o's defaults and returns the stored registration,
+// registering first when there is none.
+func ensureRegistered(ctx context.Context, o *Options) (*state, error) {
 	if o.StateDir == "" {
 		o.StateDir = DefaultStateDir()
 	}
@@ -181,20 +182,26 @@ func Start(ctx context.Context, o Options) error {
 	}
 	st, err := loadState(ctx, o.State)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if st == nil {
-		if st, err = register(ctx, o); err != nil {
-			return err
-		}
-	} else {
-		if o.Server != "" && strings.TrimRight(o.Server, "/") != st.Server {
-			return fmt.Errorf("%s holds a runner registered with %s, not %s; use separate state for another runner",
-				o.State, st.Server, o.Server)
-		}
-		if o.Token != "" {
-			o.Log.Info("already registered, ignoring --token", "runner", st.Name)
-		}
+		return register(ctx, *o)
+	}
+	if o.Server != "" && strings.TrimRight(o.Server, "/") != st.Server {
+		return nil, fmt.Errorf("%s holds a runner registered with %s, not %s; use separate state for another runner",
+			o.State, st.Server, o.Server)
+	}
+	if o.Token != "" {
+		o.Log.Info("already registered, ignoring --token", "runner", st.Name)
+	}
+	return st, nil
+}
+
+// Start registers if needed, then serves until ctx is cancelled.
+func Start(ctx context.Context, o Options) error {
+	st, err := ensureRegistered(ctx, &o)
+	if err != nil {
+		return err
 	}
 
 	log := o.Log.With("runner", st.Name, "org", st.Org)
@@ -202,7 +209,7 @@ func Start(ctx context.Context, o Options) error {
 	// reconnects.
 	svc := o.Service
 	if svc == nil {
-		svc = &service{workDir: filepath.Join(o.StateDir, "work")}
+		svc = &service{workDir: filepath.Join(o.StateDir, "work"), log: log}
 	}
 	backoff := time.Second
 	for {
@@ -264,6 +271,8 @@ type service struct {
 	// workDir holds one subdirectory per run in progress.
 	workDir string
 	active  atomic.Int32
+	// log, when set, gets a line as each review starts and ends.
+	log *slog.Logger
 	// allowLocalClone lets tests clone from a path on disk.
 	allowLocalClone bool
 }

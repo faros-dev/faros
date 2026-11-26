@@ -30,25 +30,27 @@ function Chips({ values }: { values: string[] | undefined }) {
   );
 }
 
-interface Reveal {
+export interface Reveal {
   runnerId: string;
   runnerName: string;
   token: string;
   startCommand: string;
+  serviceInstallCommand: string;
   agentInstallCommand: string;
 }
 
-function toReveal(res: CreateRunnerResponse): Reveal {
+export function toReveal(res: CreateRunnerResponse): Reveal {
   return {
     runnerId: res.runner?.id ?? "",
     runnerName: res.runner?.name ?? "",
     token: res.registrationToken ?? "",
     startCommand: res.startCommand ?? "",
+    serviceInstallCommand: res.serviceInstallCommand ?? "",
     agentInstallCommand: res.agentInstallCommand ?? "",
   };
 }
 
-function TokenReveal({ reveal, runner, onDismiss }: { reveal: Reveal; runner: Runner | undefined; onDismiss: () => void }) {
+export function TokenReveal({ reveal, runner, onDismiss }: { reveal: Reveal; runner: Runner | undefined; onDismiss: () => void }) {
   const registered = runner && runner.status !== "STATUS_PENDING";
   const expires = parseTime(runner?.registrationExpiresAt);
   return (
@@ -78,7 +80,21 @@ function TokenReveal({ reveal, runner, onDismiss }: { reveal: Reveal; runner: Ru
           </p>
         </>
       )}
-      {reveal.startCommand && <CopyBlock label="Start command" value={reveal.startCommand} />}
+      {reveal.serviceInstallCommand && (
+        <>
+          <CopyBlock label="Install as a service (macOS, Linux)" value={reveal.serviceInstallCommand} />
+          <p className="muted">
+            Registers the runner and keeps it running in the background for your user, with no terminal open and no
+            root. <code>reagent runner uninstall</code> removes it.
+          </p>
+        </>
+      )}
+      {reveal.startCommand && (
+        <CopyBlock
+          label={reveal.serviceInstallCommand ? "Or run it in this terminal" : "Start command"}
+          value={reveal.startCommand}
+        />
+      )}
       {reveal.agentInstallCommand && (
         <>
           <p className="muted">

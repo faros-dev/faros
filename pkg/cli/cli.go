@@ -626,6 +626,75 @@ directory; later starts need no flags.`,
 	start.Flags().StringVar(&stateDir, "state-dir", os.Getenv("REAGENT_RUNNER_STATE_DIR"),
 		"where the runner keeps its credential (env REAGENT_RUNNER_STATE_DIR; default "+runner.DefaultStateDir()+")")
 
+	var installToken, installStateDir string
+	install := &cobra.Command{
+		Use:   "install",
+		Short: "Register a runner on this machine and keep it running as a service",
+		Long: `Register a runner on this machine and keep it running as a service.
+
+Takes the same --server and --token as "runner start", registers the runner,
+then installs a service of the current user that runs it: a launchd agent on
+macOS, a systemd user unit on Linux. No root is needed. The service runs this
+binary from where it is now, with the PATH of this shell, so the coding
+harness it finds is the one you have here.
+
+Run it again to replace the service, for example after moving the binary.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx := cmd.Context()
+			spec, err := runner.CurrentServiceSpec(installStateDir)
+			if err != nil {
+				return err
+			}
+			// Register here and not in the service, so a wrong token or an
+			// unreachable server is an error on this terminal.
+			o := runner.Options{
+				Server:   firstNonEmpty(a.serverFlag, os.Getenv("REAGENT_SERVER")),
+				Token:    installToken,
+				StateDir: spec.StateDir,
+				Log:      newLogger(),
+			}
+			name, org, err := runner.Register(ctx, &o)
+			if err != nil {
+				return err
+			}
+			res, err := runner.InstallService(ctx, spec)
+			if err != nil {
+				return fmt.Errorf("runner %s is registered, but the service was not installed: %w", name, err)
+			}
+			fmt.Printf("Runner %s (organization %s) is installed as a %s service and running.\n\n", name, org, res.Manager)
+			fmt.Printf("  Service:  %s\n  Binary:   %s\n  Log:      %s\n  Remove:   reagent runner uninstall\n\n", res.File, spec.Executable, res.LogCommand)
+			for _, note := range res.Notes {
+				fmt.Println(note)
+			}
+			if len(runner.DetectHarnesses()) == 0 {
+				fmt.Println("Warning: no coding harness (claude, codex, opencode) was found on PATH, so reviews will fail until one is installed. Install it, then run this command again.")
+			}
+			return nil
+		},
+	}
+	install.Flags().StringVar(&installToken, "token", os.Getenv("REAGENT_RUNNER_TOKEN"), "single-use registration token; not needed when this machine is already registered (env REAGENT_RUNNER_TOKEN)")
+	install.Flags().StringVar(&installStateDir, "state-dir", os.Getenv("REAGENT_RUNNER_STATE_DIR"),
+		"where the runner keeps its credential (env REAGENT_RUNNER_STATE_DIR; default "+runner.DefaultStateDir()+")")
+
+	uninstall := &cobra.Command{
+		Use:   "uninstall",
+		Short: "Stop and remove the service installed by `runner install`",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			removed, err := runner.UninstallService(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if !removed {
+				fmt.Println("No runner service is installed for this user.")
+				return nil
+			}
+			fmt.Println("Stopped and removed the runner service. The runner is still registered: `reagent runner start` runs it again, and deleting it in the UI revokes it.")
+			return nil
+		},
+	}
+
 	var labels []string
 	var maxParallel int32
 	create := &cobra.Command{
@@ -730,6 +799,8 @@ directory; later starts need no flags.`,
 
 	cmd.AddCommand(
 		start,
+		install,
+		uninstall,
 		pod,
 		create,
 		update,

@@ -438,6 +438,12 @@ export interface V1CreateRunnerResponse {
    * runs each review in a pod of its own.
    */
   agentInstallCommand?: string;
+  /**
+   * Ready-to-copy command that registers the runner and installs it as a
+   * service of the current user (launchd on macOS, systemd on Linux), so it
+   * keeps running without a terminal.
+   */
+  serviceInstallCommand?: string;
 }
 
 export type V1DeleteAPITokenResponse = object;

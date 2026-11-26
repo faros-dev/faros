@@ -993,8 +993,12 @@ type CreateRunnerResponse struct {
 	// Ready-to-copy command that installs it as a cluster agent instead, which
 	// runs each review in a pod of its own.
 	AgentInstallCommand string `protobuf:"bytes,4,opt,name=agent_install_command,json=agentInstallCommand,proto3" json:"agent_install_command,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Ready-to-copy command that registers the runner and installs it as a
+	// service of the current user (launchd on macOS, systemd on Linux), so it
+	// keeps running without a terminal.
+	ServiceInstallCommand string `protobuf:"bytes,5,opt,name=service_install_command,json=serviceInstallCommand,proto3" json:"service_install_command,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *CreateRunnerResponse) Reset() {
@@ -1051,6 +1055,13 @@ func (x *CreateRunnerResponse) GetStartCommand() string {
 func (x *CreateRunnerResponse) GetAgentInstallCommand() string {
 	if x != nil {
 		return x.AgentInstallCommand
+	}
+	return ""
+}
+
+func (x *CreateRunnerResponse) GetServiceInstallCommand() string {
+	if x != nil {
+		return x.ServiceInstallCommand
 	}
 	return ""
 }
@@ -1416,12 +1427,13 @@ const file_reagent_v1_harness_provider_proto_rawDesc = "" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
 	"\x06labels\x18\x03 \x03(\tR\x06labels\x12!\n" +
-	"\fmax_parallel\x18\x04 \x01(\x05R\vmaxParallel\"\xca\x01\n" +
+	"\fmax_parallel\x18\x04 \x01(\x05R\vmaxParallel\"\x82\x02\n" +
 	"\x14CreateRunnerResponse\x12*\n" +
 	"\x06runner\x18\x01 \x01(\v2\x12.reagent.v1.RunnerR\x06runner\x12-\n" +
 	"\x12registration_token\x18\x02 \x01(\tR\x11registrationToken\x12#\n" +
 	"\rstart_command\x18\x03 \x01(\tR\fstartCommand\x122\n" +
-	"\x15agent_install_command\x18\x04 \x01(\tR\x13agentInstallCommand\"\x86\x01\n" +
+	"\x15agent_install_command\x18\x04 \x01(\tR\x13agentInstallCommand\x126\n" +
+	"\x17service_install_command\x18\x05 \x01(\tR\x15serviceInstallCommand\"\x86\x01\n" +
 	"\x13UpdateRunnerRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x12\n" +

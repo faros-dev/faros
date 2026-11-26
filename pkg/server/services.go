@@ -469,6 +469,12 @@ func (p *providerService) startCommand(token string) string {
 	return fmt.Sprintf("reagent runner start --server %s --token %s", p.s.cfg.ExternalURL, token)
 }
 
+// serviceInstallCommand registers the same runner and leaves it running as a
+// service of the user.
+func (p *providerService) serviceInstallCommand(token string) string {
+	return fmt.Sprintf("reagent runner install --server %s --token %s", p.s.cfg.ExternalURL, token)
+}
+
 func (p *providerService) ListRunners(ctx context.Context, req *reagentv1.ListRunnersRequest) (*reagentv1.ListRunnersResponse, error) {
 	org, err := p.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
@@ -501,7 +507,7 @@ func (p *providerService) CreateRunner(ctx context.Context, req *reagentv1.Creat
 	if err != nil {
 		return nil, err
 	}
-	return &reagentv1.CreateRunnerResponse{Runner: runnerPB(r), RegistrationToken: token, StartCommand: p.startCommand(token), AgentInstallCommand: p.agentInstallCommand(token)}, nil
+	return &reagentv1.CreateRunnerResponse{Runner: runnerPB(r), RegistrationToken: token, StartCommand: p.startCommand(token), AgentInstallCommand: p.agentInstallCommand(token), ServiceInstallCommand: p.serviceInstallCommand(token)}, nil
 }
 
 // runnerSettings validates what a user may set on a runner.
@@ -580,7 +586,7 @@ func (p *providerService) RegenerateRunnerToken(ctx context.Context, req *reagen
 	if err != nil {
 		return nil, err
 	}
-	return &reagentv1.CreateRunnerResponse{Runner: runnerPB(r), RegistrationToken: token, StartCommand: p.startCommand(token), AgentInstallCommand: p.agentInstallCommand(token)}, nil
+	return &reagentv1.CreateRunnerResponse{Runner: runnerPB(r), RegistrationToken: token, StartCommand: p.startCommand(token), AgentInstallCommand: p.agentInstallCommand(token), ServiceInstallCommand: p.serviceInstallCommand(token)}, nil
 }
 
 func (p *providerService) DeleteRunner(ctx context.Context, req *reagentv1.DeleteRunnerRequest) (*reagentv1.DeleteRunnerResponse, error) {
