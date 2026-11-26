@@ -1,0 +1,51 @@
+# Attaches the reagent binary to the GitHub release of a version tag, for
+# Linux and macOS on amd64 and arm64. Run by .github/workflows/publish.yaml.
+#
+# The archives have the names and layout of the ones a server hands out at
+# /download/ for /install.sh (hack/build-downloads.sh): reagent_<os>_<arch>.tar.gz
+# holding the one file `reagent`, and checksums.txt.
+version: 2
+project_name: reagent
+
+before:
+  hooks:
+    # The web UI is embedded in the binary.
+    - make ui
+
+builds:
+  - id: reagent
+    main: ./cmd/reagent
+    binary: reagent
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/railgrid/reagent/pkg/version.Version={{ .Tag }}
+
+archives:
+  - id: reagent
+    formats:
+      - tar.gz
+    name_template: "reagent_{{ .Os }}_{{ .Arch }}"
+    # The binary alone, as install.sh expects.
+    files:
+      - none*
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  use: github-native
+
+release:
+  github:
+    owner: railgrid
+    name: reagent
+  prerelease: auto

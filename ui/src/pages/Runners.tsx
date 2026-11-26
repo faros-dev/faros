@@ -37,6 +37,8 @@ export interface Reveal {
   startCommand: string;
   serviceInstallCommand: string;
   agentInstallCommand: string;
+  /** Installs the reagent binary from this server; empty when the server has none to hand out. */
+  installCommand: string;
 }
 
 export function toReveal(res: CreateRunnerResponse): Reveal {
@@ -47,6 +49,7 @@ export function toReveal(res: CreateRunnerResponse): Reveal {
     startCommand: res.startCommand ?? "",
     serviceInstallCommand: res.serviceInstallCommand ?? "",
     agentInstallCommand: res.agentInstallCommand ?? "",
+    installCommand: res.installCommand ?? "",
   };
 }
 
@@ -80,9 +83,18 @@ export function TokenReveal({ reveal, runner, onDismiss }: { reveal: Reveal; run
           </p>
         </>
       )}
+      {reveal.installCommand && (
+        <>
+          <CopyBlock label="1. Get reagent on that machine (macOS, Linux)" value={reveal.installCommand} />
+          <p className="muted">
+            Downloads the <code>reagent</code> binary from this server into <code>~/.local/bin</code>. Skip it where
+            reagent is already installed; run it again to upgrade.
+          </p>
+        </>
+      )}
       {reveal.serviceInstallCommand && (
         <>
-          <CopyBlock label="Install as a service (macOS, Linux)" value={reveal.serviceInstallCommand} />
+          <CopyBlock label={reveal.installCommand ? "2. Install the runner as a service" : "Install as a service (macOS, Linux)"} value={reveal.serviceInstallCommand} />
           <p className="muted">
             Registers the runner and keeps it running in the background for your user, with no terminal open and no
             root. <code>reagent runner uninstall</code> removes it.

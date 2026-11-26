@@ -111,6 +111,13 @@ build: ui build-go
 build-go:
 	go build -ldflags "$(LDFLAGS)" -o bin/reagent ./cmd/reagent
 
+# The binaries a server hands out for /install.sh, in build/downloads. Needs
+# ui/dist to exist (run `make ui` once). Try them with:
+#   bin/reagent server --downloads-dir build/downloads ...
+.PHONY: downloads
+downloads:
+	OUT=build/downloads VERSION=$(VERSION) hack/build-downloads.sh
+
 ## Checks
 
 # Unit tests. The store's tests are skipped here; see test-db.

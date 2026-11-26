@@ -3160,6 +3160,10 @@
         "serviceInstallCommand": {
           "type": "string",
           "description": "Ready-to-copy command that registers the runner and installs it as a\nservice of the current user (launchd on macOS, systemd on Linux), so it\nkeeps running without a terminal."
+        },
+        "installCommand": {
+          "type": "string",
+          "description": "Ready-to-copy command that installs the reagent binary on the machine,\nfrom this server. Empty when the server has no binaries to hand out."
         }
       }
     },

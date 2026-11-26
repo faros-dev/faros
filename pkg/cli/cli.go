@@ -130,6 +130,7 @@ description.`,
 	f.StringVar(&cfg.GitHubAPIURL, "github-api-url", os.Getenv("REAGENT_GITHUB_API_URL"), "GitHub API URL, for GitHub Enterprise Server (env REAGENT_GITHUB_API_URL)")
 	f.StringVar(&cfg.EncryptionKey, "encryption-key", os.Getenv("REAGENT_ENCRYPTION_KEY"), "base64 32-byte key that seals stored credentials; generate with `openssl rand -base64 32` (env REAGENT_ENCRYPTION_KEY)")
 	f.StringVar(&cfg.WebhookURL, "webhook-url", os.Getenv("REAGENT_WEBHOOK_URL"), "public URL GitHub sends webhooks to; defaults to <external-url>/webhooks/github (env REAGENT_WEBHOOK_URL)")
+	f.StringVar(&cfg.DownloadsDir, "downloads-dir", os.Getenv("REAGENT_DOWNLOADS_DIR"), "directory of reagent binaries (reagent_<os>_<arch>.tar.gz and checksums.txt) served at /download/ for /install.sh; the published image sets it (env REAGENT_DOWNLOADS_DIR)")
 	f.StringVar(&cfg.OIDCIssuerURL, "oidc-issuer-url", os.Getenv("REAGENT_OIDC_ISSUER_URL"), "OpenID Connect issuer URL for sign-in, such as Dex or Keycloak (env REAGENT_OIDC_ISSUER_URL)")
 	f.StringVar(&cfg.OIDCClientID, "oidc-client-id", os.Getenv("REAGENT_OIDC_CLIENT_ID"), "OIDC client ID (env REAGENT_OIDC_CLIENT_ID)")
 	f.StringVar(&cfg.OIDCClientSecret, "oidc-client-secret", os.Getenv("REAGENT_OIDC_CLIENT_SECRET"), "OIDC client secret (env REAGENT_OIDC_CLIENT_SECRET)")

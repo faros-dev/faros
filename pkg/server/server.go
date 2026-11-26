@@ -61,6 +61,10 @@ type Config struct {
 	// <ExternalURL>/webhooks/github; set it when webhooks arrive through a
 	// relay or a different public address.
 	WebhookURL string
+	// DownloadsDir holds the reagent binaries the server hands out for
+	// installing runners: reagent_<os>_<arch>.tar.gz and checksums.txt. Empty
+	// means the server has none and /install.sh says so.
+	DownloadsDir string
 }
 
 func (c *Config) validate() error {
@@ -257,6 +261,8 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 	mux.HandleFunc("POST "+githubWebhookPath, s.handleGitHubWebhook)
 	mux.HandleFunc("GET "+tunnel.Path, s.handleTunnel)
 	mux.Handle("GET "+tunnel.APIPath, apiConns)
+	mux.HandleFunc("GET "+installScriptPath, s.handleInstallScript)
+	mux.HandleFunc("GET "+downloadPath, s.handleDownload)
 	mux.Handle("/", uiHandler(ui.DistFS()))
 
 	root := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -507,7 +507,7 @@ func (p *providerService) CreateRunner(ctx context.Context, req *reagentv1.Creat
 	if err != nil {
 		return nil, err
 	}
-	return &reagentv1.CreateRunnerResponse{Runner: runnerPB(r), RegistrationToken: token, StartCommand: p.startCommand(token), AgentInstallCommand: p.agentInstallCommand(token), ServiceInstallCommand: p.serviceInstallCommand(token)}, nil
+	return &reagentv1.CreateRunnerResponse{Runner: runnerPB(r), RegistrationToken: token, StartCommand: p.startCommand(token), AgentInstallCommand: p.agentInstallCommand(token), ServiceInstallCommand: p.serviceInstallCommand(token), InstallCommand: p.s.cliInstallCommand()}, nil
 }
 
 // runnerSettings validates what a user may set on a runner.
@@ -586,7 +586,7 @@ func (p *providerService) RegenerateRunnerToken(ctx context.Context, req *reagen
 	if err != nil {
 		return nil, err
 	}
-	return &reagentv1.CreateRunnerResponse{Runner: runnerPB(r), RegistrationToken: token, StartCommand: p.startCommand(token), AgentInstallCommand: p.agentInstallCommand(token), ServiceInstallCommand: p.serviceInstallCommand(token)}, nil
+	return &reagentv1.CreateRunnerResponse{Runner: runnerPB(r), RegistrationToken: token, StartCommand: p.startCommand(token), AgentInstallCommand: p.agentInstallCommand(token), ServiceInstallCommand: p.serviceInstallCommand(token), InstallCommand: p.s.cliInstallCommand()}, nil
 }
 
 func (p *providerService) DeleteRunner(ctx context.Context, req *reagentv1.DeleteRunnerRequest) (*reagentv1.DeleteRunnerResponse, error) {

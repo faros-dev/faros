@@ -40,6 +40,21 @@ use the harness's own login or a model credential. The command prints where
 the log is. `bin/reagent runner uninstall` removes the service and leaves the
 runner registered.
 
+A machine that only runs reviews does not need this repository. A server
+started from the published image hands out the `reagent` binary itself, for
+Linux and macOS on amd64 and arm64, and the UI shows the command next to the
+runner's token:
+
+```sh
+curl -fsSL https://reagent.example.com/install.sh | sh
+```
+
+It downloads the binary of the server's own version from the server, checks
+it against the server's checksum and puts it in `~/.local/bin` (or
+`REAGENT_INSTALL_DIR`), without root. Run it again to upgrade. A server built
+from source has no binaries to hand out unless you build them with
+`make downloads` and start it with `--downloads-dir build/downloads`.
+
 When a runner shows as offline, `bin/reagent runner status` on its machine
 says whether it is registered, whether the service is running and what the
 end of its log means. The Runners page lists the same checks by hand.
@@ -237,7 +252,10 @@ To release, push a version tag (`git tag v0.1.0 && git push origin v0.1.0`).
 The `publish` workflow builds both images for amd64 and arm64 and pushes them
 to `ghcr.io/railgrid/reagent` and `ghcr.io/railgrid/reagent-runner` under that
 tag, then publishes both charts to `oci://ghcr.io/railgrid/charts` as version
-`0.1.0`, set to install those images.
+`0.1.0`, set to install those images. It also attaches the binary for Linux
+and macOS to the tag's GitHub release, built by GoReleaser
+(`.goreleaser.yaml`). The server image carries the same four binaries for
+`/install.sh`, so installing a runner needs no access to this repository.
 
 The API is defined in `api/proto/reagent/v1`. REST and the Swagger spec are
 generated from it; Swagger UI is served at `/swagger`.

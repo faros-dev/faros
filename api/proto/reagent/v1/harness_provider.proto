@@ -184,6 +184,9 @@ message CreateRunnerResponse {
   // service of the current user (launchd on macOS, systemd on Linux), so it
   // keeps running without a terminal.
   string service_install_command = 5;
+  // Ready-to-copy command that installs the reagent binary on the machine,
+  // from this server. Empty when the server has no binaries to hand out.
+  string install_command = 6;
 }
 
 message UpdateRunnerRequest {
