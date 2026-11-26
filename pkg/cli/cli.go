@@ -600,6 +600,57 @@ func kubeConfig(path string) (*rest.Config, error) {
 
 // ---- runner ----
 
+func printRunnerStatus(st *runner.Status) {
+	if st.Registered {
+		reach := "reachable"
+		if st.ServerProblem != "" {
+			reach = "not reachable"
+		}
+		fmt.Printf("Runner:   %s (organization %s)\n", st.Name, st.Org)
+		fmt.Printf("Server:   %s (%s)\n", st.Server, reach)
+	} else {
+		fmt.Println("Runner:   not registered")
+	}
+	fmt.Printf("State:    %s\n", st.StateDir)
+	if svc := st.Service; svc != nil {
+		state := "not installed"
+		switch {
+		case svc.Running:
+			state = fmt.Sprintf("running (pid %d)", svc.PID)
+		case svc.Loaded:
+			state = "not running"
+			if svc.State != "" {
+				state += ", " + svc.State
+			}
+			if svc.LastExit != "" {
+				state += ", last ended with " + svc.LastExit
+			}
+		case svc.Installed:
+			state = "installed but not loaded"
+		}
+		fmt.Printf("Service:  %s, %s\n", svc.Manager, state)
+		if svc.Installed {
+			fmt.Printf("          %s\n", svc.File)
+			fmt.Printf("Log:      %s\n", svc.LogCommand)
+			fmt.Printf("Restart:  %s\n", svc.RestartCommand)
+		}
+		if len(svc.Log) > 0 {
+			fmt.Printf("\nLast %d lines of the log:\n", len(svc.Log))
+			for _, line := range svc.Log {
+				fmt.Println("  " + line)
+			}
+		} else if svc.Installed && svc.LogProblem != "" {
+			fmt.Printf("\nNo log to show: %s\n", svc.LogProblem)
+		}
+	}
+	if advice := st.Advice(); len(advice) > 0 {
+		fmt.Println()
+		for _, a := range advice {
+			fmt.Println("=> " + a)
+		}
+	}
+}
+
 func (a *app) runnerCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "runner", Short: "Manage runners, or run one on this machine"}
 
@@ -663,7 +714,7 @@ Run it again to replace the service, for example after moving the binary.`,
 				return fmt.Errorf("runner %s is registered, but the service was not installed: %w", name, err)
 			}
 			fmt.Printf("Runner %s (organization %s) is installed as a %s service and running.\n\n", name, org, res.Manager)
-			fmt.Printf("  Service:  %s\n  Binary:   %s\n  Log:      %s\n  Remove:   reagent runner uninstall\n\n", res.File, spec.Executable, res.LogCommand)
+			fmt.Printf("  Service:  %s\n  Binary:   %s\n  Log:      %s\n  Check:    reagent runner status\n  Remove:   reagent runner uninstall\n\n", res.File, spec.Executable, res.LogCommand)
 			for _, note := range res.Notes {
 				fmt.Println(note)
 			}
@@ -694,6 +745,32 @@ Run it again to replace the service, for example after moving the binary.`,
 			return nil
 		},
 	}
+
+	var statusStateDir string
+	var statusLines int
+	statusCmd := &cobra.Command{
+		Use:   "status",
+		Short: "Show whether the runner on this machine is registered and running, and the end of its log",
+		Long: `Show whether the runner on this machine is registered and running.
+
+Prints the registration, whether the server can be reached, the state of the
+service installed by "runner install", the end of the runner's log and, when
+something looks wrong, what to do about it. It changes nothing.
+
+Whether the server sees the runner as online is on the Runners page.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			st, err := runner.ReadStatus(cmd.Context(), statusStateDir, statusLines)
+			if err != nil {
+				return err
+			}
+			printRunnerStatus(st)
+			return nil
+		},
+	}
+	statusCmd.Flags().StringVar(&statusStateDir, "state-dir", os.Getenv("REAGENT_RUNNER_STATE_DIR"),
+		"where the runner keeps its credential (env REAGENT_RUNNER_STATE_DIR; default "+runner.DefaultStateDir()+")")
+	statusCmd.Flags().IntVar(&statusLines, "lines", 15, "how many lines of the log to show")
 
 	var labels []string
 	var maxParallel int32
@@ -801,6 +878,7 @@ Run it again to replace the service, for example after moving the binary.`,
 		start,
 		install,
 		uninstall,
+		statusCmd,
 		pod,
 		create,
 		update,

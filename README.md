@@ -40,6 +40,10 @@ use the harness's own login or a model credential. The command prints where
 the log is. `bin/reagent runner uninstall` removes the service and leaves the
 runner registered.
 
+When a runner shows as offline, `bin/reagent runner status` on its machine
+says whether it is registered, whether the service is running and what the
+end of its log means. The Runners page lists the same checks by hand.
+
 The database user must own its database. On first start the server creates a
 second role, `reagent_tenant`, which API requests run as so that Postgres
 itself keeps organizations apart. That needs the `CREATEROLE` privilege; if
