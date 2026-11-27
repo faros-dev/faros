@@ -85,7 +85,7 @@ func TestDeepDiveRunsTheHarnessSandboxed(t *testing.T) {
 }
 
 func TestReadOnlyReviewGetsNoSandboxSettings(t *testing.T) {
-	for _, a := range claudeArgs("") {
+	for _, a := range claudeArgs(reviewSchema, "", "") {
 		if a == "--settings" {
 			t.Error("a review that only reads was given sandbox settings")
 		}

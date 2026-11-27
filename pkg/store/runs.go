@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,17 +25,47 @@ const (
 	TriggerWebhook = "webhook"
 	TriggerManual  = "manual"
 	TriggerRetry   = "retry"
-	// TriggerComment is a "/review" comment on the pull request.
+	// TriggerComment is a comment on the pull request: "/review" for a review,
+	// a reply to one of the reviewer's comments for a follow-up.
 	TriggerComment = "comment"
+)
+
+// Run kinds.
+const (
+	// KindReview is a review of a pull request at one commit.
+	KindReview = "review"
+	// KindFollowUp is the reviewer's answer to something said to it on a pull
+	// request: a reply in the thread of one of its comments, or a comment on
+	// the conversation that mentions it. It has no findings and no status
+	// check: Summary holds the answer and ReviewURL the link to it.
+	KindFollowUp = "follow_up"
+	// KindIteration is work on a pull request the reviewer opened: see
+	// OwnedPullRequest. Its Summary and ReviewURL are a follow-up's.
+	KindIteration = "iteration"
 )
 
 // MaxRunAttempts is how many times a run is handed to a runner before it is
 // failed. Attempts are used up by runners disconnecting mid-run.
 const MaxRunAttempts = 3
 
-// Run is one review of one pull request at one commit.
+// Run is one review of one pull request at one commit, or a follow-up to one.
 type Run struct {
-	ID           string
+	ID string
+	// Kind is KindReview or KindFollowUp.
+	Kind string
+	// ThreadCommentID is the provider's ID of the comment that started the
+	// thread a follow-up answers in, and ReplyCommentID that of the reply it
+	// answers. Both are 0 for a review.
+	ThreadCommentID int64
+	ReplyCommentID  int64
+	// Conversation says a follow-up was asked for on the pull request's
+	// conversation and is answered there, not in a thread on a line.
+	Conversation bool
+	// OwnedPRID is the pull request of the reviewer's own that the run
+	// opened or worked on, if any.
+	OwnedPRID *string
+	// AskedBy is who asked for the run in a comment, as "@login".
+	AskedBy      string
 	OrgID        string
 	RepositoryID string
 	Repository   string // owner/name
@@ -82,7 +113,8 @@ const runCols = `u.id, u.org_id, u.repository_id, p.full_name, u.pr_number, u.pr
 	u.attempts, u.summary, u.review_url, u.check_run_id,
 	(SELECT count(*) FROM findings f WHERE f.run_id=u.id), u.rule_name, u.prompt_name, u.prompt_version,
 	u.skill_names, u.runner_labels, u.skills, u.model_credential_id, u.model_credential_name,
-	u.created_at, u.started_at, u.finished_at`
+	u.created_at, u.started_at, u.finished_at, u.kind, u.thread_comment_id, u.reply_comment_id,
+	u.conversation, u.owned_pr_id, u.asked_by`
 
 const runFrom = ` FROM runs u JOIN repositories p ON p.id=u.repository_id `
 
@@ -93,7 +125,8 @@ func scanRun(row pgx.Row) (*Run, error) {
 		&r.RunnerName, &r.Attempts, &r.Summary, &r.ReviewURL, &r.CheckRunID, &r.FindingCount, &r.RuleName,
 		&r.PromptName, &r.PromptVersion, &r.SkillNames, &r.RunnerLabels, &r.Skills, &r.ModelCredentialID,
 		&r.ModelCredentialName, &r.CreatedAt,
-		&r.StartedAt, &r.FinishedAt); err != nil {
+		&r.StartedAt, &r.FinishedAt, &r.Kind, &r.ThreadCommentID, &r.ReplyCommentID,
+		&r.Conversation, &r.OwnedPRID, &r.AskedBy); err != nil {
 		return nil, mapErr(err)
 	}
 	return &r, nil
@@ -108,18 +141,26 @@ func collectRuns(rows pgx.Rows, err error) ([]*Run, error) {
 
 // NewRun is what is needed to queue a run.
 type NewRun struct {
-	OrgID        string
-	RepositoryID string
-	PRNumber     int32
-	PRTitle      string
-	PRURL        string
-	HeadSHA      string
-	BaseSHA      string
-	HeadRef      string
-	BaseRef      string
-	Trigger      string
-	Harness      string
-	Prompt       string
+	// Kind is KindReview when empty. A follow-up also names its thread and
+	// the reply it answers; see Run.
+	Kind            string
+	ThreadCommentID int64
+	ReplyCommentID  int64
+	Conversation    bool
+	OwnedPRID       *string
+	AskedBy         string
+	OrgID           string
+	RepositoryID    string
+	PRNumber        int32
+	PRTitle         string
+	PRURL           string
+	HeadSHA         string
+	BaseSHA         string
+	HeadRef         string
+	BaseRef         string
+	Trigger         string
+	Harness         string
+	Prompt          string
 	// Configuration snapshot; see Run.
 	RuleName      string
 	PromptName    string
@@ -138,19 +179,34 @@ type NewRun struct {
 // second one: created is false and the existing run is returned. superseded
 // lists the runs that were retired; running ones still need to be stopped by
 // the caller.
+//
+// Follow-ups are kept apart from reviews: neither retires the other. A
+// follow-up retires only an earlier one in the same thread, which it covers,
+// since it is given the whole thread.
 func (s *Store) QueueRun(ctx context.Context, n NewRun) (run *Run, created bool, superseded []*Run, err error) {
+	if n.Kind == "" {
+		n.Kind = KindReview
+	}
+	replaced := "replaced by a run for a newer commit"
+	switch n.Kind {
+	case KindFollowUp:
+		replaced = "replaced by a follow-up for a newer reply in the thread"
+	case KindIteration:
+		replaced = "replaced by a newer iteration"
+	}
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		// Serialise queueing per pull request.
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, fmt.Sprintf("%s#%d", n.RepositoryID, n.PRNumber)); err != nil {
 			return err
 		}
 		active, err := collectRuns(tx.Query(ctx, `SELECT `+runCols+runFrom+
-			`WHERE u.repository_id=$1 AND u.pr_number=$2 AND u.status IN ('queued','running') ORDER BY u.created_at`,
-			n.RepositoryID, n.PRNumber))
+			`WHERE u.repository_id=$1 AND u.pr_number=$2 AND u.kind=$3 AND u.thread_comment_id=$4
+				AND u.status IN ('queued','running') ORDER BY u.created_at`,
+			n.RepositoryID, n.PRNumber, n.Kind, n.ThreadCommentID))
 		if err != nil {
 			return err
 		}
-		if n.Trigger == TriggerWebhook {
+		if n.Kind == KindReview && n.Trigger == TriggerWebhook {
 			for _, a := range active {
 				if a.HeadSHA == n.HeadSHA {
 					run = a
@@ -160,7 +216,7 @@ func (s *Store) QueueRun(ctx context.Context, n NewRun) (run *Run, created bool,
 		}
 		for _, a := range active {
 			if _, err := tx.Exec(ctx, `UPDATE runs SET status='superseded', finished_at=now(),
-				status_detail='replaced by a run for a newer commit' WHERE id=$1`, a.ID); err != nil {
+				status_detail=$2 WHERE id=$1`, a.ID, replaced); err != nil {
 				return err
 			}
 			superseded = append(superseded, a)
@@ -169,11 +225,14 @@ func (s *Store) QueueRun(ctx context.Context, n NewRun) (run *Run, created bool,
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO runs (org_id, repository_id, pr_number, pr_title, pr_url, head_sha, base_sha, head_ref, base_ref,
 				trigger, harness, prompt, status_detail, rule_name, prompt_name, prompt_version, skill_names,
-				runner_labels, skills, model_credential_id, model_credential_name)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'waiting for a runner',$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`,
+				runner_labels, skills, model_credential_id, model_credential_name, kind, thread_comment_id,
+				reply_comment_id, conversation, owned_pr_id, asked_by)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'waiting for a runner',$13,$14,$15,$16,$17,$18,$19,$20,
+				$21,$22,$23,$24,$25,$26) RETURNING id`,
 			n.OrgID, n.RepositoryID, n.PRNumber, n.PRTitle, n.PRURL, n.HeadSHA, n.BaseSHA, n.HeadRef, n.BaseRef,
 			n.Trigger, n.Harness, n.Prompt, n.RuleName, n.PromptName, n.PromptVersion, skillNames(n.Skills),
-			nonNil(n.RunnerLabels), nonNilSkills(n.Skills), n.ModelCredentialID, n.ModelCredentialName).Scan(&id); err != nil {
+			nonNil(n.RunnerLabels), nonNilSkills(n.Skills), n.ModelCredentialID, n.ModelCredentialName,
+			n.Kind, n.ThreadCommentID, n.ReplyCommentID, n.Conversation, n.OwnedPRID, n.AskedBy).Scan(&id); err != nil {
 			return mapErr(err)
 		}
 		created = true
@@ -385,6 +444,19 @@ func (s *Store) CancelRun(ctx context.Context, orgID, id string) (*Run, error) {
 	return run, nil
 }
 
+// DeleteRun removes a run of an org with its log and findings. A run that is
+// not there yields ErrNotFound.
+func (s *Store) DeleteRun(ctx context.Context, orgID, id string) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM runs WHERE org_id=$1 AND id=$2`, orgID, id)
+	if err != nil {
+		return mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // SetRunCheck remembers the provider's status check for a run.
 func (s *Store) SetRunCheck(ctx context.Context, id, checkRunID string) error {
 	_, err := s.pool.Exec(ctx, `UPDATE runs SET check_run_id=$2 WHERE id=$1`, id, checkRunID)
@@ -404,6 +476,41 @@ func (s *Store) ListRuns(ctx context.Context, orgID, repositoryID string, limit 
 	}
 	return collectRuns(s.pool.Query(ctx, `SELECT `+runCols+runFrom+
 		`WHERE u.org_id=$1 ORDER BY u.created_at DESC LIMIT $2`, orgID, limit))
+}
+
+// PullRequestReviewed reports whether a review of the pull request was ever
+// posted, which is what there has to be before anyone can reply to it.
+func (s *Store) PullRequestReviewed(ctx context.Context, repositoryID string, prNumber int32) (bool, error) {
+	var reviewed bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runs
+		WHERE repository_id=$1 AND pr_number=$2 AND kind='review' AND review_url <> '')`,
+		repositoryID, prNumber).Scan(&reviewed)
+	return reviewed, mapErr(err)
+}
+
+// ReviewRun returns the run that posted a review, by the ID the provider gave
+// that review. This is how a comment is recognised as the reviewer's own: its
+// review is one a run posted. The link stored on the run ends in the ID.
+func (s *Store) ReviewRun(ctx context.Context, repositoryID string, prNumber int32, reviewID int64) (*Run, error) {
+	return scanRun(s.pool.QueryRow(ctx, `SELECT `+runCols+runFrom+
+		`WHERE u.repository_id=$1 AND u.pr_number=$2 AND u.kind='review'
+			AND u.review_url LIKE '%#pullrequestreview-' || $3
+		ORDER BY u.created_at DESC LIMIT 1`, repositoryID, prNumber, strconv.FormatInt(reviewID, 10)))
+}
+
+// LatestReview returns the newest review of a pull request, at headSHA when
+// that is not empty. A review counts whatever became of it.
+func (s *Store) LatestReview(ctx context.Context, repositoryID string, prNumber int32, headSHA string) (*Run, error) {
+	return scanRun(s.pool.QueryRow(ctx, `SELECT `+runCols+runFrom+
+		`WHERE u.repository_id=$1 AND u.pr_number=$2 AND u.kind='review' AND ($3='' OR u.head_sha=$3)
+		ORDER BY u.created_at DESC LIMIT 1`, repositoryID, prNumber, headSHA))
+}
+
+// SetRunOwnedPR records the pull request of the reviewer's own that a run
+// opened.
+func (s *Store) SetRunOwnedPR(ctx context.Context, runID, ownedID string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE runs SET owned_pr_id=$2 WHERE id=$1`, runID, ownedID)
+	return mapErr(err)
 }
 
 // ListFindings returns a run's findings in the order they were stored.

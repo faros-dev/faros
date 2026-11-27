@@ -32,7 +32,7 @@
     },
     {
       "name": "RunService",
-      "description": "Review runs. A run is one review of one pull request at one commit."
+      "description": "Runs. A run is one review of one pull request at one commit, a follow-up\n(the reviewer's answer to something said to it on a pull request), or an\niteration on a pull request the reviewer opened."
     },
     {
       "name": "RunnerRegistrationService"
@@ -1463,6 +1463,82 @@
         ]
       }
     },
+    "/api/v1/orgs/{org}/pull-requests": {
+      "get": {
+        "summary": "Pull requests the reviewer opened and is still looking after: those that\nare neither merged nor closed nor released.",
+        "operationId": "RunService_ListOwnedPullRequests",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListOwnedPullRequestsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "RunService"
+        ]
+      }
+    },
+    "/api/v1/orgs/{org}/pull-requests/{id}:release": {
+      "post": {
+        "summary": "Stops looking after a pull request. It stays open at the code provider;\nthe reviewer no longer pushes to it. Admins only.",
+        "operationId": "RunService_ReleaseOwnedPullRequest",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ReleaseOwnedPullRequestResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/RunServiceReleaseOwnedPullRequestBody"
+            }
+          }
+        ],
+        "tags": [
+          "RunService"
+        ]
+      }
+    },
     "/api/v1/orgs/{org}/repositories": {
       "get": {
         "operationId": "CodeProviderService_ListRepositories",
@@ -2141,6 +2217,41 @@
         "tags": [
           "RunService"
         ]
+      },
+      "delete": {
+        "summary": "Removes a run with its log and findings, stopping it first if it is\nstill queued or running. What it posted at the code provider stays.\nReplies to the comments of a removed review are no longer answered: the\nrun is how those comments are known to be the reviewer's. Admins only.",
+        "operationId": "RunService_DeleteRun",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1DeleteRunResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "RunService"
+        ]
       }
     },
     "/api/v1/orgs/{org}/runs/{id}/log": {
@@ -2235,7 +2346,7 @@
     },
     "/api/v1/orgs/{org}/runs/{id}:retry": {
       "post": {
-        "summary": "Queues a new run for the same pull request at its current head commit. Admins only.",
+        "summary": "Queues a new review of the same pull request at its current head commit.\nA follow-up cannot be retried: reply in the thread again. Admins only.",
         "operationId": "RunService_RetryRun",
         "responses": {
           "200": {
@@ -2733,7 +2844,7 @@
           "type": "string"
         },
         "kind": {
-          "$ref": "#/definitions/ModelCredentialKind"
+          "$ref": "#/definitions/v1ModelCredentialKind"
         },
         "baseUrl": {
           "type": "string"
@@ -2834,15 +2945,6 @@
       "default": "AUTH_SCHEME_UNSPECIFIED",
       "description": " - AUTH_SCHEME_API_KEY: Sent as an API key (x-api-key). What api.anthropic.com expects.\n - AUTH_SCHEME_BEARER: Sent as \"Authorization: Bearer\". What most gateways expect."
     },
-    "ModelCredentialKind": {
-      "type": "string",
-      "enum": [
-        "KIND_UNSPECIFIED",
-        "KIND_ANTHROPIC"
-      ],
-      "default": "KIND_UNSPECIFIED",
-      "description": " - KIND_ANTHROPIC: The Anthropic API, or a gateway that speaks it."
-    },
     "OrgServiceAddMemberBody": {
       "type": "object",
       "properties": {
@@ -2881,6 +2983,18 @@
         }
       }
     },
+    "OwnedPullRequestPhase": {
+      "type": "string",
+      "enum": [
+        "PHASE_UNSPECIFIED",
+        "PHASE_WORKING",
+        "PHASE_CHECKING",
+        "PHASE_READY",
+        "PHASE_STOPPED"
+      ],
+      "default": "PHASE_UNSPECIFIED",
+      "description": " - PHASE_WORKING: The reviewer is writing the change or the next iteration.\n - PHASE_CHECKING: Pushed; waiting for the checks and the review of the head commit.\n - PHASE_READY: Checks pass and the review found nothing to fix.\n - PHASE_STOPPED: The reviewer gave up. phase_detail says why. A comment from a person\non the pull request starts it again."
+    },
     "RunServiceCancelRunBody": {
       "type": "object"
     },
@@ -2896,6 +3010,9 @@
         }
       }
     },
+    "RunServiceReleaseOwnedPullRequestBody": {
+      "type": "object"
+    },
     "RunServiceRetryRunBody": {
       "type": "object"
     },
@@ -2909,7 +3026,7 @@
         "TRIGGER_COMMENT"
       ],
       "default": "TRIGGER_UNSPECIFIED",
-      "description": " - TRIGGER_WEBHOOK: A pull request was opened or updated.\n - TRIGGER_MANUAL: Started by a person.\n - TRIGGER_COMMENT: Asked for with a \"/review\" comment on the pull request."
+      "description": " - TRIGGER_WEBHOOK: A pull request was opened or updated.\n - TRIGGER_MANUAL: Started by a person.\n - TRIGGER_COMMENT: Asked for in a comment on the pull request: \"/review\", or for a\nfollow-up a reply to one of the reviewer's comments."
     },
     "googleRpcStatus": {
       "type": "object",
@@ -3196,6 +3313,9 @@
       "type": "object"
     },
     "v1DeleteRuleResponse": {
+      "type": "object"
+    },
+    "v1DeleteRunResponse": {
       "type": "object"
     },
     "v1DeleteRunnerResponse": {
@@ -3506,6 +3626,18 @@
         }
       }
     },
+    "v1ListOwnedPullRequestsResponse": {
+      "type": "object",
+      "properties": {
+        "pullRequests": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1OwnedPullRequest"
+          }
+        }
+      }
+    },
     "v1ListPromptsResponse": {
       "type": "object",
       "properties": {
@@ -3645,7 +3777,7 @@
           "type": "string"
         },
         "kind": {
-          "$ref": "#/definitions/ModelCredentialKind"
+          "$ref": "#/definitions/v1ModelCredentialKind"
         },
         "baseUrl": {
           "type": "string",
@@ -3686,6 +3818,15 @@
         }
       },
       "description": "Where a harness gets its model from when the organization does not want to\nrely on whatever each runner machine is logged in to: an API endpoint and a\nsecret. The secret is write-only: it can be set and replaced, never read.\n\nA credential is sent to the organization's own runners for the duration of a\nreview. It is not used by the server itself."
+    },
+    "v1ModelCredentialKind": {
+      "type": "string",
+      "enum": [
+        "KIND_UNSPECIFIED",
+        "KIND_ANTHROPIC"
+      ],
+      "default": "KIND_UNSPECIFIED",
+      "description": " - KIND_ANTHROPIC: The Anthropic API, or a gateway that speaks it."
     },
     "v1Org": {
       "type": "object",
@@ -3728,6 +3869,77 @@
           "description": "Largest max_concurrent_runs this instance allows."
         }
       }
+    },
+    "v1OwnedPullRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "repositoryId": {
+          "type": "string"
+        },
+        "repository": {
+          "type": "string",
+          "title": "owner/name"
+        },
+        "number": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string",
+          "description": "The branch the reviewer pushes to, and the branch it is to be merged into."
+        },
+        "baseBranch": {
+          "type": "string"
+        },
+        "headSha": {
+          "type": "string"
+        },
+        "sourcePullRequestNumber": {
+          "type": "integer",
+          "format": "int32",
+          "description": "The pull request it was asked for on, and who asked."
+        },
+        "requestedBy": {
+          "type": "string"
+        },
+        "phase": {
+          "$ref": "#/definitions/OwnedPullRequestPhase"
+        },
+        "phaseDetail": {
+          "type": "string"
+        },
+        "attempts": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Automatic iterations since a person last said something, and how many\nare made before giving up."
+        },
+        "maxAttempts": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "lastRunId": {
+          "type": "string",
+          "description": "The latest run that worked on it."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "description": "A pull request the reviewer opened because someone asked it to. The\nreviewer keeps working on it until its checks pass and its own review finds\nnothing, or until it gives up."
     },
     "v1PermissionCheck": {
       "type": "object",
@@ -3862,6 +4074,9 @@
         }
       },
       "description": "Review instructions. They say what to look for; how the harness reads the\ndiff and how it must answer are fixed by the server and cannot be changed\nfrom a prompt."
+    },
+    "v1ReleaseOwnedPullRequestResponse": {
+      "type": "object"
     },
     "v1RemoveMemberResponse": {
       "type": "object"
@@ -4066,7 +4281,7 @@
         },
         "summary": {
           "type": "string",
-          "description": "The reviewer's overall summary."
+          "description": "The reviewer's overall summary. For a follow-up, the answer it posted."
         },
         "findingCount": {
           "type": "integer",
@@ -4082,7 +4297,7 @@
         },
         "reviewUrl": {
           "type": "string",
-          "description": "Link to the posted review at the code provider."
+          "description": "Link to the posted review at the code provider. For a follow-up, to the\nposted answer."
         },
         "createdAt": {
           "type": "string",
@@ -4124,6 +4339,13 @@
         "modelCredentialName": {
           "type": "string",
           "description": "Model credential the run used. Empty means the runner's own login."
+        },
+        "kind": {
+          "$ref": "#/definitions/v1RunKind"
+        },
+        "ownedPullRequestId": {
+          "type": "string",
+          "description": "The pull request of the reviewer's own this run opened or worked on."
         }
       }
     },
@@ -4155,6 +4377,17 @@
           "description": "True when posted as a comment on the line. False when the line is not\npart of the pull request's diff, in which case the finding is listed in\nthe review summary instead."
         }
       }
+    },
+    "v1RunKind": {
+      "type": "string",
+      "enum": [
+        "KIND_UNSPECIFIED",
+        "KIND_REVIEW",
+        "KIND_FOLLOW_UP",
+        "KIND_ITERATION"
+      ],
+      "default": "KIND_UNSPECIFIED",
+      "description": " - KIND_REVIEW: A review of the pull request.\n - KIND_FOLLOW_UP: The reviewer's answer to something said to it on a pull request: a\nreply in the thread of one of its comments, or a comment that mentions\nit. It has no findings: summary holds the answer and review_url links\nto it. When the answer was to open a pull request, that pull request\nis owned_pull_request_id.\n - KIND_ITERATION: Work on a pull request the reviewer opened: fixing failed checks,\nfindings of its own review, or what people asked for there."
     },
     "v1RunLogEntry": {
       "type": "object",

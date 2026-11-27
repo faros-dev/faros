@@ -88,8 +88,14 @@ func TestManifestJSON(t *testing.T) {
 		t.Error("an active webhook should subscribe to events")
 	}
 	perms := doc["default_permissions"].(map[string]any)
-	if perms["contents"] != "read" {
-		t.Errorf("contents permission = %v, want read: the app must not be able to push", perms["contents"])
+	// The app can push, for the pull requests the reviewer is asked to open.
+	// What keeps a runner from pushing is that every token minted for one is
+	// narrowed to reading; see RepoToken and the server's clonePermissions.
+	if perms["contents"] != "write" || perms["actions"] != "read" {
+		t.Errorf("contents = %v, actions = %v; want write and read", perms["contents"], perms["actions"])
+	}
+	if _, ok := perms["workflows"]; ok {
+		t.Error("the app must not be able to change workflows")
 	}
 
 	doc = decode(base)

@@ -864,10 +864,10 @@ func TestManualRepositoriesAndPolling(t *testing.T) {
 	}
 
 	cursor := due[0].Cursor.Add(5 * time.Second)
-	if err := s.SetRepositoryPoll(ctx, repo.ID, cursor, `"etag"`, "GitHub could not be reached"); err != nil {
+	if err := s.SetRepositoryPoll(ctx, repo.ID, cursor, `"etag"`, `"lines"`, "GitHub could not be reached"); err != nil {
 		t.Fatal(err)
 	}
-	if next, err := s.RepositoryPollState(ctx, repo.ID); err != nil || !next.Cursor.Equal(cursor) || next.ETag != `"etag"` {
+	if next, err := s.RepositoryPollState(ctx, repo.ID); err != nil || !next.Cursor.Equal(cursor) || next.ETag != `"etag"` || next.ReviewETag != `"lines"` {
 		t.Errorf("after recording a poll: %+v, %v", next, err)
 	}
 
@@ -937,4 +937,216 @@ func mustID(t *testing.T, s *Store) string {
 		t.Fatal(err)
 	}
 	return id
+}
+
+func TestFollowUpsAreQueuedApartFromReviews(t *testing.T) {
+	s := testStore(t)
+	f := newFixture(t, s, "alice")
+	ctx := AsSystem(context.Background())
+	followUp := func(pr int32, thread, reply int64) (*Run, []*Run) {
+		t.Helper()
+		run, created, superseded, err := s.QueueRun(ctx, NewRun{
+			Kind: KindFollowUp, ThreadCommentID: thread, ReplyCommentID: reply,
+			OrgID: f.org.ID, RepositoryID: f.repo.ID, PRNumber: pr, HeadSHA: "sha1", BaseSHA: "base",
+			Trigger: TriggerComment, Harness: "claude-code", Prompt: "p",
+		})
+		if err != nil || !created {
+			t.Fatalf("queue a follow-up: created=%v, %v", created, err)
+		}
+		return run, superseded
+	}
+
+	review, _, _ := f.queue(t, 7, "sha1", TriggerWebhook)
+	if review.Kind != KindReview || review.ThreadCommentID != 0 {
+		t.Errorf("a review is stored as %+v", review)
+	}
+	// A follow-up does not retire the review in flight, nor one in another
+	// thread; it does retire an earlier one in its own thread.
+	first, superseded := followUp(7, 100, 101)
+	if len(superseded) != 0 || first.Kind != KindFollowUp || first.ThreadCommentID != 100 || first.ReplyCommentID != 101 {
+		t.Errorf("first follow-up = %+v, superseded %d", first, len(superseded))
+	}
+	other, superseded := followUp(7, 200, 201)
+	if len(superseded) != 0 {
+		t.Error("a follow-up retired one in another thread")
+	}
+	second, superseded := followUp(7, 100, 102)
+	if len(superseded) != 1 || superseded[0].ID != first.ID {
+		t.Errorf("a newer reply in the thread superseded %d runs", len(superseded))
+	}
+	if st, detail := f.status(t, first.ID); st != RunSuperseded || !strings.Contains(detail, "newer reply") {
+		t.Errorf("replaced follow-up is %s: %s", st, detail)
+	}
+	// A new commit replaces the review and leaves the follow-ups alone.
+	if _, _, superseded := f.queue(t, 7, "sha2", TriggerWebhook); len(superseded) != 1 || superseded[0].ID != review.ID {
+		t.Errorf("a new commit superseded %d runs", len(superseded))
+	}
+	for _, id := range []string{other.ID, second.ID} {
+		if st, _ := f.status(t, id); st != RunQueued {
+			t.Errorf("follow-up is %s after a new commit", st)
+		}
+	}
+}
+
+func TestReviewRun(t *testing.T) {
+	s := testStore(t)
+	f := newFixture(t, s, "alice")
+	ctx := AsSystem(context.Background())
+	runner := f.onlineRunner(t, "r1", 4)
+
+	if ok, err := s.PullRequestReviewed(ctx, f.repo.ID, 7); err != nil || ok {
+		t.Errorf("reviewed before any review: %v, %v", ok, err)
+	}
+	queued, _, _ := f.queue(t, 7, "sha1", TriggerWebhook)
+	run, err := s.ClaimRun(ctx, []string{runner.ID})
+	if err != nil || run == nil || run.ID != queued.ID {
+		t.Fatalf("claim: %+v, %v", run, err)
+	}
+	if ok, err := s.FinishRun(ctx, run.ID, RunSucceeded, "", "fine", "https://github.invalid/alice/repo/pull/7#pullrequestreview-555", nil); err != nil || !ok {
+		t.Fatalf("finish: %v, %v", ok, err)
+	}
+	if ok, err := s.PullRequestReviewed(ctx, f.repo.ID, 7); err != nil || !ok {
+		t.Errorf("reviewed after a review: %v, %v", ok, err)
+	}
+	if ok, _ := s.PullRequestReviewed(ctx, f.repo.ID, 8); ok {
+		t.Error("another pull request counts as reviewed")
+	}
+	if got, err := s.ReviewRun(ctx, f.repo.ID, 7, 555); err != nil || got.ID != run.ID {
+		t.Errorf("ReviewRun = %+v, %v", got, err)
+	}
+	// The whole ID has to match, on the same pull request.
+	for _, tc := range []struct {
+		pr int32
+		id int64
+	}{{7, 55}, {7, 5}, {7, 1555}, {7, 0}, {8, 555}} {
+		if _, err := s.ReviewRun(ctx, f.repo.ID, tc.pr, tc.id); err != ErrNotFound {
+			t.Errorf("ReviewRun(#%d, %d): %v, want ErrNotFound", tc.pr, tc.id, err)
+		}
+	}
+}
+
+func TestOwnedPullRequests(t *testing.T) {
+	s := testStore(t)
+	f := newFixture(t, s, "alice")
+	ctx := AsSystem(context.Background())
+	o, err := s.InsertOwnedPullRequest(ctx, &OwnedPullRequest{
+		OrgID: f.org.ID, RepositoryID: f.repo.ID, Number: 20, Title: "Fix", URL: "https://github.invalid/pr/20",
+		Branch: "reagent/pr-9-abc", BaseRef: "feature", HeadSHA: "c1", SourcePRNumber: 9, RequestedBy: "@alice",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.State != OwnedOpen || o.Phase != PhaseChecking || o.MaxAttempts != 5 || o.Repository != "alice/repo" || o.FeedbackAt != nil {
+		t.Errorf("inserted = %+v", o)
+	}
+	if got, err := s.OwnedPullRequestByNumber(ctx, f.repo.ID, 20); err != nil || got.ID != o.ID {
+		t.Errorf("by number: %+v, %v", got, err)
+	}
+	if _, err := s.OwnedPullRequestByNumber(ctx, f.repo.ID, 21); err != ErrNotFound {
+		t.Errorf("another number: %v", err)
+	}
+	claim := func() int {
+		t.Helper()
+		due, err := s.ClaimOwnedPullRequests(ctx, 30*time.Second, 5*time.Minute, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(due)
+	}
+	// Never looked at: due. Looked at just now: not due again.
+	if claim() != 1 || claim() != 0 {
+		t.Error("a new pull request is not claimed exactly once")
+	}
+	// A person's comment makes it due at once.
+	if err := s.NoteOwnedFeedback(ctx, o.ID); err != nil {
+		t.Fatal(err)
+	}
+	if claim() != 1 {
+		t.Error("a comment did not make the pull request due")
+	}
+	// An iteration that takes the comment up starts the attempts over.
+	run, _, _, err := s.QueueRun(ctx, NewRun{
+		Kind: KindIteration, OwnedPRID: &o.ID, OrgID: f.org.ID, RepositoryID: f.repo.ID, PRNumber: 20,
+		HeadSHA: "c1", BaseSHA: "base", Trigger: TriggerComment, Harness: "claude-code", Prompt: "p",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.OwnedIterationStarted(ctx, o.ID, run.ID, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetOwnedPullRequest(ctx, o.ID); got.Attempts != 1 || got.Phase != PhaseWorking || got.FeedbackAt == nil {
+		t.Errorf("after an iteration nobody asked for: %+v", got)
+	}
+	if err := s.OwnedIterationStarted(ctx, o.ID, run.ID, true, time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.GetOwnedPullRequest(ctx, o.ID)
+	if got.Attempts != 0 || got.FeedbackAt != nil || got.LastRunID == nil || *got.LastRunID != run.ID {
+		t.Errorf("after an iteration for a comment: %+v", got)
+	}
+	// A pushed commit goes back to waiting for its checks, due at once.
+	if err := s.SetOwnedHead(ctx, o.ID, "c2"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = s.GetOwnedPullRequest(ctx, o.ID); got.HeadSHA != "c2" || got.Phase != PhaseChecking || claim() != 1 {
+		t.Errorf("after a push: %+v", got)
+	}
+	// Released by a person of the org, and of no other: gone from the list.
+	other := newFixture(t, s, "bob")
+	if err := s.ReleaseOwnedPullRequest(ctx, other.org.ID, o.ID); err != ErrNotFound {
+		t.Errorf("released by another org: %v", err)
+	}
+	if err := s.ReleaseOwnedPullRequest(ctx, f.org.ID, o.ID); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := s.ListOwnedPullRequests(ctx, f.org.ID); len(list) != 0 || claim() != 0 {
+		t.Errorf("a released pull request is still looked after: %+v", list)
+	}
+	if err := s.ReleaseOwnedPullRequest(ctx, f.org.ID, o.ID); err != ErrNotFound {
+		t.Errorf("released twice: %v", err)
+	}
+}
+
+func TestDeleteRun(t *testing.T) {
+	s := testStore(t)
+	f := newFixture(t, s, "alice")
+	other := newFixture(t, s, "bob")
+	ctx := AsSystem(context.Background())
+	runner := f.onlineRunner(t, "r1", 1)
+	queued, _, _ := f.queue(t, 7, "sha1", TriggerWebhook)
+	run, err := s.ClaimRun(ctx, []string{runner.ID})
+	if err != nil || run == nil || run.ID != queued.ID {
+		t.Fatalf("claim: %+v, %v", run, err)
+	}
+	if err := s.AppendRunLog(ctx, run.ID, "phase", "started"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.FinishRun(ctx, run.ID, RunSucceeded, "", "fine", "https://github.invalid/pull/7#pullrequestreview-5",
+		[]FindingRow{{Path: "a.go", StartLine: 1, EndLine: 1, Severity: "info", Body: "b"}}); err != nil || !ok {
+		t.Fatalf("finish: %v, %v", ok, err)
+	}
+	// Only the org it belongs to can remove it.
+	if err := s.DeleteRun(ctx, other.org.ID, run.ID); err != ErrNotFound {
+		t.Errorf("removed by another org: %v", err)
+	}
+	if err := s.DeleteRun(ctx, f.org.ID, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetRun(ctx, f.org.ID, run.ID); err != ErrNotFound {
+		t.Errorf("the run after removal: %v", err)
+	}
+	// Its log and findings go with it, and its review is no longer known.
+	if log, _ := s.ListRunLog(ctx, run.ID, 0, 10); len(log) != 0 {
+		t.Errorf("log left behind: %+v", log)
+	}
+	if findings, _ := s.ListFindings(ctx, run.ID); len(findings) != 0 {
+		t.Errorf("findings left behind: %+v", findings)
+	}
+	if ok, _ := s.PullRequestReviewed(ctx, f.repo.ID, 7); ok {
+		t.Error("the pull request still counts as reviewed")
+	}
+	if err := s.DeleteRun(ctx, f.org.ID, run.ID); err != ErrNotFound {
+		t.Errorf("removed twice: %v", err)
+	}
 }

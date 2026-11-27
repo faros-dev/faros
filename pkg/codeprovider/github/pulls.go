@@ -41,7 +41,13 @@ type PullRequest struct {
 	HTMLURL string `json:"html_url"`
 	State   string `json:"state"`
 	Draft   bool   `json:"draft"`
-	Head    struct {
+	// Merged is only set when a pull request is read by itself or arrives in
+	// a webhook, not in lists.
+	Merged bool `json:"merged"`
+	Labels []struct {
+		Name string `json:"name"`
+	} `json:"labels"`
+	Head struct {
 		SHA  string `json:"sha"`
 		Ref  string `json:"ref"`
 		Repo *struct {
@@ -55,6 +61,16 @@ type PullRequest struct {
 			ID int64 `json:"id"`
 		} `json:"repo"`
 	} `json:"base"`
+}
+
+// HasLabel reports whether the pull request carries a label.
+func (p *PullRequest) HasLabel(name string) bool {
+	for _, l := range p.Labels {
+		if l.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // FromFork reports whether the pull request's commits come from a different
@@ -116,6 +132,52 @@ func (c *API) ReactToComment(ctx context.Context, repo string, commentID int64, 
 	}
 	path := fmt.Sprintf("/repos/%s/%s/comments/%d/reactions", repoPath(repo), kind, commentID)
 	return c.call(ctx, http.MethodPost, path, map[string]string{"content": content}, nil)
+}
+
+// GetReviewComment reads one comment on a line of a pull request's diff.
+func (c *API) GetReviewComment(ctx context.Context, repo string, commentID int64) (*Comment, error) {
+	var out Comment
+	if err := c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/pulls/comments/%d", repoPath(repo), commentID), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListThread returns the thread a comment on a line started: that comment and
+// the replies to it, oldest first. GitHub has no call for one thread, so this
+// reads the pull request's comments, at most maxPages pages of them.
+func (c *API) ListThread(ctx context.Context, repo string, number int, rootID int64) ([]Comment, error) {
+	var thread []Comment
+	for page := 1; page <= maxPages; page++ {
+		var batch []Comment
+		path := fmt.Sprintf("/repos/%s/pulls/%d/comments?per_page=100&page=%d", repoPath(repo), number, page)
+		if err := c.call(ctx, http.MethodGet, path, nil, &batch); err != nil {
+			return nil, err
+		}
+		for _, m := range batch {
+			if m.ID == rootID || m.InReplyToID == rootID {
+				thread = append(thread, m)
+			}
+		}
+		if len(batch) < 100 {
+			break
+		}
+	}
+	return thread, nil
+}
+
+// ReplyInThread posts a reply in the thread a comment on a line started, and
+// returns the reply's URL. rootID must be the comment that started the
+// thread: GitHub does not take replies to replies.
+func (c *API) ReplyInThread(ctx context.Context, repo string, number int, rootID int64, body string) (string, error) {
+	var out struct {
+		HTMLURL string `json:"html_url"`
+	}
+	path := fmt.Sprintf("/repos/%s/pulls/%d/comments/%d/replies", repoPath(repo), number, rootID)
+	if err := c.call(ctx, http.MethodPost, path, map[string]string{"body": body}, &out); err != nil {
+		return "", err
+	}
+	return out.HTMLURL, nil
 }
 
 // ChangedFile is one file of a pull request with its diff.

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
@@ -38,6 +39,27 @@ const reviewSchema = `{
   "required": ["summary", "findings"]
 }`
 
+// replySchema is the JSON Schema of a follow-up's answer.
+const replySchema = `{
+  "type": "object",
+  "properties": {
+    "reply": {"type": "string"}
+  },
+  "required": ["reply"]
+}`
+
+// changeSchema is replySchema for a follow-up that may change the code.
+const changeSchema = `{
+  "type": "object",
+  "properties": {
+    "reply": {"type": "string"},
+    "commit_message": {"type": "string"},
+    "pull_request_title": {"type": "string"},
+    "pull_request_body": {"type": "string"}
+  },
+  "required": ["reply", "commit_message"]
+}`
+
 // claudeCode runs Claude Code in headless mode.
 type claudeCode struct{}
 
@@ -48,12 +70,22 @@ type claudeCode struct{}
 // With sandboxSettings, for a deep dive, it may also run any command, and
 // those settings confine what a command can touch. Commands the sandbox
 // cannot hold are refused, not asked about: nobody is there to answer.
-func claudeArgs(sandboxSettings string) []string {
+//
+// schema is the JSON Schema the answer must satisfy.
+//
+// editDir, when set, is the checkout, and the harness may also edit files
+// there with its file tools: there and nowhere else, and not the repository's
+// own .git directory, whose configuration can name commands for git to run.
+func claudeArgs(schema, sandboxSettings, editDir string) []string {
+	tools := "Read,Grep,Glob,Bash"
+	if editDir != "" {
+		tools += ",Edit,Write"
+	}
 	args := []string{
 		"--print",
 		"--output-format", "stream-json",
 		"--verbose",
-		"--json-schema", reviewSchema,
+		"--json-schema", schema,
 		"--no-session-persistence",
 		// Only the user's own settings. Project settings come from the
 		// checkout, which is the pull request: they could define hooks or
@@ -61,11 +93,15 @@ func claudeArgs(sandboxSettings string) []string {
 		"--setting-sources", "user",
 		// Likewise no MCP servers from the checkout.
 		"--strict-mcp-config",
-		"--tools", "Read,Grep,Glob,Bash",
+		"--tools", tools,
 		"--allowedTools",
 		"Read", "Grep", "Glob",
 		"Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)",
 		"Bash(git status:*)", "Bash(git blame:*)", "Bash(git ls-files:*)",
+	}
+	if editDir != "" {
+		// A rule that starts with two slashes is an absolute path.
+		args = append(args, "Edit(/"+editDir+"/**)", "--disallowedTools", "Edit(/"+editDir+"/.git/**)")
 	}
 	if sandboxSettings != "" {
 		args = append(args, "--settings", sandboxSettings, "--permission-prompts", "none")
@@ -107,7 +143,8 @@ func claudeEnv(base []string, m *reagentv1.ModelAccess) []string {
 	return env
 }
 
-func (claudeCode) Review(ctx context.Context, dir, prompt string, readDirs []string, model *reagentv1.ModelAccess, box *sandbox, emit func(kind, text string)) (*reviewOutput, error) {
+func (claudeCode) Review(ctx context.Context, task harnessTask, emit func(kind, text string)) (*reviewOutput, error) {
+	dir, prompt, model, box := task.Dir, task.Prompt, task.Model, task.Box
 	bin, err := exec.LookPath(harnessBinaries[HarnessClaudeCode])
 	if err != nil {
 		return nil, errors.New("Claude Code is not installed on this runner (no `claude` on PATH)")
@@ -127,8 +164,15 @@ func (claudeCode) Review(ctx context.Context, dir, prompt string, readDirs []str
 	if box != nil {
 		settings = box.settings(env)
 	}
-	args := claudeArgs(settings)
-	for _, d := range readDirs {
+	editDir := ""
+	if task.MayEdit {
+		// Rules are matched against the real path.
+		if editDir, err = filepath.EvalSymlinks(dir); err != nil {
+			return nil, fmt.Errorf("resolve the checkout: %w", err)
+		}
+	}
+	args := claudeArgs(task.Schema, settings, editDir)
+	for _, d := range task.ReadDirs {
 		args = append(args, "--add-dir", d)
 	}
 	if model.GetModel() != "" {
@@ -233,8 +277,8 @@ func toolSummary(input json.RawMessage) string {
 	return ""
 }
 
-// parseReview reads the review from the structured output, or failing that
-// from a JSON object in the final text.
+// parseReview reads the review, or a follow-up's reply, from the structured
+// output, or failing that from a JSON object in the final text.
 func parseReview(res *claudeResult) (*reviewOutput, error) {
 	candidates := []string{}
 	if len(res.StructuredOutput) > 0 && string(res.StructuredOutput) != "null" {
@@ -245,11 +289,11 @@ func parseReview(res *claudeResult) (*reviewOutput, error) {
 	}
 	for _, c := range candidates {
 		var out reviewOutput
-		if err := json.Unmarshal([]byte(c), &out); err == nil && (out.Summary != "" || len(out.Findings) > 0) {
+		if err := json.Unmarshal([]byte(c), &out); err == nil && (out.Summary != "" || len(out.Findings) > 0 || out.Reply != nil) {
 			return &out, nil
 		}
 	}
-	return nil, errors.New("the harness did not return a review in the expected JSON shape")
+	return nil, errors.New("the harness did not return an answer in the expected JSON shape")
 }
 
 func firstNonEmptyStr(values ...string) string {

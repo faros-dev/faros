@@ -23,6 +23,66 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type OwnedPullRequest_Phase int32
+
+const (
+	OwnedPullRequest_PHASE_UNSPECIFIED OwnedPullRequest_Phase = 0
+	// The reviewer is writing the change or the next iteration.
+	OwnedPullRequest_PHASE_WORKING OwnedPullRequest_Phase = 1
+	// Pushed; waiting for the checks and the review of the head commit.
+	OwnedPullRequest_PHASE_CHECKING OwnedPullRequest_Phase = 2
+	// Checks pass and the review found nothing to fix.
+	OwnedPullRequest_PHASE_READY OwnedPullRequest_Phase = 3
+	// The reviewer gave up. phase_detail says why. A comment from a person
+	// on the pull request starts it again.
+	OwnedPullRequest_PHASE_STOPPED OwnedPullRequest_Phase = 4
+)
+
+// Enum value maps for OwnedPullRequest_Phase.
+var (
+	OwnedPullRequest_Phase_name = map[int32]string{
+		0: "PHASE_UNSPECIFIED",
+		1: "PHASE_WORKING",
+		2: "PHASE_CHECKING",
+		3: "PHASE_READY",
+		4: "PHASE_STOPPED",
+	}
+	OwnedPullRequest_Phase_value = map[string]int32{
+		"PHASE_UNSPECIFIED": 0,
+		"PHASE_WORKING":     1,
+		"PHASE_CHECKING":    2,
+		"PHASE_READY":       3,
+		"PHASE_STOPPED":     4,
+	}
+)
+
+func (x OwnedPullRequest_Phase) Enum() *OwnedPullRequest_Phase {
+	p := new(OwnedPullRequest_Phase)
+	*p = x
+	return p
+}
+
+func (x OwnedPullRequest_Phase) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (OwnedPullRequest_Phase) Descriptor() protoreflect.EnumDescriptor {
+	return file_reagent_v1_run_proto_enumTypes[0].Descriptor()
+}
+
+func (OwnedPullRequest_Phase) Type() protoreflect.EnumType {
+	return &file_reagent_v1_run_proto_enumTypes[0]
+}
+
+func (x OwnedPullRequest_Phase) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use OwnedPullRequest_Phase.Descriptor instead.
+func (OwnedPullRequest_Phase) EnumDescriptor() ([]byte, []int) {
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{0, 0}
+}
+
 type Run_Status int32
 
 const (
@@ -73,11 +133,11 @@ func (x Run_Status) String() string {
 }
 
 func (Run_Status) Descriptor() protoreflect.EnumDescriptor {
-	return file_reagent_v1_run_proto_enumTypes[0].Descriptor()
+	return file_reagent_v1_run_proto_enumTypes[1].Descriptor()
 }
 
 func (Run_Status) Type() protoreflect.EnumType {
-	return &file_reagent_v1_run_proto_enumTypes[0]
+	return &file_reagent_v1_run_proto_enumTypes[1]
 }
 
 func (x Run_Status) Number() protoreflect.EnumNumber {
@@ -86,7 +146,7 @@ func (x Run_Status) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Run_Status.Descriptor instead.
 func (Run_Status) EnumDescriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{0, 0}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{5, 0}
 }
 
 type Run_Trigger int32
@@ -98,7 +158,8 @@ const (
 	// Started by a person.
 	Run_TRIGGER_MANUAL Run_Trigger = 2
 	Run_TRIGGER_RETRY  Run_Trigger = 3
-	// Asked for with a "/review" comment on the pull request.
+	// Asked for in a comment on the pull request: "/review", or for a
+	// follow-up a reply to one of the reviewer's comments.
 	Run_TRIGGER_COMMENT Run_Trigger = 4
 )
 
@@ -131,11 +192,11 @@ func (x Run_Trigger) String() string {
 }
 
 func (Run_Trigger) Descriptor() protoreflect.EnumDescriptor {
-	return file_reagent_v1_run_proto_enumTypes[1].Descriptor()
+	return file_reagent_v1_run_proto_enumTypes[2].Descriptor()
 }
 
 func (Run_Trigger) Type() protoreflect.EnumType {
-	return &file_reagent_v1_run_proto_enumTypes[1]
+	return &file_reagent_v1_run_proto_enumTypes[2]
 }
 
 func (x Run_Trigger) Number() protoreflect.EnumNumber {
@@ -144,7 +205,432 @@ func (x Run_Trigger) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Run_Trigger.Descriptor instead.
 func (Run_Trigger) EnumDescriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{0, 1}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{5, 1}
+}
+
+type Run_Kind int32
+
+const (
+	Run_KIND_UNSPECIFIED Run_Kind = 0
+	// A review of the pull request.
+	Run_KIND_REVIEW Run_Kind = 1
+	// The reviewer's answer to something said to it on a pull request: a
+	// reply in the thread of one of its comments, or a comment that mentions
+	// it. It has no findings: summary holds the answer and review_url links
+	// to it. When the answer was to open a pull request, that pull request
+	// is owned_pull_request_id.
+	Run_KIND_FOLLOW_UP Run_Kind = 2
+	// Work on a pull request the reviewer opened: fixing failed checks,
+	// findings of its own review, or what people asked for there.
+	Run_KIND_ITERATION Run_Kind = 3
+)
+
+// Enum value maps for Run_Kind.
+var (
+	Run_Kind_name = map[int32]string{
+		0: "KIND_UNSPECIFIED",
+		1: "KIND_REVIEW",
+		2: "KIND_FOLLOW_UP",
+		3: "KIND_ITERATION",
+	}
+	Run_Kind_value = map[string]int32{
+		"KIND_UNSPECIFIED": 0,
+		"KIND_REVIEW":      1,
+		"KIND_FOLLOW_UP":   2,
+		"KIND_ITERATION":   3,
+	}
+)
+
+func (x Run_Kind) Enum() *Run_Kind {
+	p := new(Run_Kind)
+	*p = x
+	return p
+}
+
+func (x Run_Kind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Run_Kind) Descriptor() protoreflect.EnumDescriptor {
+	return file_reagent_v1_run_proto_enumTypes[3].Descriptor()
+}
+
+func (Run_Kind) Type() protoreflect.EnumType {
+	return &file_reagent_v1_run_proto_enumTypes[3]
+}
+
+func (x Run_Kind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Run_Kind.Descriptor instead.
+func (Run_Kind) EnumDescriptor() ([]byte, []int) {
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{5, 2}
+}
+
+// A pull request the reviewer opened because someone asked it to. The
+// reviewer keeps working on it until its checks pass and its own review finds
+// nothing, or until it gives up.
+type OwnedPullRequest struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Id           string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	RepositoryId string                 `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// owner/name
+	Repository string `protobuf:"bytes,3,opt,name=repository,proto3" json:"repository,omitempty"`
+	Number     int32  `protobuf:"varint,4,opt,name=number,proto3" json:"number,omitempty"`
+	Title      string `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
+	Url        string `protobuf:"bytes,6,opt,name=url,proto3" json:"url,omitempty"`
+	// The branch the reviewer pushes to, and the branch it is to be merged into.
+	Branch     string `protobuf:"bytes,7,opt,name=branch,proto3" json:"branch,omitempty"`
+	BaseBranch string `protobuf:"bytes,8,opt,name=base_branch,json=baseBranch,proto3" json:"base_branch,omitempty"`
+	HeadSha    string `protobuf:"bytes,9,opt,name=head_sha,json=headSha,proto3" json:"head_sha,omitempty"`
+	// The pull request it was asked for on, and who asked.
+	SourcePullRequestNumber int32                  `protobuf:"varint,10,opt,name=source_pull_request_number,json=sourcePullRequestNumber,proto3" json:"source_pull_request_number,omitempty"`
+	RequestedBy             string                 `protobuf:"bytes,11,opt,name=requested_by,json=requestedBy,proto3" json:"requested_by,omitempty"`
+	Phase                   OwnedPullRequest_Phase `protobuf:"varint,12,opt,name=phase,proto3,enum=reagent.v1.OwnedPullRequest_Phase" json:"phase,omitempty"`
+	PhaseDetail             string                 `protobuf:"bytes,13,opt,name=phase_detail,json=phaseDetail,proto3" json:"phase_detail,omitempty"`
+	// Automatic iterations since a person last said something, and how many
+	// are made before giving up.
+	Attempts    int32 `protobuf:"varint,14,opt,name=attempts,proto3" json:"attempts,omitempty"`
+	MaxAttempts int32 `protobuf:"varint,15,opt,name=max_attempts,json=maxAttempts,proto3" json:"max_attempts,omitempty"`
+	// The latest run that worked on it.
+	LastRunId     string                 `protobuf:"bytes,16,opt,name=last_run_id,json=lastRunId,proto3" json:"last_run_id,omitempty"`
+	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,18,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OwnedPullRequest) Reset() {
+	*x = OwnedPullRequest{}
+	mi := &file_reagent_v1_run_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OwnedPullRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OwnedPullRequest) ProtoMessage() {}
+
+func (x *OwnedPullRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_reagent_v1_run_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OwnedPullRequest.ProtoReflect.Descriptor instead.
+func (*OwnedPullRequest) Descriptor() ([]byte, []int) {
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *OwnedPullRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *OwnedPullRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *OwnedPullRequest) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *OwnedPullRequest) GetNumber() int32 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *OwnedPullRequest) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *OwnedPullRequest) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *OwnedPullRequest) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *OwnedPullRequest) GetBaseBranch() string {
+	if x != nil {
+		return x.BaseBranch
+	}
+	return ""
+}
+
+func (x *OwnedPullRequest) GetHeadSha() string {
+	if x != nil {
+		return x.HeadSha
+	}
+	return ""
+}
+
+func (x *OwnedPullRequest) GetSourcePullRequestNumber() int32 {
+	if x != nil {
+		return x.SourcePullRequestNumber
+	}
+	return 0
+}
+
+func (x *OwnedPullRequest) GetRequestedBy() string {
+	if x != nil {
+		return x.RequestedBy
+	}
+	return ""
+}
+
+func (x *OwnedPullRequest) GetPhase() OwnedPullRequest_Phase {
+	if x != nil {
+		return x.Phase
+	}
+	return OwnedPullRequest_PHASE_UNSPECIFIED
+}
+
+func (x *OwnedPullRequest) GetPhaseDetail() string {
+	if x != nil {
+		return x.PhaseDetail
+	}
+	return ""
+}
+
+func (x *OwnedPullRequest) GetAttempts() int32 {
+	if x != nil {
+		return x.Attempts
+	}
+	return 0
+}
+
+func (x *OwnedPullRequest) GetMaxAttempts() int32 {
+	if x != nil {
+		return x.MaxAttempts
+	}
+	return 0
+}
+
+func (x *OwnedPullRequest) GetLastRunId() string {
+	if x != nil {
+		return x.LastRunId
+	}
+	return ""
+}
+
+func (x *OwnedPullRequest) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *OwnedPullRequest) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+type ListOwnedPullRequestsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Org           string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListOwnedPullRequestsRequest) Reset() {
+	*x = ListOwnedPullRequestsRequest{}
+	mi := &file_reagent_v1_run_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListOwnedPullRequestsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListOwnedPullRequestsRequest) ProtoMessage() {}
+
+func (x *ListOwnedPullRequestsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_reagent_v1_run_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListOwnedPullRequestsRequest.ProtoReflect.Descriptor instead.
+func (*ListOwnedPullRequestsRequest) Descriptor() ([]byte, []int) {
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ListOwnedPullRequestsRequest) GetOrg() string {
+	if x != nil {
+		return x.Org
+	}
+	return ""
+}
+
+type ListOwnedPullRequestsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PullRequests  []*OwnedPullRequest    `protobuf:"bytes,1,rep,name=pull_requests,json=pullRequests,proto3" json:"pull_requests,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListOwnedPullRequestsResponse) Reset() {
+	*x = ListOwnedPullRequestsResponse{}
+	mi := &file_reagent_v1_run_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListOwnedPullRequestsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListOwnedPullRequestsResponse) ProtoMessage() {}
+
+func (x *ListOwnedPullRequestsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_reagent_v1_run_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListOwnedPullRequestsResponse.ProtoReflect.Descriptor instead.
+func (*ListOwnedPullRequestsResponse) Descriptor() ([]byte, []int) {
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ListOwnedPullRequestsResponse) GetPullRequests() []*OwnedPullRequest {
+	if x != nil {
+		return x.PullRequests
+	}
+	return nil
+}
+
+type ReleaseOwnedPullRequestRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Org           string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
+	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReleaseOwnedPullRequestRequest) Reset() {
+	*x = ReleaseOwnedPullRequestRequest{}
+	mi := &file_reagent_v1_run_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReleaseOwnedPullRequestRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReleaseOwnedPullRequestRequest) ProtoMessage() {}
+
+func (x *ReleaseOwnedPullRequestRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_reagent_v1_run_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReleaseOwnedPullRequestRequest.ProtoReflect.Descriptor instead.
+func (*ReleaseOwnedPullRequestRequest) Descriptor() ([]byte, []int) {
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ReleaseOwnedPullRequestRequest) GetOrg() string {
+	if x != nil {
+		return x.Org
+	}
+	return ""
+}
+
+func (x *ReleaseOwnedPullRequestRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type ReleaseOwnedPullRequestResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReleaseOwnedPullRequestResponse) Reset() {
+	*x = ReleaseOwnedPullRequestResponse{}
+	mi := &file_reagent_v1_run_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReleaseOwnedPullRequestResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReleaseOwnedPullRequestResponse) ProtoMessage() {}
+
+func (x *ReleaseOwnedPullRequestResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_reagent_v1_run_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReleaseOwnedPullRequestResponse.ProtoReflect.Descriptor instead.
+func (*ReleaseOwnedPullRequestResponse) Descriptor() ([]byte, []int) {
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{4}
 }
 
 type Run struct {
@@ -166,12 +652,13 @@ type Run struct {
 	RunnerName string `protobuf:"bytes,12,opt,name=runner_name,json=runnerName,proto3" json:"runner_name,omitempty"`
 	// claude-code | codex | opencode
 	Harness string `protobuf:"bytes,13,opt,name=harness,proto3" json:"harness,omitempty"`
-	// The reviewer's overall summary.
+	// The reviewer's overall summary. For a follow-up, the answer it posted.
 	Summary      string `protobuf:"bytes,14,opt,name=summary,proto3" json:"summary,omitempty"`
 	FindingCount int32  `protobuf:"varint,15,opt,name=finding_count,json=findingCount,proto3" json:"finding_count,omitempty"`
 	// Set by GetRun only.
 	Findings []*RunFinding `protobuf:"bytes,16,rep,name=findings,proto3" json:"findings,omitempty"`
-	// Link to the posted review at the code provider.
+	// Link to the posted review at the code provider. For a follow-up, to the
+	// posted answer.
 	ReviewUrl  string                 `protobuf:"bytes,17,opt,name=review_url,json=reviewUrl,proto3" json:"review_url,omitempty"`
 	CreatedAt  *timestamppb.Timestamp `protobuf:"bytes,18,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	StartedAt  *timestamppb.Timestamp `protobuf:"bytes,19,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
@@ -185,14 +672,17 @@ type Run struct {
 	// Labels a runner needed to take this run.
 	RunnerLabels []string `protobuf:"bytes,25,rep,name=runner_labels,json=runnerLabels,proto3" json:"runner_labels,omitempty"`
 	// Model credential the run used. Empty means the runner's own login.
-	ModelCredentialName string `protobuf:"bytes,26,opt,name=model_credential_name,json=modelCredentialName,proto3" json:"model_credential_name,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	ModelCredentialName string   `protobuf:"bytes,26,opt,name=model_credential_name,json=modelCredentialName,proto3" json:"model_credential_name,omitempty"`
+	Kind                Run_Kind `protobuf:"varint,27,opt,name=kind,proto3,enum=reagent.v1.Run_Kind" json:"kind,omitempty"`
+	// The pull request of the reviewer's own this run opened or worked on.
+	OwnedPullRequestId string `protobuf:"bytes,28,opt,name=owned_pull_request_id,json=ownedPullRequestId,proto3" json:"owned_pull_request_id,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Run) Reset() {
 	*x = Run{}
-	mi := &file_reagent_v1_run_proto_msgTypes[0]
+	mi := &file_reagent_v1_run_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -204,7 +694,7 @@ func (x *Run) String() string {
 func (*Run) ProtoMessage() {}
 
 func (x *Run) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[0]
+	mi := &file_reagent_v1_run_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -217,7 +707,7 @@ func (x *Run) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Run.ProtoReflect.Descriptor instead.
 func (*Run) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{0}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Run) GetId() string {
@@ -402,6 +892,20 @@ func (x *Run) GetModelCredentialName() string {
 	return ""
 }
 
+func (x *Run) GetKind() Run_Kind {
+	if x != nil {
+		return x.Kind
+	}
+	return Run_KIND_UNSPECIFIED
+}
+
+func (x *Run) GetOwnedPullRequestId() string {
+	if x != nil {
+		return x.OwnedPullRequestId
+	}
+	return ""
+}
+
 type RunFinding struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	Path       string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
@@ -420,7 +924,7 @@ type RunFinding struct {
 
 func (x *RunFinding) Reset() {
 	*x = RunFinding{}
-	mi := &file_reagent_v1_run_proto_msgTypes[1]
+	mi := &file_reagent_v1_run_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -432,7 +936,7 @@ func (x *RunFinding) String() string {
 func (*RunFinding) ProtoMessage() {}
 
 func (x *RunFinding) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[1]
+	mi := &file_reagent_v1_run_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -445,7 +949,7 @@ func (x *RunFinding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunFinding.ProtoReflect.Descriptor instead.
 func (*RunFinding) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{1}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *RunFinding) GetPath() string {
@@ -510,7 +1014,7 @@ type RunLogEntry struct {
 
 func (x *RunLogEntry) Reset() {
 	*x = RunLogEntry{}
-	mi := &file_reagent_v1_run_proto_msgTypes[2]
+	mi := &file_reagent_v1_run_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -522,7 +1026,7 @@ func (x *RunLogEntry) String() string {
 func (*RunLogEntry) ProtoMessage() {}
 
 func (x *RunLogEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[2]
+	mi := &file_reagent_v1_run_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -535,7 +1039,7 @@ func (x *RunLogEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunLogEntry.ProtoReflect.Descriptor instead.
 func (*RunLogEntry) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{2}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *RunLogEntry) GetSeq() int64 {
@@ -579,7 +1083,7 @@ type ListRunsRequest struct {
 
 func (x *ListRunsRequest) Reset() {
 	*x = ListRunsRequest{}
-	mi := &file_reagent_v1_run_proto_msgTypes[3]
+	mi := &file_reagent_v1_run_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -591,7 +1095,7 @@ func (x *ListRunsRequest) String() string {
 func (*ListRunsRequest) ProtoMessage() {}
 
 func (x *ListRunsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[3]
+	mi := &file_reagent_v1_run_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -604,7 +1108,7 @@ func (x *ListRunsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunsRequest.ProtoReflect.Descriptor instead.
 func (*ListRunsRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{3}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListRunsRequest) GetOrg() string {
@@ -637,7 +1141,7 @@ type ListRunsResponse struct {
 
 func (x *ListRunsResponse) Reset() {
 	*x = ListRunsResponse{}
-	mi := &file_reagent_v1_run_proto_msgTypes[4]
+	mi := &file_reagent_v1_run_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -649,7 +1153,7 @@ func (x *ListRunsResponse) String() string {
 func (*ListRunsResponse) ProtoMessage() {}
 
 func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[4]
+	mi := &file_reagent_v1_run_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -662,7 +1166,7 @@ func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunsResponse.ProtoReflect.Descriptor instead.
 func (*ListRunsResponse) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{4}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ListRunsResponse) GetRuns() []*Run {
@@ -682,7 +1186,7 @@ type GetRunRequest struct {
 
 func (x *GetRunRequest) Reset() {
 	*x = GetRunRequest{}
-	mi := &file_reagent_v1_run_proto_msgTypes[5]
+	mi := &file_reagent_v1_run_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -694,7 +1198,7 @@ func (x *GetRunRequest) String() string {
 func (*GetRunRequest) ProtoMessage() {}
 
 func (x *GetRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[5]
+	mi := &file_reagent_v1_run_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -707,7 +1211,7 @@ func (x *GetRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRunRequest.ProtoReflect.Descriptor instead.
 func (*GetRunRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{5}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *GetRunRequest) GetOrg() string {
@@ -736,7 +1240,7 @@ type ListRunLogRequest struct {
 
 func (x *ListRunLogRequest) Reset() {
 	*x = ListRunLogRequest{}
-	mi := &file_reagent_v1_run_proto_msgTypes[6]
+	mi := &file_reagent_v1_run_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -748,7 +1252,7 @@ func (x *ListRunLogRequest) String() string {
 func (*ListRunLogRequest) ProtoMessage() {}
 
 func (x *ListRunLogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[6]
+	mi := &file_reagent_v1_run_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -761,7 +1265,7 @@ func (x *ListRunLogRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunLogRequest.ProtoReflect.Descriptor instead.
 func (*ListRunLogRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{6}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ListRunLogRequest) GetOrg() string {
@@ -794,7 +1298,7 @@ type ListRunLogResponse struct {
 
 func (x *ListRunLogResponse) Reset() {
 	*x = ListRunLogResponse{}
-	mi := &file_reagent_v1_run_proto_msgTypes[7]
+	mi := &file_reagent_v1_run_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -806,7 +1310,7 @@ func (x *ListRunLogResponse) String() string {
 func (*ListRunLogResponse) ProtoMessage() {}
 
 func (x *ListRunLogResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[7]
+	mi := &file_reagent_v1_run_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -819,7 +1323,7 @@ func (x *ListRunLogResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunLogResponse.ProtoReflect.Descriptor instead.
 func (*ListRunLogResponse) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{7}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ListRunLogResponse) GetEntries() []*RunLogEntry {
@@ -840,7 +1344,7 @@ type CreateRunRequest struct {
 
 func (x *CreateRunRequest) Reset() {
 	*x = CreateRunRequest{}
-	mi := &file_reagent_v1_run_proto_msgTypes[8]
+	mi := &file_reagent_v1_run_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -852,7 +1356,7 @@ func (x *CreateRunRequest) String() string {
 func (*CreateRunRequest) ProtoMessage() {}
 
 func (x *CreateRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[8]
+	mi := &file_reagent_v1_run_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -865,7 +1369,7 @@ func (x *CreateRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRunRequest.ProtoReflect.Descriptor instead.
 func (*CreateRunRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{8}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *CreateRunRequest) GetOrg() string {
@@ -899,7 +1403,7 @@ type CancelRunRequest struct {
 
 func (x *CancelRunRequest) Reset() {
 	*x = CancelRunRequest{}
-	mi := &file_reagent_v1_run_proto_msgTypes[9]
+	mi := &file_reagent_v1_run_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -911,7 +1415,7 @@ func (x *CancelRunRequest) String() string {
 func (*CancelRunRequest) ProtoMessage() {}
 
 func (x *CancelRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[9]
+	mi := &file_reagent_v1_run_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -924,7 +1428,7 @@ func (x *CancelRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRunRequest.ProtoReflect.Descriptor instead.
 func (*CancelRunRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{9}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *CancelRunRequest) GetOrg() string {
@@ -941,6 +1445,94 @@ func (x *CancelRunRequest) GetId() string {
 	return ""
 }
 
+type DeleteRunRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Org           string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
+	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteRunRequest) Reset() {
+	*x = DeleteRunRequest{}
+	mi := &file_reagent_v1_run_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteRunRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteRunRequest) ProtoMessage() {}
+
+func (x *DeleteRunRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_reagent_v1_run_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteRunRequest.ProtoReflect.Descriptor instead.
+func (*DeleteRunRequest) Descriptor() ([]byte, []int) {
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *DeleteRunRequest) GetOrg() string {
+	if x != nil {
+		return x.Org
+	}
+	return ""
+}
+
+func (x *DeleteRunRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type DeleteRunResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteRunResponse) Reset() {
+	*x = DeleteRunResponse{}
+	mi := &file_reagent_v1_run_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteRunResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteRunResponse) ProtoMessage() {}
+
+func (x *DeleteRunResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_reagent_v1_run_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteRunResponse.ProtoReflect.Descriptor instead.
+func (*DeleteRunResponse) Descriptor() ([]byte, []int) {
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{16}
+}
+
 type RetryRunRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Org           string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
@@ -951,7 +1543,7 @@ type RetryRunRequest struct {
 
 func (x *RetryRunRequest) Reset() {
 	*x = RetryRunRequest{}
-	mi := &file_reagent_v1_run_proto_msgTypes[10]
+	mi := &file_reagent_v1_run_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -963,7 +1555,7 @@ func (x *RetryRunRequest) String() string {
 func (*RetryRunRequest) ProtoMessage() {}
 
 func (x *RetryRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[10]
+	mi := &file_reagent_v1_run_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -976,7 +1568,7 @@ func (x *RetryRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryRunRequest.ProtoReflect.Descriptor instead.
 func (*RetryRunRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{10}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RetryRunRequest) GetOrg() string {
@@ -998,8 +1590,46 @@ var File_reagent_v1_run_proto protoreflect.FileDescriptor
 const file_reagent_v1_run_proto_rawDesc = "" +
 	"\n" +
 	"\x14reagent/v1/run.proto\x12\n" +
-	"reagent.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17reagent/v1/runner.proto\"\x94\n" +
+	"reagent.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17reagent/v1/runner.proto\"\xf8\x05\n" +
+	"\x10OwnedPullRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
+	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1e\n" +
 	"\n" +
+	"repository\x18\x03 \x01(\tR\n" +
+	"repository\x12\x16\n" +
+	"\x06number\x18\x04 \x01(\x05R\x06number\x12\x14\n" +
+	"\x05title\x18\x05 \x01(\tR\x05title\x12\x10\n" +
+	"\x03url\x18\x06 \x01(\tR\x03url\x12\x16\n" +
+	"\x06branch\x18\a \x01(\tR\x06branch\x12\x1f\n" +
+	"\vbase_branch\x18\b \x01(\tR\n" +
+	"baseBranch\x12\x19\n" +
+	"\bhead_sha\x18\t \x01(\tR\aheadSha\x12;\n" +
+	"\x1asource_pull_request_number\x18\n" +
+	" \x01(\x05R\x17sourcePullRequestNumber\x12!\n" +
+	"\frequested_by\x18\v \x01(\tR\vrequestedBy\x128\n" +
+	"\x05phase\x18\f \x01(\x0e2\".reagent.v1.OwnedPullRequest.PhaseR\x05phase\x12!\n" +
+	"\fphase_detail\x18\r \x01(\tR\vphaseDetail\x12\x1a\n" +
+	"\battempts\x18\x0e \x01(\x05R\battempts\x12!\n" +
+	"\fmax_attempts\x18\x0f \x01(\x05R\vmaxAttempts\x12\x1e\n" +
+	"\vlast_run_id\x18\x10 \x01(\tR\tlastRunId\x129\n" +
+	"\n" +
+	"created_at\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
+	"\n" +
+	"updated_at\x18\x12 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"i\n" +
+	"\x05Phase\x12\x15\n" +
+	"\x11PHASE_UNSPECIFIED\x10\x00\x12\x11\n" +
+	"\rPHASE_WORKING\x10\x01\x12\x12\n" +
+	"\x0ePHASE_CHECKING\x10\x02\x12\x0f\n" +
+	"\vPHASE_READY\x10\x03\x12\x11\n" +
+	"\rPHASE_STOPPED\x10\x04\"0\n" +
+	"\x1cListOwnedPullRequestsRequest\x12\x10\n" +
+	"\x03org\x18\x01 \x01(\tR\x03org\"b\n" +
+	"\x1dListOwnedPullRequestsResponse\x12A\n" +
+	"\rpull_requests\x18\x01 \x03(\v2\x1c.reagent.v1.OwnedPullRequestR\fpullRequests\"B\n" +
+	"\x1eReleaseOwnedPullRequestRequest\x12\x10\n" +
+	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"!\n" +
+	"\x1fReleaseOwnedPullRequestResponse\"\xc8\v\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1e\n" +
@@ -1036,7 +1666,9 @@ const file_reagent_v1_run_proto_rawDesc = "" +
 	"\vskill_names\x18\x18 \x03(\tR\n" +
 	"skillNames\x12#\n" +
 	"\rrunner_labels\x18\x19 \x03(\tR\frunnerLabels\x122\n" +
-	"\x15model_credential_name\x18\x1a \x01(\tR\x13modelCredentialName\"\x9d\x01\n" +
+	"\x15model_credential_name\x18\x1a \x01(\tR\x13modelCredentialName\x12(\n" +
+	"\x04kind\x18\x1b \x01(\x0e2\x14.reagent.v1.Run.KindR\x04kind\x121\n" +
+	"\x15owned_pull_request_id\x18\x1c \x01(\tR\x12ownedPullRequestId\"\x9d\x01\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rSTATUS_QUEUED\x10\x01\x12\x12\n" +
@@ -1050,7 +1682,12 @@ const file_reagent_v1_run_proto_rawDesc = "" +
 	"\x0fTRIGGER_WEBHOOK\x10\x01\x12\x12\n" +
 	"\x0eTRIGGER_MANUAL\x10\x02\x12\x11\n" +
 	"\rTRIGGER_RETRY\x10\x03\x12\x13\n" +
-	"\x0fTRIGGER_COMMENT\x10\x04\"\xe0\x01\n" +
+	"\x0fTRIGGER_COMMENT\x10\x04\"U\n" +
+	"\x04Kind\x12\x14\n" +
+	"\x10KIND_UNSPECIFIED\x10\x00\x12\x0f\n" +
+	"\vKIND_REVIEW\x10\x01\x12\x12\n" +
+	"\x0eKIND_FOLLOW_UP\x10\x02\x12\x12\n" +
+	"\x0eKIND_ITERATION\x10\x03\"\xe0\x01\n" +
 	"\n" +
 	"RunFinding\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
@@ -1090,10 +1727,14 @@ const file_reagent_v1_run_proto_rawDesc = "" +
 	"\x13pull_request_number\x18\x03 \x01(\x05R\x11pullRequestNumber\"4\n" +
 	"\x10CancelRunRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id\"3\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"4\n" +
+	"\x10DeleteRunRequest\x12\x10\n" +
+	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"\x13\n" +
+	"\x11DeleteRunResponse\"3\n" +
 	"\x0fRetryRunRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id2\xfc\x04\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id2\xb4\b\n" +
 	"\n" +
 	"RunService\x12f\n" +
 	"\bListRuns\x12\x1b.reagent.v1.ListRunsRequest\x1a\x1c.reagent.v1.ListRunsResponse\"\x1f\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/orgs/{org}/runs\x12Z\n" +
@@ -1102,7 +1743,10 @@ const file_reagent_v1_run_proto_rawDesc = "" +
 	"ListRunLog\x12\x1d.reagent.v1.ListRunLogRequest\x1a\x1e.reagent.v1.ListRunLogResponse\"(\x82\xd3\xe4\x93\x02\"\x12 /api/v1/orgs/{org}/runs/{id}/log\x12^\n" +
 	"\tCreateRun\x12\x1c.reagent.v1.CreateRunRequest\x1a\x0f.reagent.v1.Run\"\"\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/orgs/{org}/runs\x12j\n" +
 	"\tCancelRun\x12\x1c.reagent.v1.CancelRunRequest\x1a\x0f.reagent.v1.Run\".\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/orgs/{org}/runs/{id}:cancel\x12g\n" +
-	"\bRetryRun\x12\x1b.reagent.v1.RetryRunRequest\x1a\x0f.reagent.v1.Run\"-\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/orgs/{org}/runs/{id}:retryB:Z8github.com/railgrid/reagent/api/gen/reagent/v1;reagentv1b\x06proto3"
+	"\bRetryRun\x12\x1b.reagent.v1.RetryRunRequest\x1a\x0f.reagent.v1.Run\"-\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/orgs/{org}/runs/{id}:retry\x12n\n" +
+	"\tDeleteRun\x12\x1c.reagent.v1.DeleteRunRequest\x1a\x1d.reagent.v1.DeleteRunResponse\"$\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/orgs/{org}/runs/{id}\x12\x96\x01\n" +
+	"\x15ListOwnedPullRequests\x12(.reagent.v1.ListOwnedPullRequestsRequest\x1a).reagent.v1.ListOwnedPullRequestsResponse\"(\x82\xd3\xe4\x93\x02\"\x12 /api/v1/orgs/{org}/pull-requests\x12\xac\x01\n" +
+	"\x17ReleaseOwnedPullRequest\x12*.reagent.v1.ReleaseOwnedPullRequestRequest\x1a+.reagent.v1.ReleaseOwnedPullRequestResponse\"8\x82\xd3\xe4\x93\x022:\x01*\"-/api/v1/orgs/{org}/pull-requests/{id}:releaseB:Z8github.com/railgrid/reagent/api/gen/reagent/v1;reagentv1b\x06proto3"
 
 var (
 	file_reagent_v1_run_proto_rawDescOnce sync.Once
@@ -1116,53 +1760,73 @@ func file_reagent_v1_run_proto_rawDescGZIP() []byte {
 	return file_reagent_v1_run_proto_rawDescData
 }
 
-var file_reagent_v1_run_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_reagent_v1_run_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_reagent_v1_run_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_reagent_v1_run_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_reagent_v1_run_proto_goTypes = []any{
-	(Run_Status)(0),               // 0: reagent.v1.Run.Status
-	(Run_Trigger)(0),              // 1: reagent.v1.Run.Trigger
-	(*Run)(nil),                   // 2: reagent.v1.Run
-	(*RunFinding)(nil),            // 3: reagent.v1.RunFinding
-	(*RunLogEntry)(nil),           // 4: reagent.v1.RunLogEntry
-	(*ListRunsRequest)(nil),       // 5: reagent.v1.ListRunsRequest
-	(*ListRunsResponse)(nil),      // 6: reagent.v1.ListRunsResponse
-	(*GetRunRequest)(nil),         // 7: reagent.v1.GetRunRequest
-	(*ListRunLogRequest)(nil),     // 8: reagent.v1.ListRunLogRequest
-	(*ListRunLogResponse)(nil),    // 9: reagent.v1.ListRunLogResponse
-	(*CreateRunRequest)(nil),      // 10: reagent.v1.CreateRunRequest
-	(*CancelRunRequest)(nil),      // 11: reagent.v1.CancelRunRequest
-	(*RetryRunRequest)(nil),       // 12: reagent.v1.RetryRunRequest
-	(*timestamppb.Timestamp)(nil), // 13: google.protobuf.Timestamp
-	(Finding_Severity)(0),         // 14: reagent.v1.Finding.Severity
+	(OwnedPullRequest_Phase)(0),             // 0: reagent.v1.OwnedPullRequest.Phase
+	(Run_Status)(0),                         // 1: reagent.v1.Run.Status
+	(Run_Trigger)(0),                        // 2: reagent.v1.Run.Trigger
+	(Run_Kind)(0),                           // 3: reagent.v1.Run.Kind
+	(*OwnedPullRequest)(nil),                // 4: reagent.v1.OwnedPullRequest
+	(*ListOwnedPullRequestsRequest)(nil),    // 5: reagent.v1.ListOwnedPullRequestsRequest
+	(*ListOwnedPullRequestsResponse)(nil),   // 6: reagent.v1.ListOwnedPullRequestsResponse
+	(*ReleaseOwnedPullRequestRequest)(nil),  // 7: reagent.v1.ReleaseOwnedPullRequestRequest
+	(*ReleaseOwnedPullRequestResponse)(nil), // 8: reagent.v1.ReleaseOwnedPullRequestResponse
+	(*Run)(nil),                             // 9: reagent.v1.Run
+	(*RunFinding)(nil),                      // 10: reagent.v1.RunFinding
+	(*RunLogEntry)(nil),                     // 11: reagent.v1.RunLogEntry
+	(*ListRunsRequest)(nil),                 // 12: reagent.v1.ListRunsRequest
+	(*ListRunsResponse)(nil),                // 13: reagent.v1.ListRunsResponse
+	(*GetRunRequest)(nil),                   // 14: reagent.v1.GetRunRequest
+	(*ListRunLogRequest)(nil),               // 15: reagent.v1.ListRunLogRequest
+	(*ListRunLogResponse)(nil),              // 16: reagent.v1.ListRunLogResponse
+	(*CreateRunRequest)(nil),                // 17: reagent.v1.CreateRunRequest
+	(*CancelRunRequest)(nil),                // 18: reagent.v1.CancelRunRequest
+	(*DeleteRunRequest)(nil),                // 19: reagent.v1.DeleteRunRequest
+	(*DeleteRunResponse)(nil),               // 20: reagent.v1.DeleteRunResponse
+	(*RetryRunRequest)(nil),                 // 21: reagent.v1.RetryRunRequest
+	(*timestamppb.Timestamp)(nil),           // 22: google.protobuf.Timestamp
+	(Finding_Severity)(0),                   // 23: reagent.v1.Finding.Severity
 }
 var file_reagent_v1_run_proto_depIdxs = []int32{
-	1,  // 0: reagent.v1.Run.trigger:type_name -> reagent.v1.Run.Trigger
-	0,  // 1: reagent.v1.Run.status:type_name -> reagent.v1.Run.Status
-	3,  // 2: reagent.v1.Run.findings:type_name -> reagent.v1.RunFinding
-	13, // 3: reagent.v1.Run.created_at:type_name -> google.protobuf.Timestamp
-	13, // 4: reagent.v1.Run.started_at:type_name -> google.protobuf.Timestamp
-	13, // 5: reagent.v1.Run.finished_at:type_name -> google.protobuf.Timestamp
-	14, // 6: reagent.v1.RunFinding.severity:type_name -> reagent.v1.Finding.Severity
-	13, // 7: reagent.v1.RunLogEntry.created_at:type_name -> google.protobuf.Timestamp
-	2,  // 8: reagent.v1.ListRunsResponse.runs:type_name -> reagent.v1.Run
-	4,  // 9: reagent.v1.ListRunLogResponse.entries:type_name -> reagent.v1.RunLogEntry
-	5,  // 10: reagent.v1.RunService.ListRuns:input_type -> reagent.v1.ListRunsRequest
-	7,  // 11: reagent.v1.RunService.GetRun:input_type -> reagent.v1.GetRunRequest
-	8,  // 12: reagent.v1.RunService.ListRunLog:input_type -> reagent.v1.ListRunLogRequest
-	10, // 13: reagent.v1.RunService.CreateRun:input_type -> reagent.v1.CreateRunRequest
-	11, // 14: reagent.v1.RunService.CancelRun:input_type -> reagent.v1.CancelRunRequest
-	12, // 15: reagent.v1.RunService.RetryRun:input_type -> reagent.v1.RetryRunRequest
-	6,  // 16: reagent.v1.RunService.ListRuns:output_type -> reagent.v1.ListRunsResponse
-	2,  // 17: reagent.v1.RunService.GetRun:output_type -> reagent.v1.Run
-	9,  // 18: reagent.v1.RunService.ListRunLog:output_type -> reagent.v1.ListRunLogResponse
-	2,  // 19: reagent.v1.RunService.CreateRun:output_type -> reagent.v1.Run
-	2,  // 20: reagent.v1.RunService.CancelRun:output_type -> reagent.v1.Run
-	2,  // 21: reagent.v1.RunService.RetryRun:output_type -> reagent.v1.Run
-	16, // [16:22] is the sub-list for method output_type
-	10, // [10:16] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	0,  // 0: reagent.v1.OwnedPullRequest.phase:type_name -> reagent.v1.OwnedPullRequest.Phase
+	22, // 1: reagent.v1.OwnedPullRequest.created_at:type_name -> google.protobuf.Timestamp
+	22, // 2: reagent.v1.OwnedPullRequest.updated_at:type_name -> google.protobuf.Timestamp
+	4,  // 3: reagent.v1.ListOwnedPullRequestsResponse.pull_requests:type_name -> reagent.v1.OwnedPullRequest
+	2,  // 4: reagent.v1.Run.trigger:type_name -> reagent.v1.Run.Trigger
+	1,  // 5: reagent.v1.Run.status:type_name -> reagent.v1.Run.Status
+	10, // 6: reagent.v1.Run.findings:type_name -> reagent.v1.RunFinding
+	22, // 7: reagent.v1.Run.created_at:type_name -> google.protobuf.Timestamp
+	22, // 8: reagent.v1.Run.started_at:type_name -> google.protobuf.Timestamp
+	22, // 9: reagent.v1.Run.finished_at:type_name -> google.protobuf.Timestamp
+	3,  // 10: reagent.v1.Run.kind:type_name -> reagent.v1.Run.Kind
+	23, // 11: reagent.v1.RunFinding.severity:type_name -> reagent.v1.Finding.Severity
+	22, // 12: reagent.v1.RunLogEntry.created_at:type_name -> google.protobuf.Timestamp
+	9,  // 13: reagent.v1.ListRunsResponse.runs:type_name -> reagent.v1.Run
+	11, // 14: reagent.v1.ListRunLogResponse.entries:type_name -> reagent.v1.RunLogEntry
+	12, // 15: reagent.v1.RunService.ListRuns:input_type -> reagent.v1.ListRunsRequest
+	14, // 16: reagent.v1.RunService.GetRun:input_type -> reagent.v1.GetRunRequest
+	15, // 17: reagent.v1.RunService.ListRunLog:input_type -> reagent.v1.ListRunLogRequest
+	17, // 18: reagent.v1.RunService.CreateRun:input_type -> reagent.v1.CreateRunRequest
+	18, // 19: reagent.v1.RunService.CancelRun:input_type -> reagent.v1.CancelRunRequest
+	21, // 20: reagent.v1.RunService.RetryRun:input_type -> reagent.v1.RetryRunRequest
+	19, // 21: reagent.v1.RunService.DeleteRun:input_type -> reagent.v1.DeleteRunRequest
+	5,  // 22: reagent.v1.RunService.ListOwnedPullRequests:input_type -> reagent.v1.ListOwnedPullRequestsRequest
+	7,  // 23: reagent.v1.RunService.ReleaseOwnedPullRequest:input_type -> reagent.v1.ReleaseOwnedPullRequestRequest
+	13, // 24: reagent.v1.RunService.ListRuns:output_type -> reagent.v1.ListRunsResponse
+	9,  // 25: reagent.v1.RunService.GetRun:output_type -> reagent.v1.Run
+	16, // 26: reagent.v1.RunService.ListRunLog:output_type -> reagent.v1.ListRunLogResponse
+	9,  // 27: reagent.v1.RunService.CreateRun:output_type -> reagent.v1.Run
+	9,  // 28: reagent.v1.RunService.CancelRun:output_type -> reagent.v1.Run
+	9,  // 29: reagent.v1.RunService.RetryRun:output_type -> reagent.v1.Run
+	20, // 30: reagent.v1.RunService.DeleteRun:output_type -> reagent.v1.DeleteRunResponse
+	6,  // 31: reagent.v1.RunService.ListOwnedPullRequests:output_type -> reagent.v1.ListOwnedPullRequestsResponse
+	8,  // 32: reagent.v1.RunService.ReleaseOwnedPullRequest:output_type -> reagent.v1.ReleaseOwnedPullRequestResponse
+	24, // [24:33] is the sub-list for method output_type
+	15, // [15:24] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_reagent_v1_run_proto_init() }
@@ -1176,8 +1840,8 @@ func file_reagent_v1_run_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_reagent_v1_run_proto_rawDesc), len(file_reagent_v1_run_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   11,
+			NumEnums:      4,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

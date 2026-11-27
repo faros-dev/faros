@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -137,5 +138,59 @@ func TestRateLimited(t *testing.T) {
 		if limited != tc.limited || !retryAt.Equal(tc.retryAt) {
 			t.Errorf("%s: %v, %s; want %v, %s", tc.name, limited, retryAt, tc.limited, tc.retryAt)
 		}
+	}
+}
+
+func TestThreads(t *testing.T) {
+	var asked []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/acme/app/pulls/comments", func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Query().Get("since"))
+		fmt.Fprint(w, `[{"id":7,"body":"is it?","in_reply_to_id":5,"user":{"login":"alice","type":"User"},
+			"html_url":"https://github.com/acme/app/pull/9#discussion_r7","updated_at":"2026-01-02T03:06:00Z"}]`)
+	})
+	mux.HandleFunc("GET /repos/acme/app/pulls/comments/5", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"id":5,"body":"nil is not handled","pull_request_review_id":80,"path":"a.go","line":null,
+			"original_line":12,"original_start_line":10,"diff_hunk":"@@ -1 +1 @@"}`)
+	})
+	mux.HandleFunc("GET /repos/acme/app/pulls/9/comments", func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("page") {
+		case "1":
+			items := []string{`{"id":5,"body":"nil is not handled"}`, `{"id":6,"body":"elsewhere","in_reply_to_id":4}`}
+			for i := len(items); i < 100; i++ {
+				items = append(items, fmt.Sprintf(`{"id":%d,"body":"other"}`, 1000+i))
+			}
+			fmt.Fprint(w, "["+strings.Join(items, ",")+"]")
+		default:
+			fmt.Fprint(w, `[{"id":7,"body":"is it?","in_reply_to_id":5}]`)
+		}
+	})
+	mux.HandleFunc("POST /repos/acme/app/pulls/9/comments/5/replies", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if string(body) != `{"body":"it is"}` {
+			t.Errorf("reply posted as %s", body)
+		}
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprint(w, `{"html_url":"https://github.com/acme/app/pull/9#discussion_r8"}`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	api := &API{APIURL: srv.URL, Token: "t"}
+	ctx := context.Background()
+
+	comments, _, err := api.ListReviewCommentsSince(ctx, "acme/app", time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), "")
+	if err != nil || len(comments) != 1 || comments[0].InReplyToID != 5 || comments[0].PullNumber() != 9 || asked[0] != "2026-01-02T03:04:05Z" {
+		t.Fatalf("comments on lines: %+v, %v (asked since %q)", comments, err, asked)
+	}
+	root, err := api.GetReviewComment(ctx, "acme/app", 5)
+	if err != nil || root.ReviewID != 80 || root.Path != "a.go" || root.Line != 0 || root.OriginalLine != 12 || root.OriginalStartLine != 10 {
+		t.Fatalf("root = %+v, %v", root, err)
+	}
+	thread, err := api.ListThread(ctx, "acme/app", 9, 5)
+	if err != nil || len(thread) != 2 || thread[0].ID != 5 || thread[1].ID != 7 {
+		t.Fatalf("thread = %+v, %v", thread, err)
+	}
+	if url, err := api.ReplyInThread(ctx, "acme/app", 9, 5, "it is"); err != nil || !strings.HasSuffix(url, "#discussion_r8") {
+		t.Errorf("reply: %q, %v", url, err)
 	}
 }

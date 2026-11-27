@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, type FindingSeverity, type Run, type RunFinding, type RunLogEntry } from "../api";
 import { ApiError, errorMessage } from "../api/client";
-import { ErrorBanner, Loading } from "../components/ui";
-import { isActive, runDuration, RunStatusBadge, shortSha, triggerLabel, useNow } from "../lib/runs";
+import { ConfirmButton, ErrorBanner, Loading } from "../components/ui";
+import { isActive, isFollowUp, kindLabel, runDuration, RunStatusBadge, shortSha, triggerLabel, useNow } from "../lib/runs";
 import { formatDateTime } from "../lib/time";
 import { useLoad } from "../lib/useLoad";
 import { useOrg } from "../lib/useOrg";
@@ -220,6 +220,16 @@ function RunView({ id }: { id: string }) {
     }
   }
 
+  async function remove() {
+    setActionError(undefined);
+    try {
+      await api.deleteRun(org.slug, id);
+      navigate(runsPath);
+    } catch (err) {
+      setActionError(`Could not remove the run: ${errorMessage(err)}`);
+    }
+  }
+
   if (run.loading) return <Loading label="Loading run" />;
   if (data === null) {
     return (
@@ -239,7 +249,11 @@ function RunView({ id }: { id: string }) {
   const title = `${data.repository ?? ""} #${data.pullRequestNumber ?? ""}`;
   const duration = runDuration(data, now);
   const findings = data.findings ?? [];
-  const showDetail = data.statusDetail && (data.status === "STATUS_QUEUED" || data.status === "STATUS_FAILED");
+  const followUp = isFollowUp(data);
+  // A follow-up that succeeded without posting says why: nothing was asked of the reviewer.
+  const showDetail =
+    data.statusDetail &&
+    (data.status === "STATUS_QUEUED" || data.status === "STATUS_FAILED" || (followUp && data.status === "STATUS_SUCCEEDED"));
 
   return (
     <>
@@ -262,7 +276,7 @@ function RunView({ id }: { id: string }) {
         <div className="page-actions">
           {data.reviewUrl && (
             <a className="btn" href={data.reviewUrl} target="_blank" rel="noreferrer">
-              View review on GitHub
+              {followUp ? "View reply on GitHub" : "View review on GitHub"}
             </a>
           )}
           {canManage && active && (
@@ -270,10 +284,20 @@ function RunView({ id }: { id: string }) {
               {busy === "cancel" ? "Cancelling…" : "Cancel"}
             </button>
           )}
-          {canManage && !active && (
+          {canManage && !active && !followUp && (
             <button type="button" className="btn" disabled={busy !== undefined} onClick={() => void retry()}>
               {busy === "retry" ? "Starting…" : "Retry"}
             </button>
+          )}
+          {canManage && (
+            <ConfirmButton
+              label="Remove"
+              confirmLabel={
+                active ? "Stop and remove" : followUp ? "Remove (the reply stays on GitHub)" : "Remove (what was posted stays on GitHub)"
+              }
+              onConfirm={remove}
+              disabled={busy !== undefined}
+            />
           )}
         </div>
       </header>
@@ -292,7 +316,8 @@ function RunView({ id }: { id: string }) {
         </div>
         <dl className="facts">
           <Fact label="Commit">{data.headSha ? <code title={data.headSha}>{shortSha(data.headSha)}</code> : "—"}</Fact>
-          <Fact label="Trigger">{triggerLabel(data.trigger)}</Fact>
+          <Fact label="Kind">{kindLabel(data)}</Fact>
+          <Fact label="Trigger">{triggerLabel(data)}</Fact>
           <Fact label="Runner">{data.runnerName || "—"}</Fact>
           <Fact label="Harness">{data.harness || "—"}</Fact>
           <Fact label="Rule">{data.ruleName || "Built-in"}</Fact>
@@ -333,8 +358,8 @@ function RunView({ id }: { id: string }) {
 
       {data.summary && (
         <>
-          <h2 className="section-title">Summary</h2>
-          <section className="panel" aria-label="Summary">
+          <h2 className="section-title">{followUp ? "Reply" : "Summary"}</h2>
+          <section className="panel" aria-label={followUp ? "Reply" : "Summary"}>
             <p className="prose">{data.summary}</p>
           </section>
         </>
@@ -348,7 +373,7 @@ function RunView({ id }: { id: string }) {
           <Findings findings={findings} />
         </>
       )}
-      {data.status === "STATUS_SUCCEEDED" && findings.length === 0 && (
+      {data.status === "STATUS_SUCCEEDED" && findings.length === 0 && !followUp && (
         <p className="empty-inline">The review reported no findings.</p>
       )}
 

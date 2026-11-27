@@ -61,8 +61,7 @@ message JobAssignment {
   // Rendered prompt.
   string prompt = 7;
   repeated SkillBundle skills = 8;
-  // Conversation so far, for comment follow-ups.
-  repeated ThreadMessage thread = 9;
+  reserved 9;
   int64 timeout_seconds = 10;
   // Ref on the remote that contains head_sha, such as refs/pull/7/head.
   string head_ref = 11;
@@ -74,6 +73,22 @@ message JobAssignment {
   // The harness may run commands in the checkout, sandboxed; see
   // Runner.deep_dive.
   bool deep_dive = 15;
+  // What the harness is asked to produce. Unset means a review.
+  JobKind kind = 16;
+  // The harness may edit files in the checkout, and the result carries what
+  // it changed. The runner never pushes: it has no credentials to. The
+  // control plane turns the changes into a commit.
+  bool may_change = 17;
+}
+
+enum JobKind {
+  JOB_KIND_UNSPECIFIED = 0;
+  // Review the pull request: the result carries a summary and findings.
+  JOB_KIND_REVIEW = 1;
+  // Answer something said to the reviewer on a pull request: the prompt
+  // carries what was said and the result carries the reply. With may_change
+  // the answer can also be a change to the code.
+  JOB_KIND_FOLLOW_UP = 2;
 }
 
 // A model endpoint and the secret for it, for the duration of one run.
@@ -101,11 +116,6 @@ message SkillFile {
   bytes content = 2;
 }
 
-message ThreadMessage {
-  string author = 1;
-  string body = 2;
-}
-
 message RunMessage {
   int64 seq = 1;
   oneof msg {
@@ -126,6 +136,32 @@ message RunResult {
   string summary = 2;
   repeated Finding findings = 3;
   string error = 4;
+  // The answer of a follow-up, in the code provider's Markdown. Empty when
+  // the reviewer found nothing in the thread that was addressed to it.
+  string reply = 5;
+  // What the harness changed in the checkout, when may_change was set and
+  // the harness says the change is meant to be kept. Empty otherwise.
+  Change change = 6;
+}
+
+// A change to the checked-out commit, to become one commit.
+message Change {
+  string commit_message = 1;
+  // Title and description for a pull request made from the change. Empty
+  // when the change goes onto a pull request that exists.
+  string pull_request_title = 2;
+  string pull_request_body = 3;
+  repeated FileChange files = 4;
+}
+
+message FileChange {
+  // Path in the repository, with forward slashes.
+  string path = 1;
+  // The file's new content. For a symbolic link, its target.
+  bytes content = 2;
+  bool deleted = 3;
+  // Git file mode: 100644, 100755, or 120000 for a symbolic link.
+  string mode = 4;
 }
 
 message Finding {

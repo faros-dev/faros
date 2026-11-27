@@ -46,8 +46,8 @@ func (c *API) GetRepository(ctx context.Context, fullName string) (*Repository, 
 	return &r, nil
 }
 
-// PullNumber returns the number of the pull request a conversation comment is
-// on, or 0 when it is on an issue or cannot be told.
+// PullNumber returns the number of the pull request a comment is on, or 0
+// when it is on an issue or cannot be told.
 func (c *Comment) PullNumber() int {
 	u, err := url.Parse(c.HTMLURL)
 	if err != nil {
@@ -76,9 +76,22 @@ const commentPages = 10
 // nothing changed, GitHub answers without counting the request against the
 // rate limit and this returns ErrNotModified.
 func (c *API) ListCommentsSince(ctx context.Context, repo string, since time.Time, etag string) (comments []Comment, newETag string, err error) {
+	return c.listCommentsSince(ctx, repo, "issues", since, etag)
+}
+
+// ListReviewCommentsSince is ListCommentsSince for the comments on lines of
+// the diffs of a repository's pull requests, which is where a reviewer's
+// comments are replied to.
+func (c *API) ListReviewCommentsSince(ctx context.Context, repo string, since time.Time, etag string) (comments []Comment, newETag string, err error) {
+	return c.listCommentsSince(ctx, repo, "pulls", since, etag)
+}
+
+// listCommentsSince reads one of a repository's two comment lists: kind is
+// "issues" for conversation comments and "pulls" for comments on lines.
+func (c *API) listCommentsSince(ctx context.Context, repo, kind string, since time.Time, etag string) (comments []Comment, newETag string, err error) {
 	query := "sort=updated&direction=asc&per_page=100&since=" + url.QueryEscape(since.UTC().Format(time.RFC3339))
 	for page := 1; page <= commentPages; page++ {
-		target := fmt.Sprintf("%s/repos/%s/issues/comments?%s&page=%d", c.APIURL, repoPath(repo), query, page)
+		target := fmt.Sprintf("%s/repos/%s/%s/comments?%s&page=%d", c.APIURL, repoPath(repo), kind, query, page)
 		var headers map[string]string
 		if page == 1 && etag != "" {
 			headers = map[string]string{"If-None-Match": etag}

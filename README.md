@@ -239,11 +239,12 @@ ordinary GitHub account instead:
 GitHub sends no webhooks for these repositories, so nothing is reviewed on its
 own. A review starts when one of the named people comments `/review` or
 `@<account> review` on a pull request, or from **Review a pull request** on
-the Runs page. Reviews are posted as the account, without a status check,
+the Runs page. The same people can reply to the reviewer's comments to
+[ask about them](#ask-the-reviewer-about-one-of-its-comments). Reviews are posted as the account, without a status check,
 since only apps can set one.
 
 Comments are read once a minute unless the account's **Edit** form says
-otherwise. Each repository with new comments costs one request per check
+otherwise. Each repository with new comments costs one or two requests per check
 against the token's rate limit, which the account shares with everything else
 that uses it. When GitHub rate limits the token, reagent waits until the limit
 lifts and then checks half as often, each time it happens. The account's card
@@ -267,6 +268,114 @@ start a review this way, and the comment gets an 👀 reaction when the review i
 queued. A review asked for like this also runs on drafts, on pull requests from
 forks, and when a rule would skip the pull request. It replaces a review of the
 same pull request that is still queued or running.
+
+### Ask the reviewer about one of its comments
+
+Reply to a comment the reviewer left on a line, in that comment's thread:
+
+```
+load() never returns nil, see its doc comment. Is this still a problem?
+```
+
+The reviewer answers in the same thread. It checks out the pull request as it
+is now, reads the whole thread and checks before it answers: it withdraws a
+comment that turns out to be wrong, confirms a fix or says what is left, and
+explains or shows the code when asked how. On a runner with deep dive switched
+on it can also build and run things to settle the question. Reply again to go
+on; each answer sees everything said before it.
+
+- Any reply in the reviewer's thread is taken as addressed to it, unless the
+  reply starts by mentioning someone else (`@alice what do you think?`).
+- The same people who can ask for a review can ask: those with write access
+  to the repository, or with a GitHub account, the logins named on it. Replies
+  from anyone else are part of what the reviewer reads but do not start it.
+- The reply gets an 👀 reaction when the answer is queued. If the answer cannot
+  be produced, the thread says so.
+- Only comments on lines can be replied to this way. Findings listed in the
+  review's summary have no thread.
+- Each answer is a run on the Runs page, of the kind follow-up, with its log.
+  It does not replace or wait for a review of the same pull request. A second
+  reply in a thread replaces an answer to the first that has not been posted.
+
+The reviewer can also be addressed on the pull request's conversation, by a
+comment that starts with a mention of it: the app's name (`@reagent-dev why
+was this flagged?`), or the account's login with a GitHub user. It answers
+there. This is how to ask about findings that are only in the summary.
+
+### Ask the reviewer to open a pull request
+
+Ask in either place, in your own words:
+
+```
+@reagent-dev can you open a follow-up PR for this?
+```
+
+The reviewer makes the change and opens a pull request with it, then says so
+where it was asked. The new pull request is stacked on the one it was asked
+on: it targets that pull request's branch and shows only the fix, and GitHub
+moves it to the base branch when the first one merges. When the first one
+comes from a fork, or is already merged or closed, the new one targets the base
+branch.
+
+The pull request is the reviewer's own, and it looks after it until someone
+merges or closes it. The **Pull requests** page lists them while they are
+open:
+
+- When a check on it fails, the reviewer reads the failure and pushes a fix.
+  It reads check runs and commit statuses, so GitHub Actions and Prow both
+  count, and it reads the end of the failed job's log: from GitHub for
+  GitHub Actions, and for Prow from where the job's link on GitHub leads,
+  when that is public (below).
+- Every commit it pushes is reviewed like any pull request, and it fixes what
+  that review marks as an error or a warning.
+- A comment on a line of it, or one on the conversation that starts with a
+  mention of the reviewer, from someone who may ask, is taken as a request for
+  a change.
+- When the checks pass and the review has nothing to fix, it says the pull
+  request is ready. Merging is for a person.
+- After five iterations nobody asked for it stops and says what is still
+  failing. So does an iteration that finds nothing it could change. A
+  person's comment starts it again, with the count back at zero.
+- **Release** on the page tells the reviewer to stop looking after one. The
+  pull request stays open on GitHub.
+
+What to know before relying on it:
+
+- The GitHub App needs more than a review does: **contents: write** to push,
+  **actions: read** for logs, **statuses: read** for commit statuses. An app
+  created before this has to be given them on GitHub, and whoever installed
+  it has to accept the change. The GitHub Apps page shows what is missing.
+- Runners still never get a token that can push. The reviewer edits files in
+  a checkout on the runner; the server writes the commit through GitHub's
+  API. Without deep dive the reviewer cannot build or test its change, so
+  the pull request's checks are the first to run it.
+- It does not change anything under `.github/workflows`, and a change larger
+  than 300 files or 3 MB is refused.
+- Whether CI runs on a pull request opened by the app is up to the CI. Prow
+  wants `/ok-to-test` from a member for an author it does not know; until
+  then the Pull requests page says that is what it is waiting for. Adding the
+  app's bot to Prow's trusted users avoids it.
+
+#### Prow
+
+Prow's `tide` status is not treated as a check: it is pending until someone
+approves.
+
+For a failed Prow job the reviewer is given the end of the job's log. The
+link the job has on GitHub is taken to be public, as it is for open source
+projects, and the log is read from where it leads: Deck's `/log` for the job,
+or `build-log.txt` in the bucket when the logs are on Google Cloud Storage.
+Nothing needs setting up. The server reads only over https and only from
+addresses on the public internet, so a link cannot make it read from its own
+network.
+
+A Prow behind a login does not serve the log this way. The reviewer is then
+given the job's name and what Prow said about it, and has to find the failure
+from the code, which a runner with deep dive does by running what the job
+runs. Deck serves a log while the job's pod exists, about a day by default;
+the reviewer asks within a minute of the failure.
+- With a GitHub user, the account has to be able to push to the repository.
+  Pushing to a fork of it is not done.
 
 ## CLI
 

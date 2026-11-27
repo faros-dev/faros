@@ -21,6 +21,59 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type JobKind int32
+
+const (
+	JobKind_JOB_KIND_UNSPECIFIED JobKind = 0
+	// Review the pull request: the result carries a summary and findings.
+	JobKind_JOB_KIND_REVIEW JobKind = 1
+	// Answer something said to the reviewer on a pull request: the prompt
+	// carries what was said and the result carries the reply. With may_change
+	// the answer can also be a change to the code.
+	JobKind_JOB_KIND_FOLLOW_UP JobKind = 2
+)
+
+// Enum value maps for JobKind.
+var (
+	JobKind_name = map[int32]string{
+		0: "JOB_KIND_UNSPECIFIED",
+		1: "JOB_KIND_REVIEW",
+		2: "JOB_KIND_FOLLOW_UP",
+	}
+	JobKind_value = map[string]int32{
+		"JOB_KIND_UNSPECIFIED": 0,
+		"JOB_KIND_REVIEW":      1,
+		"JOB_KIND_FOLLOW_UP":   2,
+	}
+)
+
+func (x JobKind) Enum() *JobKind {
+	p := new(JobKind)
+	*p = x
+	return p
+}
+
+func (x JobKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (JobKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_reagent_v1_runner_proto_enumTypes[0].Descriptor()
+}
+
+func (JobKind) Type() protoreflect.EnumType {
+	return &file_reagent_v1_runner_proto_enumTypes[0]
+}
+
+func (x JobKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use JobKind.Descriptor instead.
+func (JobKind) EnumDescriptor() ([]byte, []int) {
+	return file_reagent_v1_runner_proto_rawDescGZIP(), []int{0}
+}
+
 type Finding_Severity int32
 
 const (
@@ -57,11 +110,11 @@ func (x Finding_Severity) String() string {
 }
 
 func (Finding_Severity) Descriptor() protoreflect.EnumDescriptor {
-	return file_reagent_v1_runner_proto_enumTypes[0].Descriptor()
+	return file_reagent_v1_runner_proto_enumTypes[1].Descriptor()
 }
 
 func (Finding_Severity) Type() protoreflect.EnumType {
-	return &file_reagent_v1_runner_proto_enumTypes[0]
+	return &file_reagent_v1_runner_proto_enumTypes[1]
 }
 
 func (x Finding_Severity) Number() protoreflect.EnumNumber {
@@ -70,7 +123,7 @@ func (x Finding_Severity) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Finding_Severity.Descriptor instead.
 func (Finding_Severity) EnumDescriptor() ([]byte, []int) {
-	return file_reagent_v1_runner_proto_rawDescGZIP(), []int{12, 0}
+	return file_reagent_v1_runner_proto_rawDescGZIP(), []int{13, 0}
 }
 
 type RegisterRequest struct {
@@ -334,11 +387,9 @@ type JobAssignment struct {
 	// claude-code | codex | opencode
 	Harness string `protobuf:"bytes,6,opt,name=harness,proto3" json:"harness,omitempty"`
 	// Rendered prompt.
-	Prompt string         `protobuf:"bytes,7,opt,name=prompt,proto3" json:"prompt,omitempty"`
-	Skills []*SkillBundle `protobuf:"bytes,8,rep,name=skills,proto3" json:"skills,omitempty"`
-	// Conversation so far, for comment follow-ups.
-	Thread         []*ThreadMessage `protobuf:"bytes,9,rep,name=thread,proto3" json:"thread,omitempty"`
-	TimeoutSeconds int64            `protobuf:"varint,10,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`
+	Prompt         string         `protobuf:"bytes,7,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	Skills         []*SkillBundle `protobuf:"bytes,8,rep,name=skills,proto3" json:"skills,omitempty"`
+	TimeoutSeconds int64          `protobuf:"varint,10,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`
 	// Ref on the remote that contains head_sha, such as refs/pull/7/head.
 	HeadRef string `protobuf:"bytes,11,opt,name=head_ref,json=headRef,proto3" json:"head_ref,omitempty"`
 	// Branch the pull request targets.
@@ -347,7 +398,13 @@ type JobAssignment struct {
 	Model *ModelAccess `protobuf:"bytes,13,opt,name=model,proto3" json:"model,omitempty"`
 	// The harness may run commands in the checkout, sandboxed; see
 	// Runner.deep_dive.
-	DeepDive      bool `protobuf:"varint,15,opt,name=deep_dive,json=deepDive,proto3" json:"deep_dive,omitempty"`
+	DeepDive bool `protobuf:"varint,15,opt,name=deep_dive,json=deepDive,proto3" json:"deep_dive,omitempty"`
+	// What the harness is asked to produce. Unset means a review.
+	Kind JobKind `protobuf:"varint,16,opt,name=kind,proto3,enum=reagent.v1.JobKind" json:"kind,omitempty"`
+	// The harness may edit files in the checkout, and the result carries what
+	// it changed. The runner never pushes: it has no credentials to. The
+	// control plane turns the changes into a commit.
+	MayChange     bool `protobuf:"varint,17,opt,name=may_change,json=mayChange,proto3" json:"may_change,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -438,13 +495,6 @@ func (x *JobAssignment) GetSkills() []*SkillBundle {
 	return nil
 }
 
-func (x *JobAssignment) GetThread() []*ThreadMessage {
-	if x != nil {
-		return x.Thread
-	}
-	return nil
-}
-
 func (x *JobAssignment) GetTimeoutSeconds() int64 {
 	if x != nil {
 		return x.TimeoutSeconds
@@ -476,6 +526,20 @@ func (x *JobAssignment) GetModel() *ModelAccess {
 func (x *JobAssignment) GetDeepDive() bool {
 	if x != nil {
 		return x.DeepDive
+	}
+	return false
+}
+
+func (x *JobAssignment) GetKind() JobKind {
+	if x != nil {
+		return x.Kind
+	}
+	return JobKind_JOB_KIND_UNSPECIFIED
+}
+
+func (x *JobAssignment) GetMayChange() bool {
+	if x != nil {
+		return x.MayChange
 	}
 	return false
 }
@@ -674,58 +738,6 @@ func (x *SkillFile) GetContent() []byte {
 	return nil
 }
 
-type ThreadMessage struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Author        string                 `protobuf:"bytes,1,opt,name=author,proto3" json:"author,omitempty"`
-	Body          string                 `protobuf:"bytes,2,opt,name=body,proto3" json:"body,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ThreadMessage) Reset() {
-	*x = ThreadMessage{}
-	mi := &file_reagent_v1_runner_proto_msgTypes[8]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ThreadMessage) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ThreadMessage) ProtoMessage() {}
-
-func (x *ThreadMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_runner_proto_msgTypes[8]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ThreadMessage.ProtoReflect.Descriptor instead.
-func (*ThreadMessage) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_runner_proto_rawDescGZIP(), []int{8}
-}
-
-func (x *ThreadMessage) GetAuthor() string {
-	if x != nil {
-		return x.Author
-	}
-	return ""
-}
-
-func (x *ThreadMessage) GetBody() string {
-	if x != nil {
-		return x.Body
-	}
-	return ""
-}
-
 type RunMessage struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Seq   int64                  `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`
@@ -740,7 +752,7 @@ type RunMessage struct {
 
 func (x *RunMessage) Reset() {
 	*x = RunMessage{}
-	mi := &file_reagent_v1_runner_proto_msgTypes[9]
+	mi := &file_reagent_v1_runner_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -752,7 +764,7 @@ func (x *RunMessage) String() string {
 func (*RunMessage) ProtoMessage() {}
 
 func (x *RunMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_runner_proto_msgTypes[9]
+	mi := &file_reagent_v1_runner_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -765,7 +777,7 @@ func (x *RunMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunMessage.ProtoReflect.Descriptor instead.
 func (*RunMessage) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_runner_proto_rawDescGZIP(), []int{9}
+	return file_reagent_v1_runner_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *RunMessage) GetSeq() int64 {
@@ -828,7 +840,7 @@ type RunEvent struct {
 
 func (x *RunEvent) Reset() {
 	*x = RunEvent{}
-	mi := &file_reagent_v1_runner_proto_msgTypes[10]
+	mi := &file_reagent_v1_runner_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -840,7 +852,7 @@ func (x *RunEvent) String() string {
 func (*RunEvent) ProtoMessage() {}
 
 func (x *RunEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_runner_proto_msgTypes[10]
+	mi := &file_reagent_v1_runner_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -853,7 +865,7 @@ func (x *RunEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunEvent.ProtoReflect.Descriptor instead.
 func (*RunEvent) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_runner_proto_rawDescGZIP(), []int{10}
+	return file_reagent_v1_runner_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *RunEvent) GetKind() string {
@@ -871,18 +883,24 @@ func (x *RunEvent) GetText() string {
 }
 
 type RunResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RunId         string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	Summary       string                 `protobuf:"bytes,2,opt,name=summary,proto3" json:"summary,omitempty"`
-	Findings      []*Finding             `protobuf:"bytes,3,rep,name=findings,proto3" json:"findings,omitempty"`
-	Error         string                 `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	RunId    string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	Summary  string                 `protobuf:"bytes,2,opt,name=summary,proto3" json:"summary,omitempty"`
+	Findings []*Finding             `protobuf:"bytes,3,rep,name=findings,proto3" json:"findings,omitempty"`
+	Error    string                 `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
+	// The answer of a follow-up, in the code provider's Markdown. Empty when
+	// the reviewer found nothing in the thread that was addressed to it.
+	Reply string `protobuf:"bytes,5,opt,name=reply,proto3" json:"reply,omitempty"`
+	// What the harness changed in the checkout, when may_change was set and
+	// the harness says the change is meant to be kept. Empty otherwise.
+	Change        *Change `protobuf:"bytes,6,opt,name=change,proto3" json:"change,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RunResult) Reset() {
 	*x = RunResult{}
-	mi := &file_reagent_v1_runner_proto_msgTypes[11]
+	mi := &file_reagent_v1_runner_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -894,7 +912,7 @@ func (x *RunResult) String() string {
 func (*RunResult) ProtoMessage() {}
 
 func (x *RunResult) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_runner_proto_msgTypes[11]
+	mi := &file_reagent_v1_runner_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -907,7 +925,7 @@ func (x *RunResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunResult.ProtoReflect.Descriptor instead.
 func (*RunResult) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_runner_proto_rawDescGZIP(), []int{11}
+	return file_reagent_v1_runner_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *RunResult) GetRunId() string {
@@ -938,6 +956,162 @@ func (x *RunResult) GetError() string {
 	return ""
 }
 
+func (x *RunResult) GetReply() string {
+	if x != nil {
+		return x.Reply
+	}
+	return ""
+}
+
+func (x *RunResult) GetChange() *Change {
+	if x != nil {
+		return x.Change
+	}
+	return nil
+}
+
+// A change to the checked-out commit, to become one commit.
+type Change struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CommitMessage string                 `protobuf:"bytes,1,opt,name=commit_message,json=commitMessage,proto3" json:"commit_message,omitempty"`
+	// Title and description for a pull request made from the change. Empty
+	// when the change goes onto a pull request that exists.
+	PullRequestTitle string        `protobuf:"bytes,2,opt,name=pull_request_title,json=pullRequestTitle,proto3" json:"pull_request_title,omitempty"`
+	PullRequestBody  string        `protobuf:"bytes,3,opt,name=pull_request_body,json=pullRequestBody,proto3" json:"pull_request_body,omitempty"`
+	Files            []*FileChange `protobuf:"bytes,4,rep,name=files,proto3" json:"files,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *Change) Reset() {
+	*x = Change{}
+	mi := &file_reagent_v1_runner_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Change) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Change) ProtoMessage() {}
+
+func (x *Change) ProtoReflect() protoreflect.Message {
+	mi := &file_reagent_v1_runner_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Change.ProtoReflect.Descriptor instead.
+func (*Change) Descriptor() ([]byte, []int) {
+	return file_reagent_v1_runner_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *Change) GetCommitMessage() string {
+	if x != nil {
+		return x.CommitMessage
+	}
+	return ""
+}
+
+func (x *Change) GetPullRequestTitle() string {
+	if x != nil {
+		return x.PullRequestTitle
+	}
+	return ""
+}
+
+func (x *Change) GetPullRequestBody() string {
+	if x != nil {
+		return x.PullRequestBody
+	}
+	return ""
+}
+
+func (x *Change) GetFiles() []*FileChange {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+type FileChange struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Path in the repository, with forward slashes.
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// The file's new content. For a symbolic link, its target.
+	Content []byte `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
+	Deleted bool   `protobuf:"varint,3,opt,name=deleted,proto3" json:"deleted,omitempty"`
+	// Git file mode: 100644, 100755, or 120000 for a symbolic link.
+	Mode          string `protobuf:"bytes,4,opt,name=mode,proto3" json:"mode,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileChange) Reset() {
+	*x = FileChange{}
+	mi := &file_reagent_v1_runner_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileChange) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileChange) ProtoMessage() {}
+
+func (x *FileChange) ProtoReflect() protoreflect.Message {
+	mi := &file_reagent_v1_runner_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileChange.ProtoReflect.Descriptor instead.
+func (*FileChange) Descriptor() ([]byte, []int) {
+	return file_reagent_v1_runner_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *FileChange) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *FileChange) GetContent() []byte {
+	if x != nil {
+		return x.Content
+	}
+	return nil
+}
+
+func (x *FileChange) GetDeleted() bool {
+	if x != nil {
+		return x.Deleted
+	}
+	return false
+}
+
+func (x *FileChange) GetMode() string {
+	if x != nil {
+		return x.Mode
+	}
+	return ""
+}
+
 type Finding struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Path      string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
@@ -953,7 +1127,7 @@ type Finding struct {
 
 func (x *Finding) Reset() {
 	*x = Finding{}
-	mi := &file_reagent_v1_runner_proto_msgTypes[12]
+	mi := &file_reagent_v1_runner_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -965,7 +1139,7 @@ func (x *Finding) String() string {
 func (*Finding) ProtoMessage() {}
 
 func (x *Finding) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_runner_proto_msgTypes[12]
+	mi := &file_reagent_v1_runner_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -978,7 +1152,7 @@ func (x *Finding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Finding.ProtoReflect.Descriptor instead.
 func (*Finding) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_runner_proto_rawDescGZIP(), []int{12}
+	return file_reagent_v1_runner_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Finding) GetPath() string {
@@ -1034,7 +1208,7 @@ type AttachRequest struct {
 
 func (x *AttachRequest) Reset() {
 	*x = AttachRequest{}
-	mi := &file_reagent_v1_runner_proto_msgTypes[13]
+	mi := &file_reagent_v1_runner_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1046,7 +1220,7 @@ func (x *AttachRequest) String() string {
 func (*AttachRequest) ProtoMessage() {}
 
 func (x *AttachRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_runner_proto_msgTypes[13]
+	mi := &file_reagent_v1_runner_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1059,7 +1233,7 @@ func (x *AttachRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachRequest.ProtoReflect.Descriptor instead.
 func (*AttachRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_runner_proto_rawDescGZIP(), []int{13}
+	return file_reagent_v1_runner_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *AttachRequest) GetRunId() string {
@@ -1085,7 +1259,7 @@ type CancelRequest struct {
 
 func (x *CancelRequest) Reset() {
 	*x = CancelRequest{}
-	mi := &file_reagent_v1_runner_proto_msgTypes[14]
+	mi := &file_reagent_v1_runner_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1097,7 +1271,7 @@ func (x *CancelRequest) String() string {
 func (*CancelRequest) ProtoMessage() {}
 
 func (x *CancelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_runner_proto_msgTypes[14]
+	mi := &file_reagent_v1_runner_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1110,7 +1284,7 @@ func (x *CancelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRequest.ProtoReflect.Descriptor instead.
 func (*CancelRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_runner_proto_rawDescGZIP(), []int{14}
+	return file_reagent_v1_runner_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *CancelRequest) GetRunId() string {
@@ -1128,7 +1302,7 @@ type CancelResponse struct {
 
 func (x *CancelResponse) Reset() {
 	*x = CancelResponse{}
-	mi := &file_reagent_v1_runner_proto_msgTypes[15]
+	mi := &file_reagent_v1_runner_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1140,7 +1314,7 @@ func (x *CancelResponse) String() string {
 func (*CancelResponse) ProtoMessage() {}
 
 func (x *CancelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_runner_proto_msgTypes[15]
+	mi := &file_reagent_v1_runner_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1153,7 +1327,7 @@ func (x *CancelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelResponse.ProtoReflect.Descriptor instead.
 func (*CancelResponse) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_runner_proto_rawDescGZIP(), []int{15}
+	return file_reagent_v1_runner_proto_rawDescGZIP(), []int{16}
 }
 
 var File_reagent_v1_runner_proto protoreflect.FileDescriptor
@@ -1183,7 +1357,7 @@ const file_reagent_v1_runner_proto_rawDesc = "" +
 	"\x02os\x18\x04 \x01(\tR\x02os\x12\x12\n" +
 	"\x04arch\x18\x05 \x01(\tR\x04arch\x12\x1f\n" +
 	"\vactive_runs\x18\x06 \x01(\x05R\n" +
-	"activeRuns\"\xdd\x03\n" +
+	"activeRuns\"\xf8\x03\n" +
 	"\rJobAssignment\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1b\n" +
 	"\tclone_url\x18\x02 \x01(\tR\bcloneUrl\x12\x19\n" +
@@ -1192,14 +1366,17 @@ const file_reagent_v1_runner_proto_rawDesc = "" +
 	"\tgit_token\x18\x05 \x01(\tR\bgitToken\x12\x18\n" +
 	"\aharness\x18\x06 \x01(\tR\aharness\x12\x16\n" +
 	"\x06prompt\x18\a \x01(\tR\x06prompt\x12/\n" +
-	"\x06skills\x18\b \x03(\v2\x17.reagent.v1.SkillBundleR\x06skills\x121\n" +
-	"\x06thread\x18\t \x03(\v2\x19.reagent.v1.ThreadMessageR\x06thread\x12'\n" +
+	"\x06skills\x18\b \x03(\v2\x17.reagent.v1.SkillBundleR\x06skills\x12'\n" +
 	"\x0ftimeout_seconds\x18\n" +
 	" \x01(\x03R\x0etimeoutSeconds\x12\x19\n" +
 	"\bhead_ref\x18\v \x01(\tR\aheadRef\x12\x19\n" +
 	"\bbase_ref\x18\f \x01(\tR\abaseRef\x12-\n" +
 	"\x05model\x18\r \x01(\v2\x17.reagent.v1.ModelAccessR\x05model\x12\x1b\n" +
-	"\tdeep_dive\x18\x0f \x01(\bR\bdeepDiveJ\x04\b\x0e\x10\x0f\"\x8b\x01\n" +
+	"\tdeep_dive\x18\x0f \x01(\bR\bdeepDive\x12'\n" +
+	"\x04kind\x18\x10 \x01(\x0e2\x13.reagent.v1.JobKindR\x04kind\x12\x1d\n" +
+	"\n" +
+	"may_change\x18\x11 \x01(\bR\tmayChangeJ\x04\b\t\x10\n" +
+	"J\x04\b\x0e\x10\x0f\"\x8b\x01\n" +
 	"\vModelAccess\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x19\n" +
 	"\bbase_url\x18\x02 \x01(\tR\abaseUrl\x12\x16\n" +
@@ -1213,10 +1390,7 @@ const file_reagent_v1_runner_proto_rawDesc = "" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\"9\n" +
 	"\tSkillFile\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n" +
-	"\acontent\x18\x02 \x01(\fR\acontent\";\n" +
-	"\rThreadMessage\x12\x16\n" +
-	"\x06author\x18\x01 \x01(\tR\x06author\x12\x12\n" +
-	"\x04body\x18\x02 \x01(\tR\x04body\"\x84\x01\n" +
+	"\acontent\x18\x02 \x01(\fR\acontent\"\x84\x01\n" +
 	"\n" +
 	"RunMessage\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x03R\x03seq\x12,\n" +
@@ -1225,12 +1399,25 @@ const file_reagent_v1_runner_proto_rawDesc = "" +
 	"\x03msg\"2\n" +
 	"\bRunEvent\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text\"\x83\x01\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"\xc5\x01\n" +
 	"\tRunResult\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x12/\n" +
 	"\bfindings\x18\x03 \x03(\v2\x13.reagent.v1.FindingR\bfindings\x12\x14\n" +
-	"\x05error\x18\x04 \x01(\tR\x05error\"\xa8\x02\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\x12\x14\n" +
+	"\x05reply\x18\x05 \x01(\tR\x05reply\x12*\n" +
+	"\x06change\x18\x06 \x01(\v2\x12.reagent.v1.ChangeR\x06change\"\xb7\x01\n" +
+	"\x06Change\x12%\n" +
+	"\x0ecommit_message\x18\x01 \x01(\tR\rcommitMessage\x12,\n" +
+	"\x12pull_request_title\x18\x02 \x01(\tR\x10pullRequestTitle\x12*\n" +
+	"\x11pull_request_body\x18\x03 \x01(\tR\x0fpullRequestBody\x12,\n" +
+	"\x05files\x18\x04 \x03(\v2\x16.reagent.v1.FileChangeR\x05files\"h\n" +
+	"\n" +
+	"FileChange\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n" +
+	"\acontent\x18\x02 \x01(\fR\acontent\x12\x18\n" +
+	"\adeleted\x18\x03 \x01(\bR\adeleted\x12\x12\n" +
+	"\x04mode\x18\x04 \x01(\tR\x04mode\"\xa8\x02\n" +
 	"\aFinding\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
 	"\n" +
@@ -1251,7 +1438,11 @@ const file_reagent_v1_runner_proto_rawDesc = "" +
 	"\tafter_seq\x18\x02 \x01(\x03R\bafterSeq\"&\n" +
 	"\rCancelRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\x10\n" +
-	"\x0eCancelResponse2b\n" +
+	"\x0eCancelResponse*P\n" +
+	"\aJobKind\x12\x18\n" +
+	"\x14JOB_KIND_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fJOB_KIND_REVIEW\x10\x01\x12\x16\n" +
+	"\x12JOB_KIND_FOLLOW_UP\x10\x022b\n" +
 	"\x19RunnerRegistrationService\x12E\n" +
 	"\bRegister\x12\x1b.reagent.v1.RegisterRequest\x1a\x1c.reagent.v1.RegisterResponse2\x88\x02\n" +
 	"\rRunnerService\x127\n" +
@@ -1272,51 +1463,55 @@ func file_reagent_v1_runner_proto_rawDescGZIP() []byte {
 	return file_reagent_v1_runner_proto_rawDescData
 }
 
-var file_reagent_v1_runner_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_reagent_v1_runner_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_reagent_v1_runner_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_reagent_v1_runner_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_reagent_v1_runner_proto_goTypes = []any{
-	(Finding_Severity)(0),    // 0: reagent.v1.Finding.Severity
-	(*RegisterRequest)(nil),  // 1: reagent.v1.RegisterRequest
-	(*RegisterResponse)(nil), // 2: reagent.v1.RegisterResponse
-	(*InfoRequest)(nil),      // 3: reagent.v1.InfoRequest
-	(*RunnerInfo)(nil),       // 4: reagent.v1.RunnerInfo
-	(*JobAssignment)(nil),    // 5: reagent.v1.JobAssignment
-	(*ModelAccess)(nil),      // 6: reagent.v1.ModelAccess
-	(*SkillBundle)(nil),      // 7: reagent.v1.SkillBundle
-	(*SkillFile)(nil),        // 8: reagent.v1.SkillFile
-	(*ThreadMessage)(nil),    // 9: reagent.v1.ThreadMessage
+	(JobKind)(0),             // 0: reagent.v1.JobKind
+	(Finding_Severity)(0),    // 1: reagent.v1.Finding.Severity
+	(*RegisterRequest)(nil),  // 2: reagent.v1.RegisterRequest
+	(*RegisterResponse)(nil), // 3: reagent.v1.RegisterResponse
+	(*InfoRequest)(nil),      // 4: reagent.v1.InfoRequest
+	(*RunnerInfo)(nil),       // 5: reagent.v1.RunnerInfo
+	(*JobAssignment)(nil),    // 6: reagent.v1.JobAssignment
+	(*ModelAccess)(nil),      // 7: reagent.v1.ModelAccess
+	(*SkillBundle)(nil),      // 8: reagent.v1.SkillBundle
+	(*SkillFile)(nil),        // 9: reagent.v1.SkillFile
 	(*RunMessage)(nil),       // 10: reagent.v1.RunMessage
 	(*RunEvent)(nil),         // 11: reagent.v1.RunEvent
 	(*RunResult)(nil),        // 12: reagent.v1.RunResult
-	(*Finding)(nil),          // 13: reagent.v1.Finding
-	(*AttachRequest)(nil),    // 14: reagent.v1.AttachRequest
-	(*CancelRequest)(nil),    // 15: reagent.v1.CancelRequest
-	(*CancelResponse)(nil),   // 16: reagent.v1.CancelResponse
+	(*Change)(nil),           // 13: reagent.v1.Change
+	(*FileChange)(nil),       // 14: reagent.v1.FileChange
+	(*Finding)(nil),          // 15: reagent.v1.Finding
+	(*AttachRequest)(nil),    // 16: reagent.v1.AttachRequest
+	(*CancelRequest)(nil),    // 17: reagent.v1.CancelRequest
+	(*CancelResponse)(nil),   // 18: reagent.v1.CancelResponse
 }
 var file_reagent_v1_runner_proto_depIdxs = []int32{
-	7,  // 0: reagent.v1.JobAssignment.skills:type_name -> reagent.v1.SkillBundle
-	9,  // 1: reagent.v1.JobAssignment.thread:type_name -> reagent.v1.ThreadMessage
-	6,  // 2: reagent.v1.JobAssignment.model:type_name -> reagent.v1.ModelAccess
-	8,  // 3: reagent.v1.SkillBundle.files:type_name -> reagent.v1.SkillFile
+	8,  // 0: reagent.v1.JobAssignment.skills:type_name -> reagent.v1.SkillBundle
+	7,  // 1: reagent.v1.JobAssignment.model:type_name -> reagent.v1.ModelAccess
+	0,  // 2: reagent.v1.JobAssignment.kind:type_name -> reagent.v1.JobKind
+	9,  // 3: reagent.v1.SkillBundle.files:type_name -> reagent.v1.SkillFile
 	11, // 4: reagent.v1.RunMessage.event:type_name -> reagent.v1.RunEvent
 	12, // 5: reagent.v1.RunMessage.result:type_name -> reagent.v1.RunResult
-	13, // 6: reagent.v1.RunResult.findings:type_name -> reagent.v1.Finding
-	0,  // 7: reagent.v1.Finding.severity:type_name -> reagent.v1.Finding.Severity
-	1,  // 8: reagent.v1.RunnerRegistrationService.Register:input_type -> reagent.v1.RegisterRequest
-	3,  // 9: reagent.v1.RunnerService.Info:input_type -> reagent.v1.InfoRequest
-	5,  // 10: reagent.v1.RunnerService.Execute:input_type -> reagent.v1.JobAssignment
-	14, // 11: reagent.v1.RunnerService.Attach:input_type -> reagent.v1.AttachRequest
-	15, // 12: reagent.v1.RunnerService.Cancel:input_type -> reagent.v1.CancelRequest
-	2,  // 13: reagent.v1.RunnerRegistrationService.Register:output_type -> reagent.v1.RegisterResponse
-	4,  // 14: reagent.v1.RunnerService.Info:output_type -> reagent.v1.RunnerInfo
-	10, // 15: reagent.v1.RunnerService.Execute:output_type -> reagent.v1.RunMessage
-	10, // 16: reagent.v1.RunnerService.Attach:output_type -> reagent.v1.RunMessage
-	16, // 17: reagent.v1.RunnerService.Cancel:output_type -> reagent.v1.CancelResponse
-	13, // [13:18] is the sub-list for method output_type
-	8,  // [8:13] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	15, // 6: reagent.v1.RunResult.findings:type_name -> reagent.v1.Finding
+	13, // 7: reagent.v1.RunResult.change:type_name -> reagent.v1.Change
+	14, // 8: reagent.v1.Change.files:type_name -> reagent.v1.FileChange
+	1,  // 9: reagent.v1.Finding.severity:type_name -> reagent.v1.Finding.Severity
+	2,  // 10: reagent.v1.RunnerRegistrationService.Register:input_type -> reagent.v1.RegisterRequest
+	4,  // 11: reagent.v1.RunnerService.Info:input_type -> reagent.v1.InfoRequest
+	6,  // 12: reagent.v1.RunnerService.Execute:input_type -> reagent.v1.JobAssignment
+	16, // 13: reagent.v1.RunnerService.Attach:input_type -> reagent.v1.AttachRequest
+	17, // 14: reagent.v1.RunnerService.Cancel:input_type -> reagent.v1.CancelRequest
+	3,  // 15: reagent.v1.RunnerRegistrationService.Register:output_type -> reagent.v1.RegisterResponse
+	5,  // 16: reagent.v1.RunnerService.Info:output_type -> reagent.v1.RunnerInfo
+	10, // 17: reagent.v1.RunnerService.Execute:output_type -> reagent.v1.RunMessage
+	10, // 18: reagent.v1.RunnerService.Attach:output_type -> reagent.v1.RunMessage
+	18, // 19: reagent.v1.RunnerService.Cancel:output_type -> reagent.v1.CancelResponse
+	15, // [15:20] is the sub-list for method output_type
+	10, // [10:15] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_reagent_v1_runner_proto_init() }
@@ -1324,7 +1519,7 @@ func file_reagent_v1_runner_proto_init() {
 	if File_reagent_v1_runner_proto != nil {
 		return
 	}
-	file_reagent_v1_runner_proto_msgTypes[9].OneofWrappers = []any{
+	file_reagent_v1_runner_proto_msgTypes[8].OneofWrappers = []any{
 		(*RunMessage_Event)(nil),
 		(*RunMessage_Result)(nil),
 	}
@@ -1333,8 +1528,8 @@ func file_reagent_v1_runner_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_reagent_v1_runner_proto_rawDesc), len(file_reagent_v1_runner_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   16,
+			NumEnums:      2,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

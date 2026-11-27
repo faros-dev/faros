@@ -2,8 +2,8 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { errorMessage } from "../api/client";
-import { ErrorBanner, Loading, PageHeader } from "../components/ui";
-import { isActive, runDuration, RunStatusBadge, shortSha, triggerLabel, useNow } from "../lib/runs";
+import { ConfirmButton, ErrorBanner, Loading, PageHeader } from "../components/ui";
+import { isActive, isFollowUp, kindLabel, runDuration, RunStatusBadge, shortSha, triggerLabel, useNow } from "../lib/runs";
 import { formatDateTime, timeAgo } from "../lib/time";
 import { useLoad } from "../lib/useLoad";
 import { useOrg } from "../lib/useOrg";
@@ -102,6 +102,18 @@ export function Runs() {
   const showForm = formOrg === org.slug;
 
   const list = runs.data ?? [];
+  const [removeError, setRemoveError] = useState<string>();
+
+  async function remove(id: string | undefined, label: string) {
+    if (!id) return;
+    setRemoveError(undefined);
+    try {
+      await api.deleteRun(org.slug, id);
+      await runs.reload();
+    } catch (err) {
+      setRemoveError(`Could not remove the run for ${label}: ${errorMessage(err)}`);
+    }
+  }
   const now = useNow(list.some((r) => r.status === "STATUS_RUNNING"));
 
   const reviewButton = canManage && !showForm && (
@@ -114,11 +126,12 @@ export function Runs() {
     <>
       <PageHeader
         title="Runs"
-        description="Each run is one review of one pull request at one commit."
+        description="Each run is one review of one pull request at one commit, the reviewer's answer to something said to it, or its work on a pull request it opened."
         actions={list.length > 0 ? reviewButton : undefined}
       />
 
       {runs.error && <ErrorBanner message={runs.error} onRetry={() => void runs.reload()} />}
+      {removeError && <ErrorBanner message={removeError} />}
       {showForm && <ReviewForm org={org.slug} orgPath={orgPath} onCancel={() => setFormOrg(undefined)} />}
 
       {runs.loading ? (
@@ -153,6 +166,11 @@ export function Runs() {
                 <th scope="col" className="num">
                   Duration
                 </th>
+                {canManage && (
+                  <th scope="col">
+                    <span className="visually-hidden">Actions</span>
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -183,15 +201,27 @@ export function Runs() {
                       </Link>
                     </th>
                     <td>{r.headSha ? <code title={r.headSha}>{shortSha(r.headSha)}</code> : <span className="muted">—</span>}</td>
-                    <td>{triggerLabel(r.trigger)}</td>
+                    <td>
+                      {triggerLabel(r)}
+                      {isFollowUp(r) && <span className="muted"> · {kindLabel(r)}</span>}
+                    </td>
                     <td>{r.runnerName || <span className="muted">—</span>}</td>
                     <td className="num">
-                      {r.status === "STATUS_SUCCEEDED" ? (r.findingCount ?? 0) : <span className="muted">—</span>}
+                      {r.status === "STATUS_SUCCEEDED" && !isFollowUp(r) ? (r.findingCount ?? 0) : <span className="muted">—</span>}
                     </td>
                     <td title={formatDateTime(r.createdAt, "")}>{timeAgo(r.createdAt, "—")}</td>
                     <td className="num">
                       {runDuration(r, now) || <span className="muted">{isActive(r.status) ? "…" : "—"}</span>}
                     </td>
+                    {canManage && (
+                      <td className="row-actions">
+                        <ConfirmButton
+                          label="Remove"
+                          confirmLabel={isActive(r.status) ? "Stop and remove" : "Remove"}
+                          onConfirm={() => remove(r.id, `${r.repository} #${r.pullRequestNumber}`)}
+                        />
+                      </td>
+                    )}
                   </tr>
                 );
               })}

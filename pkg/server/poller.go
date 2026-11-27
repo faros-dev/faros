@@ -14,8 +14,10 @@ import (
 
 // GitHub sends webhooks to an app for the repositories it is installed on. A
 // GitHub user connection has no such thing, so the server asks instead: every
-// repository added by hand has its conversation comments read at the interval
-// set on its connection, a minute by default, looking for review commands.
+// repository added by hand has its comments read at the interval set on its
+// connection, a minute by default: the conversation comments for review
+// commands, and the comments on lines of the diff for those and for replies to
+// the reviewer's own comments.
 //
 // Every poll that finds something new is a request against the rate limit of
 // the connection's token, which the account shares with everything else that
@@ -78,8 +80,8 @@ func (s *Server) pollDueRepositories(ctx context.Context) {
 }
 
 // pollRepository reads the comments of one repository written since the last
-// poll and acts on the review commands among them. It reports whether GitHub
-// rate limited the connection's token.
+// poll and acts on the review commands and the replies to the reviewer among
+// them. It reports whether GitHub rate limited the connection's token.
 func (s *Server) pollRepository(ctx context.Context, p store.RepositoryPoll) (rateLimited bool) {
 	t, err := s.store.RepositoryTarget(ctx, p.OrgID, p.ID)
 	if err != nil {
@@ -89,50 +91,74 @@ func (s *Server) pollRepository(ctx context.Context, p store.RepositoryPoll) (ra
 	log := s.log.With("repository", t.Repository.FullName, "account", t.Connection.Slug)
 	// record keeps the poll's outcome. The cursor only moves forward, so a
 	// failed poll is retried from where the last good one ended.
-	record := func(cursor time.Time, etag, problem string) {
-		if err := s.store.SetRepositoryPoll(context.WithoutCancel(ctx), p.ID, cursor, etag, problem); err != nil {
+	record := func(cursor time.Time, etag, reviewETag, problem string) {
+		if err := s.store.SetRepositoryPoll(context.WithoutCancel(ctx), p.ID, cursor, etag, reviewETag, problem); err != nil {
 			log.Error("could not record the poll", "error", err)
 		}
 	}
+	// unchanged records a poll that read nothing new.
+	unchanged := func(problem string) { record(p.Cursor, p.ETag, p.ReviewETag, problem) }
 
 	api, err := s.repoAPI(ctx, t, nil)
 	if err != nil {
 		log.Warn("poll failed", "error", err)
-		record(p.Cursor, p.ETag, "the server could not read the connection's token")
+		unchanged("the server could not read the connection's token")
 		return false
 	}
-	comments, etag, err := api.ListCommentsSince(ctx, t.Repository.FullName, p.Cursor, p.ETag)
-	if errors.Is(err, gh.ErrNotModified) {
-		if t.Repository.PollError != "" {
-			record(p.Cursor, p.ETag, "")
+	// Two lists share one cursor: the comments on the conversation and the
+	// comments on lines of the diff. Nothing is acted on unless both were
+	// read, so the cursor never passes a comment that was not seen.
+	lists := []struct {
+		onLine   bool
+		etag     string
+		comments []gh.Comment
+		read     func(context.Context, string, time.Time, string) ([]gh.Comment, string, error)
+	}{
+		{etag: p.ETag, read: api.ListCommentsSince},
+		{onLine: true, etag: p.ReviewETag, read: api.ListReviewCommentsSince},
+	}
+	changed := false
+	for i := range lists {
+		l := &lists[i]
+		comments, etag, err := l.read(ctx, t.Repository.FullName, p.Cursor, l.etag)
+		if errors.Is(err, gh.ErrNotModified) {
+			continue
 		}
-		return false
+		var apiErr *gh.APIError
+		if errors.As(err, &apiErr) && apiErr.RateLimited {
+			unchanged(s.slowDown(ctx, t.Connection, apiErr))
+			return true
+		}
+		if err != nil {
+			log.Warn("poll failed", "error", err)
+			unchanged(pollProblem(err, t))
+			return false
+		}
+		l.comments, l.etag, changed = comments, etag, true
 	}
-	var apiErr *gh.APIError
-	if errors.As(err, &apiErr) && apiErr.RateLimited {
-		record(p.Cursor, p.ETag, s.slowDown(ctx, t.Connection, apiErr))
-		return true
-	}
-	if err != nil {
-		log.Warn("poll failed", "error", err)
-		record(p.Cursor, p.ETag, pollProblem(err, t))
+	if !changed {
+		if t.Repository.PollError != "" {
+			unchanged("")
+		}
 		return false
 	}
 
 	cursor := p.Cursor
-	for i := range comments {
-		c := &comments[i]
-		if c.UpdatedAt.After(cursor) {
-			cursor = c.UpdatedAt
+	for i := range lists {
+		for j := range lists[i].comments {
+			c := &lists[i].comments[j]
+			if c.UpdatedAt.After(cursor) {
+				cursor = c.UpdatedAt
+			}
+			s.handlePolledComment(ctx, t, api, c, lists[i].onLine)
 		}
-		s.handlePolledComment(ctx, t, api, c)
 	}
 	if !cursor.Equal(p.Cursor) {
-		// The ETag belongs to the question "what changed since the old
+		// An ETag belongs to the question "what changed since the old
 		// cursor"; the next poll asks a different one.
-		etag = ""
+		lists[0].etag, lists[1].etag = "", ""
 	}
-	record(cursor, etag, "")
+	record(cursor, lists[0].etag, lists[1].etag, "")
 	return false
 }
 
@@ -180,28 +206,47 @@ func pollProblem(err error, t *store.RepositoryTarget) string {
 }
 
 // handlePolledComment acts on one comment if it is a review command on a pull
-// request, and records what was done with it the way a webhook delivery is
-// recorded. Comments that are not commands leave no trace.
-func (s *Server) handlePolledComment(ctx context.Context, t *store.RepositoryTarget, api *gh.API, c *gh.Comment) {
+// request, or something said to the reviewer (see queueSaid), and records what
+// was done with it the way a webhook delivery is recorded. Other comments
+// leave no trace. onLine says the comment is on a line of the diff rather than on
+// the conversation.
+func (s *Server) handlePolledComment(ctx context.Context, t *store.RepositoryTarget, api *gh.API, c *gh.Comment, onLine bool) {
 	conn := t.Connection
 	note, ok := parseCommand(c.Body, conn.Slug)
 	number := c.PullNumber()
-	if !ok || number == 0 {
+	if number == 0 {
 		return
 	}
 	// A poll returns the comments at the cursor again, and an edited comment
-	// comes back too. Each is acted on once.
-	deliveryID := "comment:" + strconv.FormatInt(c.ID, 10)
+	// comes back too. Each is acted on once. The two kinds of comment are
+	// numbered apart.
+	deliveryID, event := "comment:"+strconv.FormatInt(c.ID, 10), "issue_comment"
+	if onLine {
+		deliveryID, event = "review_comment:"+strconv.FormatInt(c.ID, 10), "pull_request_review_comment"
+	}
 	if seen, err := s.store.DeliverySeen(ctx, conn.ID, deliveryID); err != nil || seen {
 		return
 	}
 	d := &store.Delivery{
 		ConnectionID: conn.ID, DeliveryID: deliveryID, OrgID: &t.Repository.OrgID,
-		Event: "issue_comment", Action: "polled", Repository: t.Repository.FullName,
+		Event: event, Action: "polled", Repository: t.Repository.FullName,
 	}
 	label := "pull request #" + strconv.Itoa(number)
 	author := "@" + c.User.Login
 	switch {
+	case !ok:
+		ours, status, detail, err := s.queueSaid(ctx, t, said{
+			Number: number, Comment: c, OnLine: onLine,
+			API: func(context.Context) (*gh.API, error) { return api, nil },
+		})
+		if err != nil {
+			s.log.Error("could not act on a comment for the reviewer", "repository", t.Repository.FullName, "pr", number, "error", err)
+			status, detail = store.DeliveryFailed, label+": could not act on the comment"
+		} else if !ours {
+			// People talking to each other.
+			return
+		}
+		d.Status, d.Detail = status, detail
 	case c.User.Type == "Bot" || c.User.Login == "":
 		d.Status, d.Detail = store.DeliveryIgnored, label+": "+reviewCommand+" from a bot is not acted on"
 	case !mayTrigger(conn, c.User.Login):
@@ -212,7 +257,7 @@ func (s *Server) handlePolledComment(ctx context.Context, t *store.RepositoryTar
 		d.Detail = fmt.Sprintf("%s: %s is not among the people who may ask %s for reviews", label, author, conn.Slug)
 	default:
 		status, detail, err := s.queueCommand(ctx, t, api, reviewCommandRequest{
-			Number: number, Note: note, Author: author, CommentID: c.ID,
+			Number: number, Note: note, Author: author, CommentID: c.ID, ReviewComment: onLine,
 		})
 		if err != nil {
 			s.log.Error("could not queue a review asked for in a comment",
