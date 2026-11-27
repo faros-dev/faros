@@ -130,6 +130,9 @@ func severityPB(s string) reagentv1.Finding_Severity {
 // reviewCommand is what a comment starts with to ask for a review.
 const reviewCommand = "/review"
 
+// commandEnd is the punctuation that may follow the command directly.
+const commandEnd = ".,:;!?"
+
 // parseReviewCommand reports whether a comment asks for a review, and returns
 // the note for the reviewer that follows the command. The comment must start
 // with the command, so quoting or mentioning it does not trigger anything.
@@ -138,7 +141,10 @@ func parseReviewCommand(body string) (note string, ok bool) {
 	if !found {
 		return "", false
 	}
-	// "/reviewers" is not the command.
+	// "/reviewers" is not the command, but people end the word the way they
+	// end any word: "review. Look for breaking changes", "review: the API".
+	// The punctuation has to end the word: "/review.md" is a file name.
+	rest = strings.TrimLeft(rest, commandEnd)
 	if rest != "" && !strings.ContainsAny(rest[:1], " \t\r\n") {
 		return "", false
 	}

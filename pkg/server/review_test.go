@@ -224,6 +224,11 @@ func TestParseReviewCommand(t *testing.T) {
 		{"/review\nthe retry path\nand the tests", true, "the retry path\nand the tests"},
 		{"/review\tx", true, "x"},
 		{"/reviewers alice", false, ""},
+		// Punctuation ends the word as a space does.
+		{"/review. looks for breaking changes", true, "looks for breaking changes"},
+		{"/review: the API", true, "the API"},
+		{"/review.", true, ""},
+		{"/review.md is missing", false, ""},
 		{"please /review", false, ""},
 		{"> /review", false, ""},
 		{"/Review", false, ""},
