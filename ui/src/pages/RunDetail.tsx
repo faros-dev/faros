@@ -57,7 +57,7 @@ function Findings({ findings }: { findings: RunFinding[] }) {
               </div>
             )}
             {!f.inline && (
-              <p className="muted">Not on a changed line: listed in the review summary instead of as an inline comment.</p>
+              <p className="muted">Not on a changed line, so it is in the review summary.</p>
             )}
           </article>
         );
@@ -293,7 +293,7 @@ function RunView({ id }: { id: string }) {
             <ConfirmButton
               label="Remove"
               confirmLabel={
-                active ? "Stop and remove" : followUp ? "Remove (the reply stays on GitHub)" : "Remove (what was posted stays on GitHub)"
+                active ? "Stop and remove" : "Remove (stays on GitHub)"
               }
               onConfirm={remove}
               disabled={busy !== undefined}
@@ -374,7 +374,7 @@ function RunView({ id }: { id: string }) {
         </>
       )}
       {data.status === "STATUS_SUCCEEDED" && findings.length === 0 && !followUp && (
-        <p className="empty-inline">The review reported no findings.</p>
+        <p className="empty-inline">No findings.</p>
       )}
 
       <h2 className="section-title">Log</h2>

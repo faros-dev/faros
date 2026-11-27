@@ -120,7 +120,7 @@ function SkillForm({
           onChange={(e) => setDescription(e.target.value)}
           placeholder="Conventions for money handling in the billing service"
         />
-        <span className="field-hint">One line on when the reviewer should consult this skill.</span>
+        <span className="field-hint">When the reviewer should read it, in one line.</span>
       </label>
 
       <fieldset className="skill-files">
@@ -176,13 +176,12 @@ function SkillForm({
       {duplicate && <p className="banner banner-warn">Two files share the path {duplicate}. Each path must be unique.</p>}
       {!paths.includes("SKILL.md") && (
         <p className="banner banner-warn">
-          There is no <code>SKILL.md</code>. It is the file the reviewer reads first.
+          No <code>SKILL.md</code>. The reviewer reads that file first.
         </p>
       )}
       {(files.length > MAX_FILES || totalBytes > MAX_BYTES) && (
         <p className="banner banner-warn">
-          A skill can hold at most {MAX_FILES} files and {formatBytes(MAX_BYTES)} in total. The server will reject this
-          one as it is.
+          Too large: a skill holds at most {MAX_FILES} files and {formatBytes(MAX_BYTES)}.
         </p>
       )}
 
@@ -255,13 +254,12 @@ export function Skills() {
     <>
       <PageHeader
         title="Skills"
-        description="Reference material the reviewer can read during a review."
+        description="Reference material for the reviewer."
         actions={skills.length > 0 ? newButton : undefined}
       />
       <p className="muted">
-        A skill holds what a reviewer needs to know about your code: coding standards, architecture notes, checklists.
-        Its main file is <code>SKILL.md</code>; further files can hold detail it refers to. Attach skills to pull
-        requests with a rule.
+        Coding standards, architecture notes, checklists. The main file is <code>SKILL.md</code>. Attach skills to
+        pull requests with a rule.
       </p>
 
       {actionError && <ErrorBanner message={actionError} />}
@@ -280,8 +278,7 @@ export function Skills() {
           <div className="empty">
             <h2>No skills yet</h2>
             <p className="muted">
-              Without skills the reviewer knows only what it can read in the repository. Write down the conventions it
-              cannot infer, then attach the skill to a rule.
+              Write down the conventions the reviewer cannot infer from the code, then attach the skill to a rule.
             </p>
             {newButton}
           </div>

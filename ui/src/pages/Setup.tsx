@@ -98,24 +98,22 @@ function RunnerStep({
   return (
     <>
       <p>
-        A runner is a small process on a machine you control: your laptop, a workstation or a VM. It checks out each
-        pull request and reviews it with the coding harness installed there, so that machine needs{" "}
-        <code>reagent</code>, <code>git</code> and a harness such as <code>claude</code> that is logged in. It dials
-        out to this server and needs no open ports.
+        A runner reviews pull requests on a machine you control. The machine needs <code>reagent</code>,{" "}
+        <code>git</code> and a logged-in harness such as <code>claude</code>. No open ports.
       </p>
       {error && <ErrorBanner message={error} />}
       {reveal ? (
         <TokenReveal reveal={reveal} runner={runnerOf(reveal.runnerId)} onDismiss={() => onReveal(undefined)} />
       ) : offlineName ? (
         <p className="banner banner-warn" role="status">
-          Runner <code>{offlineName}</code> is registered but not connected. Start it again on its machine with{" "}
-          <code>reagent runner install</code> (or <code>reagent runner start</code>); it needs no token this time.
+          Runner <code>{offlineName}</code> is offline. Start it on its machine with{" "}
+          <code>reagent runner install</code> or <code>reagent runner start</code>. No token needed.
         </p>
       ) : pending ? (
         <>
           <p>
-            Runner <code>{pending.name}</code> was created but has not been started. Its token is shown only once, so
-            starting it now takes a new one. Other runners are on the <Link to={runnersPath}>Runners</Link> page.
+            Runner <code>{pending.name}</code> has not been started. Its token was shown once, so it needs a new
+            one. See also <Link to={runnersPath}>Runners</Link>.
           </p>
           {canManage ? (
             <div className="form-actions">
@@ -124,7 +122,7 @@ function RunnerStep({
               </button>
             </div>
           ) : (
-            <p className="muted">Ask an organization admin for a new token.</p>
+            <p className="muted">Ask an admin for a new token.</p>
           )}
         </>
       ) : canManage ? (
@@ -138,7 +136,7 @@ function RunnerStep({
           </button>
         </form>
       ) : (
-        <p className="muted">Ask an organization admin to create a runner.</p>
+        <p className="muted">Ask an admin to create a runner.</p>
       )}
     </>
   );
@@ -221,13 +219,12 @@ export function Setup() {
     <>
       <PageHeader
         title="Get started"
-        description="Four steps to the first review. Each one is checked off when reagent sees it is done."
+        description="Four steps to the first review."
       />
       {state.error && <ErrorBanner message={state.error} onRetry={() => void state.reload()} />}
       {current === -1 && (
         <p className="banner banner-ok" role="status">
-          Everything is set up. New and updated pull requests in the enabled repositories are reviewed from here on.
-          Next, decide what gets reviewed and how under <Link to={`${base}/rules`}>Rules</Link> and{" "}
+          All set. Tune what gets reviewed under <Link to={`${base}/rules`}>Rules</Link> and{" "}
           <Link to={`${base}/prompts`}>Prompts</Link>.
         </p>
       )}
@@ -276,12 +273,9 @@ export function Setup() {
           }
         >
           <p>
-            Reviews are posted by a GitHub App, which is also how reagent hears about pull requests. Creating one takes
-            a single confirmation on GitHub; an app you already have can be connected by its credentials instead.
+            A GitHub App posts the reviews and tells reagent about pull requests. Create one, or connect one you have.
           </p>
-          <p className="muted">
-            For repositories where you cannot install an app, connect a GitHub account on the same page instead.
-          </p>
+          <p className="muted">Where you cannot install an app, connect a GitHub account instead.</p>
           {canManage ? (
             <div className="form-actions">
               <Link className="btn btn-primary" to={`${base}/github-apps`}>
@@ -289,9 +283,8 @@ export function Setup() {
               </Link>
             </div>
           ) : (
-            <p className="muted">Ask an organization admin to connect a GitHub App.</p>
+            <p className="muted">Ask an admin to connect a GitHub App.</p>
           )}
-          <p className="muted">GitHub sends you back to the GitHub Apps page. Return here from the sidebar.</p>
         </Step>
 
         <Step
@@ -314,9 +307,8 @@ export function Setup() {
           {repositories.length > 0 ? (
             <>
               <p>
-                The app is installed and reagent can read {repositories.length}{" "}
-                {repositories.length === 1 ? "repository" : "repositories"}, but reviews are switched off for all of
-                them. That is the default when an app is given access to every repository of an account.
+                The app can read {repositories.length} {repositories.length === 1 ? "repository" : "repositories"}, but
+                reviews are off for all of them.
               </p>
               <div className="form-actions">
                 <Link className="btn btn-primary" to={`${base}/repositories`}>
@@ -328,12 +320,11 @@ export function Setup() {
             <>
               {apps.length > 0 || accounts.length === 0 ? (
                 <p>
-                  Install the app on the GitHub account that owns your repositories and pick which ones it may read.
-                  Repositories you pick one by one are reviewed right away.
+                  Install the app on the account that owns your repositories and pick the ones to review.
                 </p>
               ) : (
                 <p>
-                  GitHub does not list what an account may review, so add the repositories by name, one by one.
+                  Add the repositories to review by name.
                 </p>
               )}
               {installations.length > 0 && (
@@ -354,7 +345,7 @@ export function Setup() {
                   )}
                 </div>
               ) : (
-                <p className="muted">Ask an organization admin to install the app.</p>
+                <p className="muted">Ask an admin to install the app.</p>
               )}
             </>
           )}
@@ -385,13 +376,11 @@ export function Setup() {
             ) : (
               "an enabled repository"
             )}
-            , or push a commit to one that is open. The review starts on its own and shows up here and on the pull
-            request. Drafts and pull requests from forks are skipped. In a repository added by hand for a GitHub
-            account, nothing starts on its own: ask for the review as below.
+            , or push to an open one. Drafts and forks are skipped.
           </p>
           <p>
-            For a pull request that is already open, comment <code>/review</code> on it, or choose{" "}
-            <strong>Review a pull request</strong> on the Runs page.
+            For an open pull request, or a repository added by hand, comment <code>/review</code> or start a review
+            from the Runs page.
           </p>
           <div className="form-actions">
             <Link className="btn btn-primary" to={`${base}/runs`}>

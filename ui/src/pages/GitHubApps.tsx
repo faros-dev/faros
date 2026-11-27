@@ -38,8 +38,8 @@ function ScopeChoice({
     return (
       <p className="muted">
         {scope === "CONNECTION_SCOPE_INSTANCE"
-          ? "This app will be shared by everyone on this instance."
-          : `This app will be usable only by ${org}.`}
+          ? "Shared by everyone on this instance."
+          : `Only for ${org}.`}
       </p>
     );
   }
@@ -114,7 +114,7 @@ function CredentialFields({
           placeholder="-----BEGIN RSA PRIVATE KEY-----"
         />
         <span className="field-hint">
-          The contents of the .pem file from “Generate a private key” on the app's settings page. {keep}
+          The .pem file from "Generate a private key" in the app's settings. {keep}
         </span>
       </label>
       <div className="form-row">
@@ -151,7 +151,7 @@ function CredentialFields({
           autoComplete="new-password"
         />
         <span className="field-hint">
-          The secret set on the app's webhook. Without it pull requests do not trigger reviews. {keep}
+          The app's webhook secret. Without it, pull requests do not trigger reviews. {keep}
         </span>
       </label>
     </>
@@ -196,18 +196,16 @@ function ConnectAppForm({
     <form className="panel form form-wide" onSubmit={submit} aria-label="Connect an existing GitHub App">
       <h2>Connect an existing GitHub App</h2>
       <p className="muted">
-        For an app you already have, or one your GitHub administrators create for you. reagent signs in to GitHub as the
-        app to check the credentials; they are stored encrypted and never shown again.
+        For an app you already have. Credentials are checked with GitHub, stored encrypted and never shown again.
       </p>
       {error && <ErrorBanner message={error} />}
 
       <fieldset className="form-section">
         <legend>1. Set the app up on GitHub</legend>
-        <p className="muted">On the app's settings page, before connecting it here:</p>
+        <p className="muted">In the app's settings on GitHub:</p>
         {requirements?.callbackUrl && <CopyBlock label="Callback URL" value={requirements.callbackUrl} />}
         <p className="muted">
-          Switch on <strong>Request user authorization (OAuth) during installation</strong>. It is how reagent confirms
-          that whoever installs the app owns the installation.
+          Switch on <strong>Request user authorization (OAuth) during installation</strong>.
         </p>
         {requirements?.webhookUrl ? (
           <>
@@ -227,8 +225,7 @@ function ConnectAppForm({
           </>
         ) : (
           <p className="banner banner-warn">
-            This server has no public webhook URL, so GitHub cannot notify it. Leave the app's webhook off; reviews can
-            still be started by hand.
+            This server has no public webhook URL. Leave the app's webhook off and start reviews by hand.
           </p>
         )}
         {requirements?.permissions && <PermissionTable permissions={requirements.permissions} showGranted={false} />}
@@ -296,8 +293,7 @@ function EditCredentialsForm({
     <form className="form form-wide" onSubmit={submit} aria-label={`Edit credentials of ${name}`}>
       <h3>Edit credentials</h3>
       <p className="muted">
-        Use this after rotating a key or secret on GitHub. Saving also re-reads the app's name and owner from GitHub, so
-        saving with every field empty refreshes those alone.
+        For after you rotate a key or secret on GitHub. Saving also refreshes the app's name and owner.
       </p>
       {error && <ErrorBanner message={error} />}
       <CredentialFields value={credentials} onChange={setCredentials} editing />
@@ -351,11 +347,11 @@ function PermissionCheckPanel({ org, connection, version }: { org: string; conne
     <div className="stack-small">
       {problems.length === 0 ? (
         <p className="banner banner-ok" role="status">
-          The app has every permission and event reviews need.
+          Permissions and events are complete.
         </p>
       ) : (
         <div className="banner banner-warn" role="alert">
-          <strong>{problems.length === 1 ? "One thing needs attention on GitHub" : "These need attention on GitHub"}</strong>
+          <strong>Fix on GitHub</strong>
           <ul>
             {problems.map((p) => (
               <li key={p}>{p}</li>
@@ -457,8 +453,7 @@ function CreateAppForm({
     <form className="panel form" onSubmit={submit} aria-label="Create GitHub App">
       <h2>Create GitHub App</h2>
       <p className="muted">
-        You will be sent to GitHub to confirm. GitHub creates the app with the permissions reagent needs and hands the
-        credentials back to this server.
+        You confirm on GitHub, which creates the app with the permissions it needs.
       </p>
       {error && <ErrorBanner message={error} />}
 
@@ -468,7 +463,7 @@ function CreateAppForm({
         <span className="field-label">App name</span>
         <input value={appName} onChange={(e) => setAppName(e.target.value)} required spellCheck={false} maxLength={34} />
         <span className="field-hint">
-          GitHub App names are unique across all of GitHub. You can change it on the next screen if this one is taken.
+          Must be unique across GitHub. You can change it on the next screen.
         </span>
       </label>
       <label className="field">
@@ -481,8 +476,8 @@ function CreateAppForm({
           autoCapitalize="none"
         />
         <span className="field-hint">
-          Optional. Leave empty to create it under your personal GitHub account. Either way the app is public on GitHub,
-          so it can be installed on any account you choose; installing it elsewhere gives nobody access to reviews here.
+          Empty for your personal account. The app is public on GitHub, but installing it elsewhere gives nobody
+          access to reviews here.
         </span>
       </label>
       <div className="form-actions">
@@ -652,8 +647,8 @@ function ConnectionCard({
 
       {!connection.webhooksActive && (
         <p className="banner banner-warn" role="alert">
-          GitHub cannot reach this server, so pull requests will not trigger reviews and changes are only picked up by
-          Sync. Set a public webhook URL on the server.
+          GitHub cannot reach this server, so pull requests do not trigger reviews. Set a public webhook URL on the
+          server.
         </p>
       )}
       {connection.webhookUrl && (
@@ -680,8 +675,8 @@ function ConnectionCard({
 
       {installations.length === 0 ? (
         <p className="muted">
-          Not installed on any account for this organization yet.
-          {canInstall ? " Install it to choose which repositories reagent can read." : " Ask an organization admin to install it."}
+          Not installed on any account yet.
+          {canInstall ? "" : " Ask an admin to install it."}
         </p>
       ) : (
         <ul className="install-list">
@@ -746,9 +741,9 @@ function AccountFields({
           placeholder="ghp_…"
         />
         <span className="field-hint">
-          A classic token of the account with the <code>public_repo</code> scope, or <code>repo</code> to review private
-          repositories it can see. It is stored encrypted and never shown again.
-          {editing && " Leave empty to keep the stored one."}
+          A classic token with <code>public_repo</code>, or <code>repo</code> for private repositories. Stored
+          encrypted and never shown again.
+          {editing && " Empty keeps the stored one."}
         </span>
       </label>
       <label className="field">
@@ -761,9 +756,8 @@ function AccountFields({
           placeholder="your-login, a-colleague"
         />
         <span className="field-hint">
-          GitHub logins, separated by commas. Only their comments start a review; the account itself may always ask.
-          A review runs the pull request's code on your runner and is posted under the account's name, so name people
-          you trust.
+          GitHub logins, comma separated. The account itself may always ask. Reviews run pull request code on your
+          runner and post under this account, so name people you trust.
         </span>
       </label>
       <label className="field field-narrow">
@@ -779,10 +773,7 @@ function AccountFields({
           required
         />
         <span className="field-hint">
-          How often GitHub is asked about each repository of this account, and so how long a <code>/review</code>{" "}
-          comment can wait. Each repository with new comments costs one request per check against the token's limit
-          of 5,000 an hour, which the account shares with everything else that uses it. Raise this if GitHub rate
-          limits the token.
+          How long a <code>/review</code> comment can wait. Raise it if GitHub rate limits the token.
         </span>
       </label>
     </>
@@ -825,15 +816,11 @@ function ConnectAccountForm({
     <form className="panel form form-wide" onSubmit={submit} aria-label="Connect a GitHub account">
       <h2>Connect a GitHub account</h2>
       <p className="muted">
-        For repositories where you cannot install a GitHub App, such as an open source project you contribute to.
-        reagent reviews as an ordinary GitHub account instead, through its token: your own, or better a separate
-        account made for the purpose, so that reviews are visibly not written by you and the token reaches nothing
-        else of yours.
+        For repositories where you cannot install an app, such as an upstream project. reagent reviews as this
+        account, so a separate account is better than your own.
       </p>
       <p className="muted">
-        GitHub does not tell an account about pull requests the way it tells an app. You add repositories one by one,
-        and a review starts when one of the people below comments <code>/review</code> on a pull request, or from the
-        Runs page.
+        You add repositories by hand. Reviews start on a <code>/review</code> comment or from the Runs page.
       </p>
       {error && <ErrorBanner message={error} />}
       <AccountFields
@@ -979,15 +966,13 @@ function AccountCard({
             <strong>GitHub rate limited this account's token {timeAgo(limitedAt)}.</strong>{" "}
             {inForce > chosen ? (
               <>
-                reagent slowed down by itself and now checks every {formatInterval(inForce)} instead of every{" "}
-                {formatInterval(chosen)}. It doubles the interval each time GitHub refuses, so this is the first
-                value that {pausedUntil ? "may hold" : "held"}.
+                It now checks every {formatInterval(inForce)} instead of every {formatInterval(chosen)}.
               </>
             ) : (
-              <>It already checks only every {formatInterval(chosen)}, the slowest reagent goes by itself.</>
+              <>It already checks only every {formatInterval(chosen)}.</>
             )}{" "}
-            {pausedUntil && <>Checking is stopped until {formatDateTime(pausedUntil)}, when GitHub lifts the limit. </>}
-            The limit is shared with everything else that uses the account, so the cause may lie elsewhere.
+            {pausedUntil && <>Paused until {formatDateTime(pausedUntil)}. </>}
+            Other tools using the account share the limit.
           </p>
           {connection.canManage && inForce > chosen && !editing && (
             <div className="card-actions">
@@ -1026,13 +1011,8 @@ function AccountCard({
       ) : (
         <>
           <p>
-            A review starts when {[login, ...others].join(" or ")} comments{" "}
-            <code>/review</code> or <code>@{login} review</code> on a pull request in one of those repositories. Anyone
-            else's are ignored.
-          </p>
-          <p className="muted">
-            GitHub is asked about each repository every {formatInterval(inForce)}, so a review starts up to that long
-            after the comment. What was found is listed under the deliveries below.
+            Reviews start when {[login, ...others].join(" or ")} comments <code>/review</code> or{" "}
+            <code>@{login} review</code>. Comments are checked every {formatInterval(inForce)}.
           </p>
         </>
       )}
@@ -1055,8 +1035,7 @@ function Deliveries({ org }: { org: string }) {
       ) : list.length === 0 ? (
         !deliveries.error && (
           <p className="empty-inline">
-            No deliveries yet. Open or update a pull request in a connected repository to see events arrive. Review
-            commands found in the repositories of a GitHub account are listed here too.
+            No deliveries yet. Events from GitHub and review commands show up here.
           </p>
         )
       ) : (
@@ -1166,13 +1145,13 @@ export function GitHubApps() {
     <>
       <PageHeader
         title="GitHub Apps"
-        description="How reagent gets access to repositories and hears about pull requests: a GitHub App, or a GitHub account where no app can be installed."
+        description="How reagent reaches GitHub: an app, or an account where no app can be installed."
         actions={list.length > 0 ? createButton : undefined}
       />
 
       {flash.created !== undefined && (
         <p className="banner banner-ok" role="status">
-          GitHub App created. Install it on an account to give reagent access to repositories.
+          GitHub App created. Install it on an account next.
         </p>
       )}
       {flash.error && <ErrorBanner message={flash.error} />}
@@ -1181,13 +1160,13 @@ export function GitHubApps() {
 
       {connected === "app" && (
         <p className="banner banner-ok" role="status">
-          GitHub App connected. Install it on an account to give reagent access to repositories.
+          GitHub App connected. Install it on an account next.
         </p>
       )}
       {connected === "account" && (
         <p className="banner banner-ok" role="status">
-          GitHub account connected. Add the repositories it should review on the{" "}
-          <Link to={`/orgs/${encodeURIComponent(org.slug)}/repositories`}>Repositories</Link> page.
+          GitHub account connected. Add its{" "}
+          <Link to={`/orgs/${encodeURIComponent(org.slug)}/repositories`}>repositories</Link> next.
         </p>
       )}
 
@@ -1224,18 +1203,16 @@ export function GitHubApps() {
           <div className="empty">
             <h2>No GitHub App yet</h2>
             <p className="muted">
-              reagent reaches GitHub through a GitHub App: it is what you install on an account to choose which
-              repositories can be reviewed, and what GitHub notifies when a pull request changes. Reviews are posted
-              under the app's name.
+              Install an app on an account to choose which repositories are reviewed. Reviews are posted under its
+              name.
             </p>
             <p className="muted">
-              For repositories where you cannot install an app, connect a GitHub account instead: reagent then reviews
-              as that account, on repositories you add by hand.
+              Where you cannot install an app, connect a GitHub account instead.
             </p>
             {createButton ? (
               <div className="form-actions">{createButton}</div>
             ) : (
-              <p className="muted">An organization owner or an instance administrator needs to set this up.</p>
+              <p className="muted">An owner or instance administrator has to set this up.</p>
             )}
           </div>
         )

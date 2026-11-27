@@ -59,8 +59,7 @@ function PromptForm({
       <h2>{prompt ? `Edit ${prompt.name}` : "New prompt"}</h2>
       {prompt && (
         <p className="muted">
-          Currently version {prompt.version ?? 1}. Saving creates version {(prompt.version ?? 1) + 1}. Runs that are
-          already queued keep the text they were queued with.
+          Saving creates version {(prompt.version ?? 1) + 1}. Queued runs keep the old text.
         </p>
       )}
       {error && <ErrorBanner message={error} />}
@@ -79,8 +78,7 @@ function PromptForm({
           required
         />
         <span className="field-hint">
-          Say what the reviewer should look for and what to leave alone. How it reads the diff and the format of its
-          answer are added by reagent.
+          What to look for and what to leave alone. The answer format is fixed.
         </span>
       </label>
       {defaultInstructions && (
@@ -158,9 +156,8 @@ export function Prompts() {
         actions={prompts.length > 0 ? newButton : undefined}
       />
       <p className="muted">
-        A prompt says what to report and what to ignore. How the reviewer reads the diff and the format of its answer
-        are fixed by reagent. A repository can add its own instructions in <code>.reagent/review.md</code> on its
-        default branch; they are appended to whichever prompt applies. Attach a prompt to pull requests with a rule.
+        Attach a prompt to pull requests with a rule. A repository can add its own instructions in{" "}
+        <code>.reagent/review.md</code> on its default branch.
       </p>
 
       {actionError && <ErrorBanner message={actionError} />}
@@ -188,8 +185,7 @@ export function Prompts() {
           <div className="empty">
             <h2>No prompts yet</h2>
             <p className="muted">
-              Every review uses the built-in instructions shown below. Create a prompt to change what the reviewer
-              focuses on, then point a rule at it.
+              Reviews use the built-in instructions below. To change them, create a prompt and point a rule at it.
             </p>
             {newButton}
           </div>
@@ -230,7 +226,7 @@ export function Prompts() {
                         label="Delete"
                         confirmLabel={
                           (p.ruleCount ?? 0) > 0
-                            ? "Delete; its rules fall back to the built-in instructions"
+                            ? "Delete (its rules use the built-in instructions)"
                             : "Delete prompt"
                         }
                         onConfirm={() => remove(p)}

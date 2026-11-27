@@ -84,8 +84,8 @@ function AddRepositoryForm({
     <form className="panel form" onSubmit={submit} aria-label="Add a repository">
       <h2>Add a repository</h2>
       <p className="muted">
-        For a repository where no GitHub App is installed: {login} reviews it through its token. Pull requests there
-        are reviewed when asked for, by a <code>/review</code> comment or from the Runs page, not on their own.
+        For repositories without the GitHub App. {login} reviews them when asked: comment <code>/review</code> or start
+        one from the Runs page.
       </p>
       {error && <ErrorBanner message={error} />}
       <div className="form-row">
@@ -217,7 +217,7 @@ export function Repositories() {
     <>
       <PageHeader
         title="Repositories"
-        description="Repositories reagent can read, and whether their pull requests are reviewed."
+        description="Where pull requests are reviewed."
         actions={
           all.length > 0 ? (
             <Link className="btn" to={appsPath}>
@@ -227,16 +227,14 @@ export function Repositories() {
         }
       />
       <p className="muted">
-        Repositories are enabled automatically when you pick them individually on GitHub. When you grant access to all
-        repositories of an account, they start disabled.
-        {accounts.length > 0 && " Repositories of a GitHub account are added here, one by one."}
+        Repositories you pick one by one on GitHub start with reviews on. With access to all repositories, they start
+        off.
       </p>
 
       {added && (
         <p className="banner banner-ok" role="status">
-          Added {added}. To get a review, comment <code>/review</code> on one of its pull requests, or choose{" "}
-          <strong>Review a pull request</strong> on the <Link to={`/orgs/${encodeURIComponent(org.slug)}/runs`}>Runs</Link>{" "}
-          page.
+          Added {added}. Comment <code>/review</code> on a pull request, or start a review from{" "}
+          <Link to={`/orgs/${encodeURIComponent(org.slug)}/runs`}>Runs</Link>.
         </p>
       )}
 
@@ -247,8 +245,7 @@ export function Repositories() {
       )}
       {flash.requested !== undefined && (
         <p className="banner banner-warn" role="status">
-          The installation needs approval from an owner of that GitHub organization. It will appear here once approved
-          and you run Install again.
+          An owner of that GitHub organization has to approve the installation. Then run Install again.
         </p>
       )}
       {flash.error && <ErrorBanner message={flash.error} />}
@@ -264,8 +261,7 @@ export function Repositories() {
             <div className="empty">
               <h2>No repositories yet</h2>
               <p className="muted">
-                Repositories appear here after a GitHub App is installed on an account and connected to this
-                organization{accounts.length > 0 ? ", or when you add one above for a GitHub account" : ""}.
+                Install the GitHub App on an account{accounts.length > 0 ? ", or add a repository above" : ""}.
               </p>
               <Link className={accounts.length > 0 ? "btn" : "btn btn-primary"} to={appsPath}>
                 Go to GitHub Apps
@@ -335,7 +331,7 @@ export function Repositories() {
                             checked={enabled}
                             disabled={!canManage || saving}
                             aria-label={`Review pull requests in ${r.fullName}`}
-                            title={canManage ? undefined : "Only organization admins can change this"}
+                            title={canManage ? undefined : "Admins only"}
                             onChange={(e) => void toggle(r, e.target.checked)}
                           />
                         </td>

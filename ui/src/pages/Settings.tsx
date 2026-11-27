@@ -115,7 +115,7 @@ function SettingsForm({ org, canEdit, onSaved }: { org: Org; canEdit: boolean; o
             required
           />
           <span className="field-hint">
-            Between 1 and {limit}, across all of the organization's runners. Each runner's own limit still applies.
+            1 to {limit}, across all runners. Each runner's own limit still applies.
           </span>
         </label>
         <div className="field">
@@ -144,7 +144,7 @@ function SettingsForm({ org, canEdit, onSaved }: { org: Org; canEdit: boolean; o
             </select>
           </div>
           <span className="field-hint">
-            A review that waits longer than this for a runner is given up. Between 5 minutes and 7 days.
+            Reviews that wait longer for a runner are dropped. 5 minutes to 7 days.
           </span>
         </div>
       </fieldset>
@@ -190,9 +190,8 @@ function DangerZone({ org }: { org: Org }) {
   return (
     <form className="panel form form-wide danger-zone" onSubmit={submit} aria-label="Delete organization">
       <p>
-        Deleting <strong>{org.name || slug}</strong> removes its runners, GitHub connections, repositories, rules,
-        prompts, skills, model credentials and all runs. This cannot be undone. GitHub Apps stay installed on GitHub
-        until you remove them there.
+        Deleting <strong>{org.name || slug}</strong> removes everything in it, including all runs. This cannot be
+        undone. GitHub Apps stay installed on GitHub.
       </p>
       {error && <ErrorBanner message={error} />}
       <label className="field">

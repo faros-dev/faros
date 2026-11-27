@@ -41,8 +41,8 @@ export function Login() {
         {config.data?.devLoginEnabled && (
           <form className="dev-login" onSubmit={submitDevLogin}>
             <p className="dev-login-note">
-              <strong>Development login.</strong> This instance accepts any name without a password. It must not be
-              reachable from the internet.
+              <strong>Development login.</strong> Any name works, without a password. Keep this instance off the
+              internet.
             </p>
             <label className="field">
               <span className="field-label">Login name</span>

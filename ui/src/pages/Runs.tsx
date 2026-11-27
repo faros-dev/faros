@@ -126,7 +126,7 @@ export function Runs() {
     <>
       <PageHeader
         title="Runs"
-        description="Each run is one review of one pull request at one commit, the reviewer's answer to something said to it, or its work on a pull request it opened."
+        description="Reviews, answers to comments, and work on the reviewer's own pull requests."
         actions={list.length > 0 ? reviewButton : undefined}
       />
 
@@ -142,9 +142,8 @@ export function Runs() {
           <div className="empty">
             <h2>No runs yet</h2>
             <p className="muted">
-              A review starts when a pull request is opened or updated in a connected repository that has reviews turned
-              on under <Link to={`${orgPath}/repositories`}>Repositories</Link>. A runner must be online to take it; see{" "}
-              <Link to={`${orgPath}/runners`}>Runners</Link>.
+              Turn reviews on for a <Link to={`${orgPath}/repositories`}>repository</Link> and keep a{" "}
+              <Link to={`${orgPath}/runners`}>runner</Link> online. Reviews start when a pull request is opened or updated.
             </p>
             {reviewButton}
           </div>

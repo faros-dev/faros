@@ -47,7 +47,7 @@ export function PullRequests() {
     <>
       <PageHeader
         title="Pull requests"
-        description="Pull requests the reviewer opened because someone asked it to. It keeps working on each until its checks pass and its own review finds nothing to fix. Merged and closed ones leave this list."
+        description="Open pull requests the reviewer made and is still working on."
       />
 
       {actionError && <ErrorBanner message={actionError} />}
@@ -60,9 +60,7 @@ export function PullRequests() {
           <div className="empty">
             <h2>No pull requests</h2>
             <p className="muted">
-              Ask the reviewer for one where it commented: reply to one of its comments, or comment on the pull request
-              starting with a mention of it, for instance &ldquo;can you open a follow-up PR for this?&rdquo;. It opens
-              the pull request and looks after it from here.
+              Ask the reviewer in a comment, for example &ldquo;can you open a follow-up PR for this?&rdquo;.
             </p>
           </div>
         )
