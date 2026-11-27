@@ -310,7 +310,7 @@ export interface HarnessProviderServiceCreateRunnerBody {
    * @format int32
    */
   maxParallel?: number;
-  checks?: string[];
+  deepDive?: boolean;
 }
 
 export type HarnessProviderServiceRegenerateRunnerTokenBody = object;
@@ -334,8 +334,8 @@ export interface HarnessProviderServiceUpdateRunnerBody {
   labels?: string[];
   /** @format int32 */
   maxParallel?: number;
-  /** Replaces the runner's checks, like the other fields. */
-  checks?: string[];
+  /** Replaces the runner's setting, like the other fields. */
+  deepDive?: boolean;
 }
 
 export interface OrgServiceAddMemberBody {
@@ -1095,15 +1095,15 @@ export interface V1Runner {
    * @format date-time
    */
   registrationExpiresAt?: string;
-  /**
-   * What the runner checks in a pull request before the review, handing the
-   * output to the reviewer: go, python, javascript, java, ruby, php, shell.
-   * go compiles and downloads the pull request's dependencies onto the
-   * runner's machine; the others only parse the changed files.
-   */
-  checks?: string[];
   /** The runner reports a version older than the server's. */
   upgradeAvailable?: boolean;
+  /**
+   * Lets the reviewer run commands in the checkout, inside a sandbox: build
+   * the project, run its tests, write throwaway tests to confirm a suspicion.
+   * Off means the reviewer only reads the code. This runs the pull request's
+   * code on the runner's machine.
+   */
+  deepDive?: boolean;
 }
 
 /**

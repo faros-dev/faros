@@ -44,8 +44,12 @@ type claudeCode struct{}
 // claudeArgs is how the review is confined. The pull request is untrusted, so
 // the harness may read the checkout and run read-only git commands, and
 // nothing else: no edits, no arbitrary shell, no network tools.
-func claudeArgs() []string {
-	return []string{
+//
+// With sandboxSettings, for a deep dive, it may also run any command, and
+// those settings confine what a command can touch. Commands the sandbox
+// cannot hold are refused, not asked about: nobody is there to answer.
+func claudeArgs(sandboxSettings string) []string {
+	args := []string{
 		"--print",
 		"--output-format", "stream-json",
 		"--verbose",
@@ -63,6 +67,10 @@ func claudeArgs() []string {
 		"Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)",
 		"Bash(git status:*)", "Bash(git blame:*)", "Bash(git ls-files:*)",
 	}
+	if sandboxSettings != "" {
+		args = append(args, "--settings", sandboxSettings, "--permission-prompts", "none")
+	}
+	return args
 }
 
 // modelEnvVars are the variables that decide which account and endpoint
@@ -99,12 +107,27 @@ func claudeEnv(base []string, m *reagentv1.ModelAccess) []string {
 	return env
 }
 
-func (claudeCode) Review(ctx context.Context, dir, prompt string, readDirs []string, model *reagentv1.ModelAccess, emit func(kind, text string)) (*reviewOutput, error) {
+func (claudeCode) Review(ctx context.Context, dir, prompt string, readDirs []string, model *reagentv1.ModelAccess, box *sandbox, emit func(kind, text string)) (*reviewOutput, error) {
 	bin, err := exec.LookPath(harnessBinaries[HarnessClaudeCode])
 	if err != nil {
 		return nil, errors.New("Claude Code is not installed on this runner (no `claude` on PATH)")
 	}
-	args := claudeArgs()
+	// nil means this process's environment as it is.
+	var env []string
+	if box != nil {
+		env = box.environ(os.Environ())
+	}
+	if model != nil {
+		if env == nil {
+			env = os.Environ()
+		}
+		env = claudeEnv(env, model)
+	}
+	settings := ""
+	if box != nil {
+		settings = box.settings(env)
+	}
+	args := claudeArgs(settings)
 	for _, d := range readDirs {
 		args = append(args, "--add-dir", d)
 	}
@@ -112,9 +135,7 @@ func (claudeCode) Review(ctx context.Context, dir, prompt string, readDirs []str
 		args = append(args, "--model", model.GetModel())
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
-	if model != nil {
-		cmd.Env = claudeEnv(os.Environ(), model)
-	}
+	cmd.Env = env
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(prompt)
 	killGroup(cmd)

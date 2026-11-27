@@ -19,8 +19,8 @@ type Runner struct {
 	Name        string
 	Labels      []string
 	MaxParallel int32
-	// Checks are run on a pull request by the runner before the review.
-	Checks                []string
+	// DeepDive lets the reviewer run commands in the checkout, sandboxed.
+	DeepDive              bool
 	Registered            bool
 	RegistrationExpiresAt *time.Time
 	Hostname              string
@@ -37,12 +37,12 @@ func (r *Runner) Online() bool {
 }
 
 const runnerCols = `id, org_id, name, labels, max_parallel, credential_hash IS NOT NULL,
-	registration_expires_at, hostname, harnesses, version, connected, last_seen_at, created_at, checks`
+	registration_expires_at, hostname, harnesses, version, connected, last_seen_at, created_at, deep_dive`
 
 func scanRunner(row pgx.Row) (*Runner, error) {
 	var r Runner
 	if err := row.Scan(&r.ID, &r.OrgID, &r.Name, &r.Labels, &r.MaxParallel, &r.Registered,
-		&r.RegistrationExpiresAt, &r.Hostname, &r.Harnesses, &r.Version, &r.Connected, &r.LastSeenAt, &r.CreatedAt, &r.Checks); err != nil {
+		&r.RegistrationExpiresAt, &r.Hostname, &r.Harnesses, &r.Version, &r.Connected, &r.LastSeenAt, &r.CreatedAt, &r.DeepDive); err != nil {
 		return nil, mapErr(err)
 	}
 	return &r, nil
@@ -63,33 +63,27 @@ func (s *Store) GetRunner(ctx context.Context, orgID, id string) (*Runner, error
 }
 
 // CreateRunner creates a pending runner and returns its registration token.
-func (s *Store) CreateRunner(ctx context.Context, orgID, name string, labels []string, maxParallel int32, checks []string, tokenTTL time.Duration) (*Runner, string, error) {
+func (s *Store) CreateRunner(ctx context.Context, orgID, name string, labels []string, maxParallel int32, deepDive bool, tokenTTL time.Duration) (*Runner, string, error) {
 	token := NewToken("rgr_")
 	if labels == nil {
 		labels = []string{}
 	}
-	if checks == nil {
-		checks = []string{}
-	}
 	r, err := scanRunner(s.pool.QueryRow(ctx,
-		`INSERT INTO runners (org_id, name, labels, max_parallel, registration_token_hash, registration_expires_at, checks)
+		`INSERT INTO runners (org_id, name, labels, max_parallel, registration_token_hash, registration_expires_at, deep_dive)
 		 VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING `+runnerCols,
-		orgID, name, labels, maxParallel, HashToken(token), time.Now().Add(tokenTTL), checks))
+		orgID, name, labels, maxParallel, HashToken(token), time.Now().Add(tokenTTL), deepDive))
 	return r, token, err
 }
 
-// UpdateRunner replaces a runner's name, labels, parallelism and checks. A
+// UpdateRunner replaces a runner's name, labels, parallelism and deep dive. A
 // name taken by another runner of the org yields ErrConflict.
-func (s *Store) UpdateRunner(ctx context.Context, orgID, id, name string, labels []string, maxParallel int32, checks []string) (*Runner, error) {
+func (s *Store) UpdateRunner(ctx context.Context, orgID, id, name string, labels []string, maxParallel int32, deepDive bool) (*Runner, error) {
 	if labels == nil {
 		labels = []string{}
 	}
-	if checks == nil {
-		checks = []string{}
-	}
 	return scanRunner(s.pool.QueryRow(ctx,
-		`UPDATE runners SET name=$3, labels=$4, max_parallel=$5, checks=$6 WHERE org_id=$1 AND id=$2 RETURNING `+runnerCols,
-		orgID, id, name, labels, maxParallel, checks))
+		`UPDATE runners SET name=$3, labels=$4, max_parallel=$5, deep_dive=$6 WHERE org_id=$1 AND id=$2 RETURNING `+runnerCols,
+		orgID, id, name, labels, maxParallel, deepDive))
 }
 
 // RegenerateRunnerToken replaces the registration token of a runner that has

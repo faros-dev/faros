@@ -118,6 +118,7 @@ func TestStatusAdvice(t *testing.T) {
 	}
 	connected := `level=INFO msg=connected runner=a`
 	closed := `level=WARN msg="disconnected, retrying" error="tunnel closed"`
+	old := "time=" + time.Now().Add(-3*time.Hour).Format(time.RFC3339Nano) + " "
 	for name, tc := range map[string]struct {
 		status *Status
 		want   string // part of the only advice; empty for none
@@ -127,6 +128,9 @@ func TestStatusAdvice(t *testing.T) {
 		"connected":      {running(connected), "launchctl kickstart -k gui/501/x"},
 		"settled": {running(closed, closed, closed, "time="+time.Now().Add(-time.Hour).Format(time.RFC3339Nano)+" "+connected),
 			"has held its connection since"},
+		// Drops spread over a day are a runner's normal life, not a fight.
+		"dropped long ago": {running(old+closed, old+closed, old+closed, "time="+time.Now().Format(time.RFC3339Nano)+" "+connected),
+			"last word is that it connected"},
 		"fought over":     {running(connected, closed, connected, closed, connected, closed, connected), "two processes"},
 		"lost connection": {running(connected, `level=WARN msg="disconnected, retrying" error="dial wss://x: no such host"`), "lost its connection"},
 		"deleted":         {running(`error: the server no longer accepts this runner's credential (was it deleted?)`), "it was deleted"},

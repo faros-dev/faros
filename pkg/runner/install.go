@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The runner is installed as a service of the current user, not of the
@@ -212,6 +213,42 @@ func launchdPlist(spec ServiceSpec) string {
 `
 }
 
+// reloadLaunchd loads the service from file, replacing one loaded from an
+// earlier install.
+//
+// `launchctl bootout` returns before the old service is gone: it first has to
+// stop the runner. A `bootstrap` in that window fails with "Bootstrap failed:
+// 5: Input/output error", which is what replacing a running service did. So
+// this waits for the old one to leave, and tries the bootstrap again while
+// launchd still says it is busy.
+func reloadLaunchd(ctx context.Context, file string) (string, error) {
+	service := launchdTarget() + "/" + launchdLabel
+	// Fails when no service is loaded, which is fine.
+	_, _ = run(ctx, "launchctl", "bootout", service)
+	wait := func(d time.Duration) bool {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(d):
+			return true
+		}
+	}
+	// `print` fails once launchd no longer knows the service.
+	for i := 0; i < 40; i++ {
+		if _, err := run(ctx, "launchctl", "print", service); err != nil || !wait(250*time.Millisecond) {
+			break
+		}
+	}
+	var out string
+	var err error
+	for i := 0; i < 5; i++ {
+		if out, err = run(ctx, "launchctl", "bootstrap", launchdTarget(), file); err == nil || !wait(time.Second) {
+			break
+		}
+	}
+	return out, err
+}
+
 func installLaunchd(ctx context.Context, spec ServiceSpec) (*Installed, error) {
 	file := launchdPath(spec.Home)
 	for _, dir := range []string{filepath.Dir(file), filepath.Dir(launchdLogPath(spec.Home))} {
@@ -222,9 +259,7 @@ func installLaunchd(ctx context.Context, spec ServiceSpec) (*Installed, error) {
 	if err := os.WriteFile(file, []byte(launchdPlist(spec)), 0o644); err != nil {
 		return nil, err
 	}
-	// Replace a service loaded from an earlier install; fails when there is none.
-	_, _ = run(ctx, "launchctl", "bootout", launchdTarget()+"/"+launchdLabel)
-	if out, err := run(ctx, "launchctl", "bootstrap", launchdTarget(), file); err != nil {
+	if out, err := reloadLaunchd(ctx, file); err != nil {
 		return nil, fmt.Errorf("wrote %s but launchd did not load it: %w: %s (this needs a desktop login session; over SSH alone it does not work)", file, err, out)
 	}
 	return &Installed{

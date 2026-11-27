@@ -12,14 +12,17 @@ RUN npm ci --no-audit --no-fund
 COPY ui/ ./
 RUN npm run build
 
-FROM golang:1.26 AS build
+# Runs on the build machine's own architecture and cross-compiles for the
+# image's. Compiling under emulation instead took most of an hour for arm64.
+FROM --platform=$BUILDPLATFORM golang:1.26 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=ui /src/ui/dist ui/dist
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath \
+ARG TARGETOS TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
     -ldflags "-s -w -X github.com/railgrid/reagent/pkg/version.Version=${VERSION}" \
     -o /out/reagent ./cmd/reagent
 
@@ -42,7 +45,9 @@ RUN OUT=/out/downloads VERSION="${VERSION}" hack/build-downloads.sh
 FROM node:24-bookworm-slim AS runner
 # Pinned: a new harness version is a change to how reviews behave.
 ARG CLAUDE_CODE_VERSION=2.1.330
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+# bubblewrap and socat are what the harness's sandbox is made of on Linux; a
+# deep-dive review does not start without them.
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates bubblewrap socat \
     && rm -rf /var/lib/apt/lists/* \
     && npm install -g --no-audit --no-fund @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \
     && npm cache clean --force

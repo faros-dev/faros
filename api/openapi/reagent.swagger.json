@@ -2770,11 +2770,8 @@
           "format": "int32",
           "description": "Defaults to 1."
         },
-        "checks": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+        "deepDive": {
+          "type": "boolean"
         }
       }
     },
@@ -2821,12 +2818,9 @@
           "type": "integer",
           "format": "int32"
         },
-        "checks": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Replaces the runner's checks, like the other fields."
+        "deepDive": {
+          "type": "boolean",
+          "description": "Replaces the runner's setting, like the other fields."
         }
       }
     },
@@ -4246,16 +4240,13 @@
           "format": "date-time",
           "description": "When the unused registration token stops working. Unset once registered."
         },
-        "checks": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "What the runner checks in a pull request before the review, handing the\noutput to the reviewer: go, python, javascript, java, ruby, php, shell.\ngo compiles and downloads the pull request's dependencies onto the\nrunner's machine; the others only parse the changed files."
-        },
         "upgradeAvailable": {
           "type": "boolean",
           "description": "The runner reports a version older than the server's."
+        },
+        "deepDive": {
+          "type": "boolean",
+          "description": "Lets the reviewer run commands in the checkout, inside a sandbox: build\nthe project, run its tests, write throwaway tests to confirm a suspicion.\nOff means the reviewer only reads the code. This runs the pull request's\ncode on the runner's machine."
         }
       }
     },

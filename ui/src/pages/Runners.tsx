@@ -30,29 +30,13 @@ function Chips({ values }: { values: string[] | undefined }) {
   );
 }
 
-/** What a runner can check in a pull request before the review, in the server's order. */
-const CHECKS: { name: string; label: string; detail: string }[] = [
-  {
-    name: "go",
-    label: "Go",
-    detail:
-      "compiles the Go modules the pull request touches (go build, go vet). Downloads the pull request's dependencies onto the runner's machine",
-  },
-  { name: "python", label: "Python", detail: "parses the changed .py files" },
-  { name: "javascript", label: "JavaScript", detail: "parses the changed .js, .mjs and .cjs files with node --check" },
-  { name: "java", label: "Java", detail: "parses the changed .java files with javac, without resolving dependencies" },
-  { name: "ruby", label: "Ruby", detail: "parses the changed .rb files with ruby -c" },
-  { name: "php", label: "PHP", detail: "parses the changed .php files with php -l" },
-  { name: "shell", label: "Shell", detail: "parses the changed .sh and .bash files with bash -n" },
-];
-
 /** How to move runners to the server's version, on the machines they run on. */
 function Upgrade({ serverVersion, command, names }: { serverVersion: string; command: string; names: string[] }) {
   return (
     <>
       <p>
         {names.join(", ")} {names.length === 1 ? "runs" : "run"} an older reagent than this server (
-        <code>{serverVersion}</code>). Reviews still work; newer settings, such as checks, may not until the runner is
+        <code>{serverVersion}</code>). Reviews still work; newer settings, such as deep dive, may not until the runner is
         upgraded. Run this on the runner's machine: the <em>Hostname</em> column says which one.
       </p>
       {command ? (
@@ -293,7 +277,7 @@ function RunnerForm({
   const [name, setName] = useState(runner?.name ?? "");
   const [labels, setLabels] = useState((runner?.labels ?? []).join(", "));
   const [maxParallel, setMaxParallel] = useState(runner?.maxParallel ?? 1);
-  const [checks, setChecks] = useState<string[]>(runner?.checks ?? []);
+  const [deepDive, setDeepDive] = useState(runner?.deepDive ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -303,7 +287,7 @@ function RunnerForm({
     setError(undefined);
     try {
       const parsed = [...new Set(labels.split(",").map((l) => l.trim()).filter(Boolean))];
-      const body = { name: name.trim(), labels: parsed, maxParallel, checks };
+      const body = { name: name.trim(), labels: parsed, maxParallel, deepDive };
       if (runner?.id) {
         await api.updateRunner(org, runner.id, body);
         onSaved();
@@ -347,31 +331,15 @@ function RunnerForm({
         />
         <span className="field-hint">1 reviews one pull request at a time and queues the rest.</span>
       </label>
-      <fieldset className="field">
-        <legend className="field-label">Checks before a review</legend>
-        <span className="field-hint">
-          The reviewer only reads code. With a check on, this runner runs it on every pull request first and hands the
-          output to the reviewer. Nothing from the pull request is executed, and no tests run. A check needs its tool
-          installed on the runner's machine; without it the review says the check was skipped.
+      <label className="deep-dive">
+        <span>
+          <span className="deep-dive-title">Deep dive</span>
+          <span className="deep-dive-detail">
+            Builds and tests the pull request instead of only reading it. Runs its code on this runner, sandboxed.
+          </span>
         </span>
-        {CHECKS.map((c) => (
-          <label key={c.name} className="choice">
-            <input
-              type="checkbox"
-              role="switch"
-              className="switch"
-              checked={checks.includes(c.name)}
-              onChange={(e) =>
-                setChecks(CHECKS.map((k) => k.name).filter((n) => (n === c.name ? e.target.checked : checks.includes(n))))
-              }
-            />
-            <span>
-              {c.label}
-              <span className="muted"> — {c.detail}</span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
+        <input type="checkbox" role="switch" className="switch" checked={deepDive} onChange={(e) => setDeepDive(e.target.checked)} />
+      </label>
       <div className="form-actions">
         <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>
           {runner ? (busy ? "Saving…" : "Save") : busy ? "Creating…" : "Create runner"}
@@ -414,6 +382,8 @@ export function Runners() {
   const reveal = revealState?.org === org.slug ? revealState.reveal : undefined;
   const list = runners.data?.runners ?? [];
   const outdated = list.filter((r) => r.upgradeAvailable);
+  // Help is shown only to someone who has the problem it is about.
+  const offline = list.some((r) => r.status === "STATUS_OFFLINE");
   const editingRunner = editState?.org === org.slug ? list.find((r) => r.id === editState.id) : undefined;
   const showForm = creating === org.slug && !editingRunner;
 
@@ -516,7 +486,7 @@ export function Runners() {
                   <th scope="col">Hostname</th>
                   <th scope="col">Harnesses</th>
                   <th scope="col">Labels</th>
-                  <th scope="col">Checks</th>
+                  <th scope="col">Review</th>
                   <th scope="col" className="num">
                     Max parallel
                   </th>
@@ -548,9 +518,7 @@ export function Runners() {
                     <td>
                       <Chips values={r.labels} />
                     </td>
-                    <td>
-                      <Chips values={r.checks} />
-                    </td>
+                    <td>{r.deepDive ? "Deep dive" : <span className="muted">Reads only</span>}</td>
                     <td className="num">{r.maxParallel ?? 1}</td>
                     <td title={formatDateTime(r.lastSeenAt, "")}>
                       {r.status === "STATUS_ONLINE" ? "now" : timeAgo(r.lastSeenAt)}
@@ -610,7 +578,7 @@ export function Runners() {
         </details>
       )}
 
-      {list.length > 0 && (
+      {offline && (
         <details
           ref={help}
           id="troubleshoot"

@@ -345,9 +345,9 @@ type JobAssignment struct {
 	BaseRef string `protobuf:"bytes,12,opt,name=base_ref,json=baseRef,proto3" json:"base_ref,omitempty"`
 	// How the harness reaches its model. Unset means the runner's own login.
 	Model *ModelAccess `protobuf:"bytes,13,opt,name=model,proto3" json:"model,omitempty"`
-	// Checks the runner runs on the pull request before the review; see
-	// Runner.checks. A runner ignores names it does not know.
-	Checks        []string `protobuf:"bytes,14,rep,name=checks,proto3" json:"checks,omitempty"`
+	// The harness may run commands in the checkout, sandboxed; see
+	// Runner.deep_dive.
+	DeepDive      bool `protobuf:"varint,15,opt,name=deep_dive,json=deepDive,proto3" json:"deep_dive,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -473,11 +473,11 @@ func (x *JobAssignment) GetModel() *ModelAccess {
 	return nil
 }
 
-func (x *JobAssignment) GetChecks() []string {
+func (x *JobAssignment) GetDeepDive() bool {
 	if x != nil {
-		return x.Checks
+		return x.DeepDive
 	}
-	return nil
+	return false
 }
 
 // A model endpoint and the secret for it, for the duration of one run.
@@ -1183,7 +1183,7 @@ const file_reagent_v1_runner_proto_rawDesc = "" +
 	"\x02os\x18\x04 \x01(\tR\x02os\x12\x12\n" +
 	"\x04arch\x18\x05 \x01(\tR\x04arch\x12\x1f\n" +
 	"\vactive_runs\x18\x06 \x01(\x05R\n" +
-	"activeRuns\"\xd2\x03\n" +
+	"activeRuns\"\xdd\x03\n" +
 	"\rJobAssignment\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1b\n" +
 	"\tclone_url\x18\x02 \x01(\tR\bcloneUrl\x12\x19\n" +
@@ -1198,8 +1198,8 @@ const file_reagent_v1_runner_proto_rawDesc = "" +
 	" \x01(\x03R\x0etimeoutSeconds\x12\x19\n" +
 	"\bhead_ref\x18\v \x01(\tR\aheadRef\x12\x19\n" +
 	"\bbase_ref\x18\f \x01(\tR\abaseRef\x12-\n" +
-	"\x05model\x18\r \x01(\v2\x17.reagent.v1.ModelAccessR\x05model\x12\x16\n" +
-	"\x06checks\x18\x0e \x03(\tR\x06checks\"\x8b\x01\n" +
+	"\x05model\x18\r \x01(\v2\x17.reagent.v1.ModelAccessR\x05model\x12\x1b\n" +
+	"\tdeep_dive\x18\x0f \x01(\bR\bdeepDiveJ\x04\b\x0e\x10\x0f\"\x8b\x01\n" +
 	"\vModelAccess\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x19\n" +
 	"\bbase_url\x18\x02 \x01(\tR\abaseUrl\x12\x16\n" +

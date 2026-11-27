@@ -278,6 +278,10 @@ func logTime(line string) (time.Time, bool) {
 // disconnects in the log are taken to be over.
 const settled = time.Minute
 
+// flapWindow is how recent disconnects have to be to count as the runner
+// being dropped over and over.
+const flapWindow = 2 * time.Minute
+
 // logAdvice reads the end of the runner's log for the failures it is known to
 // write.
 func logAdvice(svc *ServiceStatus, now time.Time) []string {
@@ -285,9 +289,15 @@ func logAdvice(svc *ServiceStatus, now time.Time) []string {
 		return nil
 	}
 	last := svc.Log[len(svc.Log)-1]
+	// Only drops that just happened count. The end of the log can span days,
+	// and a runner loses its connection now and then: whenever the server is
+	// redeployed, for one.
 	dropped := 0
 	for _, line := range svc.Log {
-		if strings.Contains(line, "tunnel closed") {
+		if !strings.Contains(line, "tunnel closed") {
+			continue
+		}
+		if at, ok := logTime(line); !ok || now.Sub(at) < flapWindow {
 			dropped++
 		}
 	}
