@@ -30,14 +30,49 @@ const (
 	maxFindings       = 50
 	maxFindingBody    = 8000
 	maxSummary        = 20000
+	// maxReply bounds a follow-up's answer; a comment holds 65536 characters.
+	maxReply = 30000
+	// maxCommitMessage and maxPRTitle bound what describes a change.
+	maxCommitMessage = 5000
+	maxPRTitle       = 200
 	// HarnessClaudeCode is the default harness.
 	HarnessClaudeCode = "claude-code"
 )
 
-// reviewOutput is what every harness adapter must produce.
+// reviewOutput is what every harness adapter must produce: a summary and
+// findings for a review, a reply for a follow-up.
 type reviewOutput struct {
 	Summary  string          `json:"summary"`
 	Findings []reviewFinding `json:"findings"`
+	// Reply is nil when the answer has none. A follow-up may answer with an
+	// empty one: nothing in the thread was addressed to the reviewer.
+	Reply *string `json:"reply"`
+	// CommitMessage is set by a follow-up that changed the code and means the
+	// change to be kept. PRTitle and PRBody describe a pull request for it.
+	CommitMessage string `json:"commit_message"`
+	PRTitle       string `json:"pull_request_title"`
+	PRBody        string `json:"pull_request_body"`
+	// Files is what the harness changed in the checkout; set by the runner,
+	// not by the harness.
+	Files []*reagentv1.FileChange `json:"-"`
+}
+
+// harnessTask is what a harness is asked to do.
+type harnessTask struct {
+	// Dir is the repository, checked out at the pull request's head.
+	Dir    string
+	Prompt string
+	// Schema is the JSON Schema the answer must satisfy.
+	Schema string
+	// ReadDirs are further directories the harness may read.
+	ReadDirs []string
+	// Model is nil when the harness should use this machine's own login.
+	Model *reagentv1.ModelAccess
+	// Box is nil for a run that executes nothing; otherwise the harness may
+	// run commands, confined by it.
+	Box *sandbox
+	// MayEdit lets the harness edit files in Dir.
+	MayEdit bool
 }
 
 type reviewFinding struct {
@@ -51,13 +86,9 @@ type reviewFinding struct {
 
 // harness runs a coding agent over a checkout and returns its review.
 type harness interface {
-	// Review runs in dir, which is the repository checked out at the pull
-	// request's head. readDirs are further directories the harness may read.
-	// emit reports progress.
-	// model is nil when the harness should use this machine's own login.
-	// box is nil for a review that only reads; otherwise the harness may run
-	// commands, confined by it.
-	Review(ctx context.Context, dir, prompt string, readDirs []string, model *reagentv1.ModelAccess, box *sandbox, emit func(kind, text string)) (*reviewOutput, error)
+	// Review does the task and returns the harness's answer. emit reports
+	// progress.
+	Review(ctx context.Context, task harnessTask, emit func(kind, text string)) (*reviewOutput, error)
 }
 
 // harnesses are the adapters this runner can execute.
@@ -161,6 +192,27 @@ func (s *service) execute(parent context.Context, job *reagentv1.JobAssignment, 
 			review.Findings[i].Suggestion = scrub(review.Findings[i].Suggestion)
 		}
 		res.Findings = toFindings(review.Findings)
+		if review.Reply != nil {
+			res.Reply = scrub(*review.Reply)
+		}
+		if len(review.Files) > 0 {
+			res.Change = &reagentv1.Change{
+				CommitMessage:    scrub(review.CommitMessage),
+				PullRequestTitle: scrub(review.PRTitle),
+				PullRequestBody:  scrub(review.PRBody),
+				Files:            review.Files,
+			}
+			// A file is not text to scrub. One that holds the secret is
+			// not sent at all.
+			if secret := job.GetModel().GetSecret(); len(secret) >= 8 {
+				for _, f := range review.Files {
+					if bytes.Contains(f.GetContent(), []byte(secret)) {
+						res.Reply, res.Change = "", nil
+						res.Error = "the change contains the model credential and was not sent"
+					}
+				}
+			}
+		}
 	case ctx.Err() == context.DeadlineExceeded:
 		res.Error = fmt.Sprintf("the review did not finish within %s", timeout)
 	case ctx.Err() != nil:
@@ -174,7 +226,7 @@ func (s *service) execute(parent context.Context, job *reagentv1.JobAssignment, 
 		emit("error", res.Error)
 		logEnd("review failed", "error", res.Error)
 	} else {
-		logEnd("review finished", "findings", len(res.Findings))
+		logEnd("review finished", "findings", len(res.Findings), "kind", job.GetKind().String())
 	}
 	return out.result(res)
 }
@@ -224,6 +276,14 @@ func (s *service) review(ctx context.Context, job *reagentv1.JobAssignment, emit
 		emit("phase", fmt.Sprintf("Mounted %d skill(s)", len(job.GetSkills())))
 	}
 
+	followUp := job.GetKind() == reagentv1.JobKind_JOB_KIND_FOLLOW_UP
+	mayChange := followUp && job.GetMayChange()
+	var before *snapshot
+	if mayChange {
+		if before, err = takeSnapshot(ctx, repo); err != nil {
+			return nil, err
+		}
+	}
 	var box *sandbox
 	if job.GetDeepDive() {
 		if box, err = s.newSandbox(); err != nil {
@@ -233,18 +293,58 @@ func (s *service) review(ctx context.Context, job *reagentv1.JobAssignment, emit
 		if deadline, ok := ctx.Deadline(); ok {
 			left = time.Until(deadline)
 		}
-		prompt += deepDiveNote(job, left)
+		if followUp {
+			prompt += followUpDeepDiveNote(job, left)
+		} else {
+			prompt += deepDiveNote(job, left)
+		}
 		emit("phase", "Deep dive: the reviewer may build and test the pull request, in a sandbox")
+	} else if mayChange {
+		prompt += editOnlyNote
 	} else {
 		prompt += readOnlyNote
 	}
+	task := harnessTask{Dir: repo, Prompt: prompt, Schema: reviewSchema, ReadDirs: readDirs, Model: job.GetModel(), Box: box, MayEdit: mayChange}
 
+	if followUp {
+		task.Schema = replySchema
+		if mayChange {
+			task.Schema = changeSchema
+		}
+		emit("phase", "Answering with "+name)
+		answer, err := h.Review(ctx, task, emit)
+		if err != nil {
+			return nil, err
+		}
+		if answer.Reply == nil {
+			return nil, errors.New("the harness did not return a reply")
+		}
+		// Only what was asked for is the answer; anything else the harness
+		// added is dropped.
+		reply := truncate(strings.TrimSpace(*answer.Reply), maxReply)
+		out := &reviewOutput{Reply: &reply}
+		// Without a commit message the harness does not mean its edits to
+		// be kept: a deep dive leaves scratch files behind all the time.
+		if message := strings.TrimSpace(answer.CommitMessage); mayChange && message != "" {
+			if out.Files, err = before.changes(ctx); err != nil {
+				return nil, err
+			}
+			out.CommitMessage = truncate(message, maxCommitMessage)
+			out.PRTitle = truncate(strings.TrimSpace(answer.PRTitle), maxPRTitle)
+			out.PRBody = truncate(strings.TrimSpace(answer.PRBody), maxReply)
+			emit("phase", fmt.Sprintf("Answer written, with a change to %d file(s)", len(out.Files)))
+		} else {
+			emit("phase", "Answer written")
+		}
+		return out, nil
+	}
 	emit("phase", "Reviewing with "+name)
-	review, err := h.Review(ctx, repo, prompt, readDirs, job.GetModel(), box, emit)
+	review, err := h.Review(ctx, task, emit)
 	if err != nil {
 		return nil, err
 	}
 	sanitize(review)
+	review.Reply, review.CommitMessage, review.PRTitle, review.PRBody = nil, "", "", ""
 	emit("phase", fmt.Sprintf("Review finished with %d finding(s)", len(review.Findings)))
 	return review, nil
 }

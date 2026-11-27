@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -60,7 +62,7 @@ func testServer(t *testing.T) *Server {
 	}
 	return &Server{
 		store: st, tunnels: newTunnelRegistry(), log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		box: secrets.NewInsecureDev(), runs: newRunTracker(), dispatchWake: make(chan struct{}, 1),
+		box: secrets.NewInsecureDev(), runs: newRunTracker(), dispatchWake: make(chan struct{}, 1), ownedWake: make(chan struct{}, 1),
 	}
 }
 
@@ -75,6 +77,15 @@ type fakeGitHub struct {
 	limitReset time.Time
 	listed     int
 	reactions  []string
+
+	// What the comments on lines of the diff are served from.
+	lineComments string            // JSON array for the list of the repository; empty means none
+	byID         map[int]string    // one comment, by its ID
+	thread       string            // JSON array for the comments of pull request 9
+	fetched      []string          // IDs of the single comments asked for
+	replies      map[string]string // posted replies, by the comment replied to
+	// extend adds routes for what a test needs beyond this.
+	extend func(mux *http.ServeMux)
 }
 
 func (f *fakeGitHub) handler(t *testing.T) http.Handler {
@@ -109,6 +120,60 @@ func (f *fakeGitHub) handler(t *testing.T) http.Handler {
 	}
 	mux.HandleFunc("GET /repos/upstream/project/pulls/9", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, pull(9, "open")) })
 	mux.HandleFunc("GET /repos/upstream/project/pulls/10", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, pull(10, "closed")) })
+	mux.HandleFunc("GET /repos/upstream/project/pulls/comments", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.etag != "" && r.Header.Get("If-None-Match") == f.etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", f.etag)
+		if f.lineComments == "" {
+			fmt.Fprint(w, "[]")
+			return
+		}
+		fmt.Fprint(w, f.lineComments)
+	})
+	mux.HandleFunc("GET /repos/upstream/project/pulls/comments/{id}", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.fetched = append(f.fetched, r.PathValue("id"))
+		id, _ := strconv.Atoi(r.PathValue("id"))
+		if body, ok := f.byID[id]; ok {
+			fmt.Fprint(w, body)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+		fmt.Fprint(w, `{"message":"Not Found"}`)
+	})
+	mux.HandleFunc("GET /repos/upstream/project/pulls/9/comments", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		fmt.Fprint(w, f.thread)
+	})
+	mux.HandleFunc("POST /repos/upstream/project/pulls/9/comments/{id}/replies", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Body string `json:"body"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			t.Errorf("reply body: %v", err)
+		}
+		f.mu.Lock()
+		if f.replies == nil {
+			f.replies = map[string]string{}
+		}
+		f.replies[r.PathValue("id")] = in.Body
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprint(w, `{"html_url":"https://github.invalid/upstream/project/pull/9#discussion_r900"}`)
+	})
+	mux.HandleFunc("POST /repos/upstream/project/pulls/comments/{id}/reactions", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.reactions = append(f.reactions, "line:"+r.PathValue("id"))
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprint(w, `{"id":1}`)
+	})
 	mux.HandleFunc("POST /repos/upstream/project/issues/comments/{id}/reactions", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.reactions = append(f.reactions, r.PathValue("id"))
@@ -116,6 +181,9 @@ func (f *fakeGitHub) handler(t *testing.T) http.Handler {
 		w.WriteHeader(http.StatusCreated)
 		fmt.Fprint(w, `{"id":1}`)
 	})
+	if f.extend != nil {
+		f.extend(mux)
+	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		fmt.Fprint(w, `{"message":"Not Found"}`)
@@ -129,12 +197,26 @@ func comment(id int, login, kind string, number int, at time.Time, body string) 
 		id, body, login, kind, number, id, at.Format(time.RFC3339))
 }
 
-func TestPollRepositoryQueuesReviewCommands(t *testing.T) {
+// polledRepository is a server with one repository, upstream/project, added by
+// hand through the GitHub user review-bot, whose commands alice may give too.
+type polledRepository struct {
+	s    *Server
+	gh   *fakeGitHub
+	org  *store.Org
+	conn *store.Connection
+	repo *store.Repository
+}
+
+func newPolledRepository(t *testing.T, extend ...func(mux *http.ServeMux)) *polledRepository {
+	t.Helper()
 	s := testServer(t)
 	ctx := store.AsSystem(context.Background())
 	gh := &fakeGitHub{etag: `"one"`}
+	if len(extend) > 0 {
+		gh.extend = extend[0]
+	}
 	srv := httptest.NewServer(gh.handler(t))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 
 	user, err := s.store.SignIn(ctx, store.SignInParams{Provider: store.ProviderDev, Subject: "alice", Login: "alice", Name: "alice"})
 	if err != nil {
@@ -166,6 +248,20 @@ func TestPollRepositoryQueuesReviewCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return &polledRepository{s: s, gh: gh, org: org, conn: conn, repo: repo}
+}
+
+// poll polls the repository once, starting from p.
+func (f *polledRepository) poll(t *testing.T, p store.RepositoryPoll) bool {
+	t.Helper()
+	p.ID, p.OrgID, p.ConnectionID = f.repo.ID, f.org.ID, f.conn.ID
+	return f.s.pollRepository(store.AsSystem(context.Background()), p)
+}
+
+func TestPollRepositoryQueuesReviewCommands(t *testing.T) {
+	f := newPolledRepository(t)
+	s, gh, org, conn, repo := f.s, f.gh, f.org, f.conn, f.repo
+	ctx := store.AsSystem(context.Background())
 
 	start := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
 	at := func(minutes int) time.Time { return start.Add(time.Duration(minutes) * time.Minute) }
@@ -177,11 +273,7 @@ func TestPollRepositoryQueuesReviewCommands(t *testing.T) {
 		comment(5, "alice", "pull", 10, at(5), "@review-bot review"),
 	}, ",") + "]"
 
-	poll := func(p store.RepositoryPoll) bool {
-		t.Helper()
-		p.ID, p.OrgID, p.ConnectionID = repo.ID, org.ID, conn.ID
-		return s.pollRepository(ctx, p)
-	}
+	poll := func(p store.RepositoryPoll) bool { t.Helper(); return f.poll(t, p) }
 	// state reads back what the next poll would start from.
 	state := func() (store.RepositoryPoll, *store.Repository) {
 		t.Helper()
@@ -254,7 +346,7 @@ func TestPollRepositoryQueuesReviewCommands(t *testing.T) {
 
 	// The next poll starts at the newest comment seen and asks afresh.
 	next, _ := state()
-	if !next.Cursor.Equal(at(5)) || next.ETag != "" {
+	if !next.Cursor.Equal(at(5)) || next.ETag != "" || next.ReviewETag != "" {
 		t.Errorf("next poll = %+v, want cursor %s and no ETag", next, at(5))
 	}
 	// GitHub returns the comment at the cursor again; nothing is done twice.
@@ -262,7 +354,7 @@ func TestPollRepositoryQueuesReviewCommands(t *testing.T) {
 	poll(next)
 	check(1, 3)
 	next, _ = state()
-	if !next.Cursor.Equal(at(5)) || next.ETag != `"one"` {
+	if !next.Cursor.Equal(at(5)) || next.ETag != `"one"` || next.ReviewETag != `"one"` {
 		t.Errorf("after an unchanged poll = %+v", next)
 	}
 	// Unchanged since: GitHub says so and nothing is read.

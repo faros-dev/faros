@@ -183,8 +183,11 @@ Rules:
 - When an org app is added, the server checks its permissions and events
   against what reagent needs and reports what is missing.
 
-Required permissions: contents read, pull requests write, checks write,
-issues write (for comment replies), metadata read. Events: `pull_request`,
+Required permissions: contents write (to push to the pull requests the
+reviewer opens; every token a runner gets is narrowed to read), pull requests
+write, checks write, issues write (for reactions and answers on the
+conversation), actions read and statuses read (to see how checks on the
+reviewer's own pull requests went), metadata read. Events: `pull_request`,
 `issue_comment`, `pull_request_review_comment`, `installation`,
 `installation_repositories`.
 
@@ -206,10 +209,13 @@ What differs from an app:
   connection has one stand-in installation, for the account itself, and the
   repositories hang off it. A repository already covered by an app is refused,
   or it would be reviewed twice.
-- **Comments are polled.** No webhooks arrive. The server reads the
-  conversation comments of each such repository about once a minute
-  (`GET /repos/{repo}/issues/comments?since=`), with the ETag of the last
-  answer, so an unchanged repository costs no rate limit. Repositories are
+- **Comments are polled.** No webhooks arrive. The server reads the comments
+  of each such repository about once a minute: those on the conversation
+  (`GET /repos/{repo}/issues/comments?since=`) for review commands, and those
+  on lines of the diff (`GET /repos/{repo}/pulls/comments?since=`) for
+  commands and for replies to the reviewer (see Follow-ups). Each list is
+  asked with the ETag of its last answer, so an unchanged repository costs no
+  rate limit. The two share one cursor, which only moves when both were read. Repositories are
   claimed in the database before they are polled, which keeps replicas from
   polling the same one. The interval is set per connection
   (`poll_interval_seconds`), because the rate limit it spends is the token's.
@@ -386,8 +392,9 @@ message JobAssignment {
   string harness = 6;        // claude-code | codex | opencode
   string prompt = 7;         // rendered
   repeated SkillBundle skills = 8;
-  repeated ThreadMessage thread = 9;  // for comment follow-ups
   int64 timeout_seconds = 10;
+  JobKind kind = 16;         // review | follow-up
+  bool may_change = 17;      // the harness may edit the checkout
 }
 
 message RunMessage {
@@ -403,6 +410,8 @@ message RunResult {
   string summary = 2;
   repeated Finding findings = 3;
   string error = 4;
+  string reply = 5;          // the answer of a follow-up
+  Change change = 6;         // files the harness changed, and what to call the commit
 }
 
 message Finding {
@@ -452,19 +461,146 @@ reviews before writing any configuration.
 5. The runner clones, checks out the head, runs the harness and streams events.
 6. The control plane validates the findings against the diff, posts one review
    with inline comments, and completes the check run.
-7. A comment mentioning the bot creates a follow-up run with the thread as
-   context.
+7. A reply to one of the review's comments creates a follow-up run with the
+   thread as context; see Follow-ups.
 
 Fork PRs do not run automatically. A member comments `/review` to approve a
 specific head SHA.
+
+## Follow-ups
+
+A review can be argued with. Replying in the thread of a comment the reviewer
+left on a line starts a follow-up: the reviewer reads the thread, checks the
+code as it is now, and answers in the thread.
+
+- **What counts as a reply to the reviewer.** A comment on a line whose
+  `in_reply_to_id` names a comment that came with a review a run posted. The
+  server reads that first comment from GitHub and looks its review up among
+  the runs' `review_url`s, so no comment IDs are stored and reviews posted
+  before follow-ups existed work too. Replies on a pull request no run ever
+  reviewed are dropped before any request is made. A reply that starts by
+  mentioning someone else is two people talking and is left alone.
+- **Who may ask.** Whoever may start a review by comment: write access with an
+  app, the connection's `trigger_logins` with a GitHub user. A follow-up runs
+  the harness over the pull request's code, at its current head, like a
+  review does. On a pull request from a fork the reply is the approval to do
+  that, as `/review` is.
+- **The reviewer's own replies.** With an app they are written by a bot and
+  ignored as such. A GitHub user shares its login with a person, so every
+  reply the reviewer posts ends in a marker that does not render
+  (`<!-- reagent:reply -->`), and a comment carrying it is never answered.
+- **It is a run.** A follow-up is a row in `runs` with `kind = 'follow_up'`,
+  the ID of the comment that started the thread and of the reply it answers.
+  It goes through the same queue, dispatcher, runners, limits and log as a
+  review, with the configuration a review of that pull request would get
+  (runner labels, skills, model credential). It has no findings and no status
+  check: the answer is kept in `summary` and the link to it in `review_url`.
+- **The prompt** is built by the server, with a fixed frame like a review's:
+  where the checkout is and what changed since the reviewed commit, the
+  instructions the review followed, the reviewer's comment with its diff
+  hunk, then the thread (the first comment and the latest replies, bounded),
+  each message fenced. The rules and the answer format come after the thread,
+  and the answer is `{"reply": "<Markdown>"}`. The assignment says
+  `kind = FOLLOW_UP`, which makes the runner ask the harness for that shape
+  and, on a deep-dive runner, append a note that asks for the one run that
+  settles the question instead of a review's whole list.
+- **Posting.** The reply is posted under the comment that started the thread
+  (GitHub keeps threads flat), with mentions defused like everything the
+  model writes. An empty reply means the reviewer found nothing addressed to
+  it; the run succeeds and nothing is posted. A follow-up that fails, or
+  waits too long for a runner, says so in the thread.
+- **On the conversation.** A comment that starts with a mention of the
+  reviewer (the app's slug, or the account's login) is a follow-up too,
+  answered with a comment there. Its prompt carries the latest review's
+  summary and findings in place of a thread. This is how findings that are
+  only in a review's summary are asked about.
+
+## Pull requests the reviewer opens
+
+A follow-up's answer can be a change. Asked to make one ("can you open a
+follow-up PR for this?"), the reviewer edits the checkout and the server opens
+a pull request from what it changed. That pull request is the reviewer's own:
+it keeps working on it until its checks pass and its own review has nothing to
+fix.
+
+- **Who decides that a pull request was asked for** is the harness, from the
+  wording. Every follow-up may edit the checkout (`may_change`), and its
+  answer has a commit message, a title and a description besides the reply.
+  Without a commit message whatever it edited is scratch work and is dropped.
+- **The runner does not push.** It runs the pull request's code and gets a
+  token that can only read, as for a review. It reports the files that differ
+  from the commit it checked out; the server writes blobs, a tree and a
+  commit through the Git data API with a token narrowed to that repository,
+  on top of the commit the run checked out.
+- **Reading the checkout back** assumes the harness, and with deep dive
+  whatever it ran, is hostile. The commit's files are listed before the
+  harness starts. Afterwards files are read through an `os.Root`, so a path
+  that leaves the checkout through a symbolic link reads as gone. Git is
+  asked only which new files are not ignored, with the repository's
+  configuration put back to what it was, since a configuration can name
+  commands for git to run. Without deep dive the harness edits through its
+  file tools, which are allowed inside the checkout only and not in `.git`.
+- **What the server refuses**: paths outside the repository or under `.git`,
+  anything under `.github/workflows` (a workflow runs with the repository's
+  secrets, and the app has no `workflows` permission anyway), unknown file
+  modes, and changes over the size limits.
+- **Where it goes.** The branch is `reagent/pr-<number>-<run>`. The pull
+  request targets the branch of the pull request it was asked on, so it
+  shows only the change and GitHub retargets it when that one merges. When
+  that branch is in a fork, or its pull request is no longer open, it targets
+  the base branch.
+- **State** is a row in `owned_pull_requests`: state (open, merged, closed,
+  released), phase (working, checking, ready, stopped), head commit, attempts.
+  The UI lists the open ones.
+- **The loop.** A watcher claims each open row at an interval (30 seconds
+  while something is awaited, five minutes otherwise) and reads the pull
+  request, its check runs and its commit statuses. Polling, because commit
+  statuses arrive on no event the app subscribes to and a GitHub user gets no
+  events at all. It then does one of:
+  - merged or closed at the provider: record it and stop;
+  - someone else pushed: take the new head and check that;
+  - a person's comment is waiting: queue an iteration with the comments;
+  - the review of the head commit is not finished: wait (and start it if
+    nobody did);
+  - a check failed, or the review has errors or warnings: queue an iteration
+    with the failures (with the end of the job's log, see below) and the
+    findings, unless the attempts are used up, in which case stop and say so;
+  - checks still running, or none yet shortly after a push: wait;
+  - otherwise: ready, said once on the pull request.
+- **Logs of failed checks.** For a job of GitHub Actions the log is read from
+  GitHub. A Prow job is a commit status whose link leads to Deck. That link
+  is taken to be public, and the log is read from where it points: Deck's
+  `/log?job=&id=`, or `build-log.txt` in the bucket for logs on Google Cloud
+  Storage. The server never reaches a Prow any other way, and has no
+  setting for one. Since a status link is written by whoever can set a
+  status, the fetch is confined: https only, the link must be a job's on
+  this pull request, connections are refused to any address that is not on
+  the public internet (checked on the resolved address when dialling), no
+  proxy, no redirects. A Prow behind a login yields no log. Prow's `tide`
+  status is left out of the checks, and a pull request labelled
+  `needs-ok-to-test` with no checks is waiting, not green.
+- **An iteration** is a run of kind `iteration` on the reviewer's pull
+  request. To the runner it is a follow-up that may change the code. Its
+  commit is pushed to the branch without force, so a branch that moved fails
+  the push and the next look takes the new head. An iteration nobody asked
+  for that changes nothing stops the loop: the same thing would fail again.
+- **Comments on it** from people who may ask (on a line; on the conversation
+  when they mention the reviewer) are not answered one by one. They mark the
+  row, and the next iteration reads everything said since the last one, does
+  what is asked and answers in one comment. Attempts start over, since a
+  person asked.
+- **Merging** is never done by the reviewer.
 
 ## Concurrency
 
 The unit of work is one run for one PR at one head SHA.
 
-**Per PR.** At most one run is active per PR. A new push cancels the active
+**Per PR.** At most one review is active per PR. A new push cancels the active
 run, and queued runs for the same PR collapse to the latest head SHA, so a
-burst of pushes produces one review.
+burst of pushes produces one review. Follow-ups are counted apart: a
+follow-up and a review do not replace each other, and at most one follow-up
+is active per thread, the one for the latest reply. A pull request the
+reviewer opened has at most one iteration at a time.
 
 **Agent and managed providers.** Each run gets its own pod, which exits when
 the run ends. Different PRs run in parallel up to the org's
@@ -491,6 +627,8 @@ run instead of running against a stale head.
 
 - A PR is untrusted code and untrusted prompt input, and the harness executes
   it. The runner therefore never holds a GitHub credential that can write.
+  That holds for the pull requests the reviewer opens too: the runner hands
+  back files, and the server, which runs none of the code, writes the commit.
 - Git tokens are installation tokens narrowed to one repository with contents
   read, valid for at most an hour.
 - A GitHub user connection is the exception. Its personal access token cannot
@@ -764,7 +902,7 @@ Tiltfile
 5. Rules, prompts and skills with layering and `.reagent/`.
 6. Agent provider with the cluster agent.
 7. Managed provider: model credentials, model proxy, sandboxed runtime, quotas.
-8. Codex and OpenCode adapters, comment follow-ups, UI polish.
+8. Codex and OpenCode adapters, UI polish.
 
 ## Implementation status
 

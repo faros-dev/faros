@@ -463,3 +463,67 @@ func TestExecuteRejectsBadModelAccess(t *testing.T) {
 		}
 	}
 }
+
+func TestExecuteAnswersAFollowUp(t *testing.T) {
+	origin, base, head := gitRepo(t)
+	record := fakeClaude(t, `echo '{"type":"result","subtype":"success","is_error":false,"result":"done","structured_output":{"reply":"  You are right, it is handled. key-SECRET-123  "}}'`)
+	svc := &service{workDir: filepath.Join(t.TempDir(), "work"), allowLocalClone: true}
+	job := &reagentv1.JobAssignment{
+		RunId: "run-1", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: "Answer the thread.",
+		Kind:  reagentv1.JobKind_JOB_KIND_FOLLOW_UP,
+		Model: &reagentv1.ModelAccess{Kind: "anthropic", Secret: "key-SECRET-123", AuthScheme: "api_key"},
+	}
+	stream := &fakeStream{ctx: context.Background()}
+	if err := svc.Execute(job, stream); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	res := stream.msgs[len(stream.msgs)-1].GetResult()
+	if res.GetError() != "" {
+		t.Fatalf("result error: %s", res.GetError())
+	}
+	// The reply is the whole answer, and is scrubbed like a review is.
+	if res.GetReply() != "You are right, it is handled. [redacted]" || res.GetSummary() != "" || len(res.GetFindings()) != 0 {
+		t.Errorf("result = %v", res)
+	}
+	args := read(t, filepath.Join(record, "args"))
+	if !strings.Contains(args, `"reply"`) || strings.Contains(args, `"findings"`) {
+		t.Errorf("the harness was not asked for a reply:\n%s", args)
+	}
+	if strings.Contains(args, "Edit") || strings.Contains(args, "--settings") {
+		t.Error("a follow-up that only reads was given more than a review gets")
+	}
+
+	// With deep dive the follow-up may run things, and is told how far to go.
+	job.DeepDive = true
+	stream = &fakeStream{ctx: context.Background()}
+	if err := svc.Execute(job, stream); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	stdin := read(t, filepath.Join(record, "stdin"))
+	if !strings.Contains(stdin, "## Deep dive") || !strings.Contains(stdin, "narrowest run that settles it") || strings.Contains(stdin, "Missing tests") {
+		t.Errorf("the prompt of a deep-dive follow-up:\n%s", stdin)
+	}
+	if !strings.Contains(read(t, filepath.Join(record, "args")), "--settings") {
+		t.Error("a deep-dive follow-up ran without the sandbox")
+	}
+
+	// An empty reply is an answer: nothing was addressed to the reviewer.
+	fakeClaude(t, `echo '{"type":"result","subtype":"success","is_error":false,"result":"","structured_output":{"reply":""}}'`)
+	job.DeepDive = false
+	stream = &fakeStream{ctx: context.Background()}
+	if err := svc.Execute(job, stream); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if res := stream.msgs[len(stream.msgs)-1].GetResult(); res.GetError() != "" || res.GetReply() != "" {
+		t.Errorf("an empty reply: %v", res)
+	}
+	// A review where a reply was asked for is not one.
+	fakeClaude(t, goodStream)
+	stream = &fakeStream{ctx: context.Background()}
+	if err := svc.Execute(job, stream); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if res := stream.msgs[len(stream.msgs)-1].GetResult(); !strings.Contains(res.GetError(), "did not return a reply") {
+		t.Errorf("a review in place of a reply: %v", res)
+	}
+}

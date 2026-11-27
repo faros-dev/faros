@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { errorMessage } from "../api/client";
 import { ErrorBanner, Loading, PageHeader } from "../components/ui";
-import { isActive, runDuration, RunStatusBadge, shortSha, triggerLabel, useNow } from "../lib/runs";
+import { isActive, isFollowUp, kindLabel, runDuration, RunStatusBadge, shortSha, triggerLabel, useNow } from "../lib/runs";
 import { formatDateTime, timeAgo } from "../lib/time";
 import { useLoad } from "../lib/useLoad";
 import { useOrg } from "../lib/useOrg";
@@ -114,7 +114,7 @@ export function Runs() {
     <>
       <PageHeader
         title="Runs"
-        description="Each run is one review of one pull request at one commit."
+        description="Each run is one review of one pull request at one commit, the reviewer's answer to something said to it, or its work on a pull request it opened."
         actions={list.length > 0 ? reviewButton : undefined}
       />
 
@@ -183,10 +183,13 @@ export function Runs() {
                       </Link>
                     </th>
                     <td>{r.headSha ? <code title={r.headSha}>{shortSha(r.headSha)}</code> : <span className="muted">—</span>}</td>
-                    <td>{triggerLabel(r.trigger)}</td>
+                    <td>
+                      {triggerLabel(r)}
+                      {isFollowUp(r) && <span className="muted"> · {kindLabel(r)}</span>}
+                    </td>
                     <td>{r.runnerName || <span className="muted">—</span>}</td>
                     <td className="num">
-                      {r.status === "STATUS_SUCCEEDED" ? (r.findingCount ?? 0) : <span className="muted">—</span>}
+                      {r.status === "STATUS_SUCCEEDED" && !isFollowUp(r) ? (r.findingCount ?? 0) : <span className="muted">—</span>}
                     </td>
                     <td title={formatDateTime(r.createdAt, "")}>{timeAgo(r.createdAt, "—")}</td>
                     <td className="num">

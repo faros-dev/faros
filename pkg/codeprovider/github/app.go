@@ -24,10 +24,12 @@ type Requirement struct {
 func RequiredPermissions() []Requirement {
 	return []Requirement{
 		{"metadata", "read", "listing the repositories an installation covers"},
-		{"contents", "read", "checking out the pull request"},
+		{"contents", "write", "checking out the pull request, and pushing to the pull requests the reviewer is asked to open"},
+		{"actions", "read", "reading the logs of failed checks on those pull requests"},
+		{"statuses", "read", "seeing whether the checks on those pull requests passed, where CI reports them as commit statuses"},
 		{"pull_requests", "write", "reading pull requests and posting the review"},
 		{"checks", "write", "showing the review's progress as a check on the pull request"},
-		{"issues", "write", "reacting to a /review comment"},
+		{"issues", "write", "reacting to comments addressed to the reviewer, and answering on the conversation"},
 	}
 }
 
@@ -35,8 +37,8 @@ func RequiredPermissions() []Requirement {
 func RequiredEvents() []Requirement {
 	return []Requirement{
 		{"pull_request", "", "starting a review when a pull request is opened or updated"},
-		{"issue_comment", "", "starting a review from a /review comment"},
-		{"pull_request_review_comment", "", "starting a review from a /review comment on a line"},
+		{"issue_comment", "", "starting a review from a /review comment, and answering comments that mention the reviewer"},
+		{"pull_request_review_comment", "", "starting a review from a /review comment on a line, and answering replies to the reviewer's comments"},
 	}
 }
 

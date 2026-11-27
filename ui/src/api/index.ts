@@ -17,7 +17,7 @@ import type {
   V1ListModelCredentialsResponse,
   V1ModelCredential,
   ModelCredentialAuthScheme,
-  ModelCredentialKind,
+  V1ModelCredentialKind,
   V1ListOrgsResponse,
   V1ListPromptsResponse,
   V1ListRulesResponse,
@@ -37,6 +37,8 @@ import type {
   V1Repository,
   V1Role,
   V1Run,
+  V1ListOwnedPullRequestsResponse,
+  V1OwnedPullRequest,
   V1RunLogEntry,
   V1Runner,
   V1StartGitHubAppManifestResponse,
@@ -76,9 +78,11 @@ export type {
   V1Org as Org,
   V1Role as Role,
   V1Run as Run,
+  V1OwnedPullRequest as OwnedPullRequest,
   V1RunFinding as RunFinding,
   V1RunLogEntry as RunLogEntry,
   V1RunStatus as RunStatus,
+  V1RunKind as RunKind,
   RunTrigger,
   FindingSeverity,
   V1Runner as Runner,
@@ -161,7 +165,7 @@ export const api = {
   createModelCredential: (org: string, body: ModelCredentialBody) =>
     request<V1ModelCredential>("POST", `/api/v1/orgs/${seg(org)}/model-credentials`, {
       ...body,
-      kind: "KIND_ANTHROPIC" satisfies ModelCredentialKind,
+      kind: "KIND_ANTHROPIC" satisfies V1ModelCredentialKind,
     }),
   updateModelCredential: (org: string, id: string, body: ModelCredentialBody) =>
     request<V1ModelCredential>("PATCH", `/api/v1/orgs/${seg(org)}/model-credentials/${seg(id)}`, body),
@@ -234,6 +238,10 @@ export const api = {
     request<V1Run>("POST", `/api/v1/orgs/${seg(org)}/runs`, { repositoryId, pullRequestNumber }),
   cancelRun: (org: string, id: string) => request<V1Run>("POST", `/api/v1/orgs/${seg(org)}/runs/${seg(id)}:cancel`),
   retryRun: (org: string, id: string) => request<V1Run>("POST", `/api/v1/orgs/${seg(org)}/runs/${seg(id)}:retry`),
+  listOwnedPullRequests: async (org: string): Promise<V1OwnedPullRequest[]> =>
+    (await request<V1ListOwnedPullRequestsResponse>("GET", `/api/v1/orgs/${seg(org)}/pull-requests`)).pullRequests ?? [],
+  releaseOwnedPullRequest: (org: string, id: string) =>
+    request<object>("POST", `/api/v1/orgs/${seg(org)}/pull-requests/${seg(id)}:release`),
 
   listPrompts: (org: string) => request<V1ListPromptsResponse>("GET", `/api/v1/orgs/${seg(org)}/prompts`),
   createPrompt: (org: string, name: string, instructions: string) =>

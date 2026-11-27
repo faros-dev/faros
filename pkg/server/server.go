@@ -119,6 +119,9 @@ type Server struct {
 	runs *runTracker
 	// dispatchWake nudges the dispatcher when a run is queued or a slot frees.
 	dispatchWake chan struct{}
+	// ownedWake nudges the watcher of the reviewer's own pull requests when
+	// one of them has something new to look at.
+	ownedWake chan struct{}
 }
 
 // Run starts the server and blocks until ctx is cancelled or it fails.
@@ -141,7 +144,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 
 	s := &Server{
 		cfg: cfg, store: st, tunnels: newTunnelRegistry(), log: log,
-		runs: newRunTracker(), dispatchWake: make(chan struct{}, 1),
+		runs: newRunTracker(), dispatchWake: make(chan struct{}, 1), ownedWake: make(chan struct{}, 1),
 	}
 
 	switch {
@@ -291,6 +294,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 
 	go s.runDispatcher(ctx)
 	go s.runRepositoryPoller(ctx)
+	go s.runOwnedWatcher(ctx)
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- httpSrv.ListenAndServe() }()

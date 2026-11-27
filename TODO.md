@@ -1,6 +1,6 @@
 # TODO
 
-Where the build stands against [DESIGN.md](DESIGN.md). Last updated 2026-11-24.
+Where the build stands against [DESIGN.md](DESIGN.md). Last updated 2026-11-27.
 
 **Status in one line:** the control plane, sign-in, orgs, runners and the
 tunnel work end to end. The GitHub App is created, installed and delivering
@@ -137,6 +137,55 @@ inline comment and a status check. Not yet seen: a review started by a
 - [ ] `Attach`: resume a run's event stream after a reconnect (a server restart requeues running runs instead)
 - [x] `/review` comment starts a review, with the rest of the comment as a note for the reviewer; on a fork PR it is the approval (run once against GitHub on a same-repository PR; the fork case is not run)
 
+## 6a. Follow-ups
+
+Saying something to the reviewer makes it answer: a reply in the thread of
+one of its comments, or a comment on the conversation that starts by
+mentioning it. Written and tested against a fake GitHub and a fake harness
+(webhook and polling, the queue, the runner, posting). Nothing of it has run
+against real GitHub or a real model yet.
+
+- [~] A reply in the thread of a reviewer's comment queues a follow-up run (kind `follow_up`), from write access with an app or the connection's list with a GitHub user
+- [~] A comment on the conversation that starts with a mention of the reviewer does the same, answered there
+- [~] The thread is recognised as the reviewer's through the review a run posted, without stored comment IDs
+- [~] Follow-up prompt with a fixed frame: thread, diff hunk, what changed since the reviewed commit
+- [~] Runner: `kind` on the assignment, reply-shaped answer, a deep-dive note for follow-ups
+- [~] Answer posted where it was asked; a failed follow-up says so there; an empty answer posts nothing
+- [~] Follow-ups queued apart from reviews; a newer reply in a thread replaces the answer still in flight
+- [~] GitHub users: comments on lines polled next to conversation comments
+- [~] UI: follow-ups on the Runs page, with the reply in place of findings
+- [ ] A reply answered on real GitHub, through an app's webhook and through a polled GitHub user
+- [ ] A follow-up end to end with a real harness, read-only and deep dive
+- [ ] Resolve the thread when the reviewer withdraws its comment
+
+## 6b. Pull requests the reviewer opens
+
+Asked to, the reviewer makes a change and opens a pull request with it, then
+looks after that pull request until its checks pass. Written and tested
+against a fake GitHub and a fake harness. The one thing run for real is the
+harness's confinement: Claude Code, given the edit rule the runner passes,
+wrote inside the checkout and was refused outside it, also through a symbolic
+link (2026-11-27). No pull request has been opened on real GitHub yet.
+
+- [~] A follow-up may edit the checkout; the runner reports what changed without trusting the checkout afterwards (tested with a hostile one)
+- [~] Server validates the change and writes the commit through the Git data API; the runner never gets a token that can push
+- [~] Pull request stacked on the one it was asked on; base branch for forks and closed pull requests
+- [~] `owned_pull_requests`, and a watcher that reads check runs and commit statuses
+- [~] Iterations for failed checks (with the end of a GitHub Actions job's log), for the review's errors and warnings, and for people's comments
+- [~] Gives up after five unasked iterations, or one that changes nothing; a person's comment starts it again
+- [~] Ready is said once; merged and closed pull requests leave the list (seen by the watcher and by the `pull_request` closed webhook)
+- [~] App permissions: contents write, actions read, statuses read (manifest and the connection check)
+- [~] UI: Pull requests page with phase, attempts and Release
+- [ ] All of it once against real GitHub: open, a failing check fixed, a comment taken up, ready, merged
+- [ ] The existing dev app given the new permissions, and the installation accepting them
+- [~] Prow: job logs read through the job's public link on GitHub (Deck's `/log`, or the bucket for logs on Google Cloud Storage), from public addresses only; `tide` not counted as a check; `needs-ok-to-test` shown as what is being waited for (the label case has no test)
+- [ ] Prow for real: a failed job's log read from a public Prow, and the bot made a trusted user or `/ok-to-test` given
+- [ ] Prow logs kept in S3 after the job's pod is gone (Deck's `/log` no longer has them, and a bucket has no public URL to guess)
+- [ ] GitHub users without push access: push to a fork of the repository
+- [ ] Max attempts as an org setting (five, fixed)
+- [ ] Conflicts with the base branch: nothing rebases or merges the base in
+- [ ] The `pull_request` closed webhook path under test (the watcher's path is)
+
 ## 7. Org-owned GitHub Apps
 
 - [~] Register an org's own app through the manifest flow (same code path as the instance app, not run)
@@ -202,7 +251,6 @@ credential). Not yet seen: a real review running in a pod.
 ## 11. Later
 
 - [ ] Codex and OpenCode adapters
-- [ ] Follow-up runs from a comment that mentions the bot
 - [ ] Onboarding wizard
 - [ ] CLI tokens in the OS keychain
 - [ ] Second code provider (GitLab or Gitea)

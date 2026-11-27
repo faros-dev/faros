@@ -8,7 +8,9 @@ import "reagent/v1/runner.proto";
 
 option go_package = "github.com/railgrid/reagent/api/gen/reagent/v1;reagentv1";
 
-// Review runs. A run is one review of one pull request at one commit.
+// Runs. A run is one review of one pull request at one commit, a follow-up
+// (the reviewer's answer to something said to it on a pull request), or an
+// iteration on a pull request the reviewer opened.
 service RunService {
   // Most recent runs of the organization, newest first.
   rpc ListRuns(ListRunsRequest) returns (ListRunsResponse) {
@@ -30,11 +32,76 @@ service RunService {
   rpc CancelRun(CancelRunRequest) returns (Run) {
     option (google.api.http) = {post: "/api/v1/orgs/{org}/runs/{id}:cancel" body: "*"};
   }
-  // Queues a new run for the same pull request at its current head commit. Admins only.
+  // Queues a new review of the same pull request at its current head commit.
+  // A follow-up cannot be retried: reply in the thread again. Admins only.
   rpc RetryRun(RetryRunRequest) returns (Run) {
     option (google.api.http) = {post: "/api/v1/orgs/{org}/runs/{id}:retry" body: "*"};
   }
+  // Pull requests the reviewer opened and is still looking after: those that
+  // are neither merged nor closed nor released.
+  rpc ListOwnedPullRequests(ListOwnedPullRequestsRequest) returns (ListOwnedPullRequestsResponse) {
+    option (google.api.http) = {get: "/api/v1/orgs/{org}/pull-requests"};
+  }
+  // Stops looking after a pull request. It stays open at the code provider;
+  // the reviewer no longer pushes to it. Admins only.
+  rpc ReleaseOwnedPullRequest(ReleaseOwnedPullRequestRequest) returns (ReleaseOwnedPullRequestResponse) {
+    option (google.api.http) = {post: "/api/v1/orgs/{org}/pull-requests/{id}:release" body: "*"};
+  }
 }
+
+// A pull request the reviewer opened because someone asked it to. The
+// reviewer keeps working on it until its checks pass and its own review finds
+// nothing, or until it gives up.
+message OwnedPullRequest {
+  enum Phase {
+    PHASE_UNSPECIFIED = 0;
+    // The reviewer is writing the change or the next iteration.
+    PHASE_WORKING = 1;
+    // Pushed; waiting for the checks and the review of the head commit.
+    PHASE_CHECKING = 2;
+    // Checks pass and the review found nothing to fix.
+    PHASE_READY = 3;
+    // The reviewer gave up. phase_detail says why. A comment from a person
+    // on the pull request starts it again.
+    PHASE_STOPPED = 4;
+  }
+  string id = 1;
+  string repository_id = 2;
+  // owner/name
+  string repository = 3;
+  int32 number = 4;
+  string title = 5;
+  string url = 6;
+  // The branch the reviewer pushes to, and the branch it is to be merged into.
+  string branch = 7;
+  string base_branch = 8;
+  string head_sha = 9;
+  // The pull request it was asked for on, and who asked.
+  int32 source_pull_request_number = 10;
+  string requested_by = 11;
+  Phase phase = 12;
+  string phase_detail = 13;
+  // Automatic iterations since a person last said something, and how many
+  // are made before giving up.
+  int32 attempts = 14;
+  int32 max_attempts = 15;
+  // The latest run that worked on it.
+  string last_run_id = 16;
+  google.protobuf.Timestamp created_at = 17;
+  google.protobuf.Timestamp updated_at = 18;
+}
+
+message ListOwnedPullRequestsRequest {
+  string org = 1;
+}
+message ListOwnedPullRequestsResponse {
+  repeated OwnedPullRequest pull_requests = 1;
+}
+message ReleaseOwnedPullRequestRequest {
+  string org = 1;
+  string id = 2;
+}
+message ReleaseOwnedPullRequestResponse {}
 
 message Run {
   enum Status {
@@ -58,8 +125,23 @@ message Run {
     // Started by a person.
     TRIGGER_MANUAL = 2;
     TRIGGER_RETRY = 3;
-    // Asked for with a "/review" comment on the pull request.
+    // Asked for in a comment on the pull request: "/review", or for a
+    // follow-up a reply to one of the reviewer's comments.
     TRIGGER_COMMENT = 4;
+  }
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    // A review of the pull request.
+    KIND_REVIEW = 1;
+    // The reviewer's answer to something said to it on a pull request: a
+    // reply in the thread of one of its comments, or a comment that mentions
+    // it. It has no findings: summary holds the answer and review_url links
+    // to it. When the answer was to open a pull request, that pull request
+    // is owned_pull_request_id.
+    KIND_FOLLOW_UP = 2;
+    // Work on a pull request the reviewer opened: fixing failed checks,
+    // findings of its own review, or what people asked for there.
+    KIND_ITERATION = 3;
   }
   string id = 1;
   string repository_id = 2;
@@ -78,12 +160,13 @@ message Run {
   string runner_name = 12;
   // claude-code | codex | opencode
   string harness = 13;
-  // The reviewer's overall summary.
+  // The reviewer's overall summary. For a follow-up, the answer it posted.
   string summary = 14;
   int32 finding_count = 15;
   // Set by GetRun only.
   repeated RunFinding findings = 16;
-  // Link to the posted review at the code provider.
+  // Link to the posted review at the code provider. For a follow-up, to the
+  // posted answer.
   string review_url = 17;
   google.protobuf.Timestamp created_at = 18;
   google.protobuf.Timestamp started_at = 19;
@@ -98,6 +181,9 @@ message Run {
   repeated string runner_labels = 25;
   // Model credential the run used. Empty means the runner's own login.
   string model_credential_name = 26;
+  Kind kind = 27;
+  // The pull request of the reviewer's own this run opened or worked on.
+  string owned_pull_request_id = 28;
 }
 
 message RunFinding {

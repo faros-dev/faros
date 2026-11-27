@@ -50,6 +50,23 @@ export type V1RunStatus =
   | "STATUS_CANCELLED"
   | "STATUS_SUPERSEDED";
 
+/**
+ *  - KIND_REVIEW: A review of the pull request.
+ *  - KIND_FOLLOW_UP: The reviewer's answer to something said to it on a pull request: a
+ * reply in the thread of one of its comments, or a comment that mentions
+ * it. It has no findings: summary holds the answer and review_url links
+ * to it. When the answer was to open a pull request, that pull request
+ * is owned_pull_request_id.
+ *  - KIND_ITERATION: Work on a pull request the reviewer opened: fixing failed checks,
+ * findings of its own review, or what people asked for there.
+ * @default "KIND_UNSPECIFIED"
+ */
+export type V1RunKind =
+  | "KIND_UNSPECIFIED"
+  | "KIND_REVIEW"
+  | "KIND_FOLLOW_UP"
+  | "KIND_ITERATION";
+
 /** @default "ROLE_UNSPECIFIED" */
 export type V1Role =
   | "ROLE_UNSPECIFIED"
@@ -63,6 +80,12 @@ export type V1PollCLILoginResponseStatus =
   | "STATUS_PENDING"
   | "STATUS_APPROVED"
   | "STATUS_EXPIRED";
+
+/**
+ *  - KIND_ANTHROPIC: The Anthropic API, or a gateway that speaks it.
+ * @default "KIND_UNSPECIFIED"
+ */
+export type V1ModelCredentialKind = "KIND_UNSPECIFIED" | "KIND_ANTHROPIC";
 
 /**
  *  - CONNECTION_SCOPE_INSTANCE: Shared by every organization on the instance.
@@ -87,7 +110,8 @@ export type V1CodeProviderKind =
 /**
  *  - TRIGGER_WEBHOOK: A pull request was opened or updated.
  *  - TRIGGER_MANUAL: Started by a person.
- *  - TRIGGER_COMMENT: Asked for with a "/review" comment on the pull request.
+ *  - TRIGGER_COMMENT: Asked for in a comment on the pull request: "/review", or for a
+ * follow-up a reply to one of the reviewer's comments.
  * @default "TRIGGER_UNSPECIFIED"
  */
 export type RunTrigger =
@@ -98,10 +122,19 @@ export type RunTrigger =
   | "TRIGGER_COMMENT";
 
 /**
- *  - KIND_ANTHROPIC: The Anthropic API, or a gateway that speaks it.
- * @default "KIND_UNSPECIFIED"
+ *  - PHASE_WORKING: The reviewer is writing the change or the next iteration.
+ *  - PHASE_CHECKING: Pushed; waiting for the checks and the review of the head commit.
+ *  - PHASE_READY: Checks pass and the review found nothing to fix.
+ *  - PHASE_STOPPED: The reviewer gave up. phase_detail says why. A comment from a person
+ * on the pull request starts it again.
+ * @default "PHASE_UNSPECIFIED"
  */
-export type ModelCredentialKind = "KIND_UNSPECIFIED" | "KIND_ANTHROPIC";
+export type OwnedPullRequestPhase =
+  | "PHASE_UNSPECIFIED"
+  | "PHASE_WORKING"
+  | "PHASE_CHECKING"
+  | "PHASE_READY"
+  | "PHASE_STOPPED";
 
 /**
  *  - AUTH_SCHEME_API_KEY: Sent as an API key (x-api-key). What api.anthropic.com expects.
@@ -289,7 +322,7 @@ export interface ConfigServiceUpdateSkillBody {
 export interface HarnessProviderServiceCreateModelCredentialBody {
   name?: string;
   /**  - KIND_ANTHROPIC: The Anthropic API, or a gateway that speaks it. */
-  kind?: ModelCredentialKind;
+  kind?: V1ModelCredentialKind;
   baseUrl?: string;
   /**
    *  - AUTH_SCHEME_API_KEY: Sent as an API key (x-api-key). What api.anthropic.com expects.
@@ -369,6 +402,8 @@ export interface RunServiceCreateRunBody {
   /** @format int32 */
   pullRequestNumber?: number;
 }
+
+export type RunServiceReleaseOwnedPullRequestBody = object;
 
 export type RunServiceRetryRunBody = object;
 
@@ -697,6 +732,10 @@ export interface V1ListOrgsResponse {
   orgs?: V1Org[];
 }
 
+export interface V1ListOwnedPullRequestsResponse {
+  pullRequests?: V1OwnedPullRequest[];
+}
+
 export interface V1ListPromptsResponse {
   prompts?: V1Prompt[];
   /**
@@ -765,7 +804,7 @@ export interface V1ModelCredential {
   id?: string;
   name?: string;
   /**  - KIND_ANTHROPIC: The Anthropic API, or a gateway that speaks it. */
-  kind?: ModelCredentialKind;
+  kind?: V1ModelCredentialKind;
   /** Endpoint the harness talks to. Empty means the provider's public API. */
   baseUrl?: string;
   /**
@@ -821,6 +860,55 @@ export interface V1Org {
    * @format int32
    */
   maxConcurrentRunsLimit?: number;
+}
+
+/**
+ * A pull request the reviewer opened because someone asked it to. The
+ * reviewer keeps working on it until its checks pass and its own review finds
+ * nothing, or until it gives up.
+ */
+export interface V1OwnedPullRequest {
+  id?: string;
+  repositoryId?: string;
+  /** owner/name */
+  repository?: string;
+  /** @format int32 */
+  number?: number;
+  title?: string;
+  url?: string;
+  /** The branch the reviewer pushes to, and the branch it is to be merged into. */
+  branch?: string;
+  baseBranch?: string;
+  headSha?: string;
+  /**
+   * The pull request it was asked for on, and who asked.
+   * @format int32
+   */
+  sourcePullRequestNumber?: number;
+  requestedBy?: string;
+  /**
+   *  - PHASE_WORKING: The reviewer is writing the change or the next iteration.
+   *  - PHASE_CHECKING: Pushed; waiting for the checks and the review of the head commit.
+   *  - PHASE_READY: Checks pass and the review found nothing to fix.
+   *  - PHASE_STOPPED: The reviewer gave up. phase_detail says why. A comment from a person
+   * on the pull request starts it again.
+   */
+  phase?: OwnedPullRequestPhase;
+  phaseDetail?: string;
+  /**
+   * Automatic iterations since a person last said something, and how many
+   * are made before giving up.
+   * @format int32
+   */
+  attempts?: number;
+  /** @format int32 */
+  maxAttempts?: number;
+  /** The latest run that worked on it. */
+  lastRunId?: string;
+  /** @format date-time */
+  createdAt?: string;
+  /** @format date-time */
+  updatedAt?: string;
 }
 
 /** One permission reviews need, against what is granted. */
@@ -891,6 +979,8 @@ export interface V1Prompt {
    */
   ruleCount?: number;
 }
+
+export type V1ReleaseOwnedPullRequestResponse = object;
 
 export type V1RemoveMemberResponse = object;
 
@@ -995,7 +1085,8 @@ export interface V1Run {
   /**
    *  - TRIGGER_WEBHOOK: A pull request was opened or updated.
    *  - TRIGGER_MANUAL: Started by a person.
-   *  - TRIGGER_COMMENT: Asked for with a "/review" comment on the pull request.
+   *  - TRIGGER_COMMENT: Asked for in a comment on the pull request: "/review", or for a
+   * follow-up a reply to one of the reviewer's comments.
    */
   trigger?: RunTrigger;
   /**
@@ -1012,13 +1103,16 @@ export interface V1Run {
   runnerName?: string;
   /** claude-code | codex | opencode */
   harness?: string;
-  /** The reviewer's overall summary. */
+  /** The reviewer's overall summary. For a follow-up, the answer it posted. */
   summary?: string;
   /** @format int32 */
   findingCount?: number;
   /** Set by GetRun only. */
   findings?: V1RunFinding[];
-  /** Link to the posted review at the code provider. */
+  /**
+   * Link to the posted review at the code provider. For a follow-up, to the
+   * posted answer.
+   */
   reviewUrl?: string;
   /** @format date-time */
   createdAt?: string;
@@ -1037,6 +1131,19 @@ export interface V1Run {
   runnerLabels?: string[];
   /** Model credential the run used. Empty means the runner's own login. */
   modelCredentialName?: string;
+  /**
+   *  - KIND_REVIEW: A review of the pull request.
+   *  - KIND_FOLLOW_UP: The reviewer's answer to something said to it on a pull request: a
+   * reply in the thread of one of its comments, or a comment that mentions
+   * it. It has no findings: summary holds the answer and review_url links
+   * to it. When the answer was to open a pull request, that pull request
+   * is owned_pull_request_id.
+   *  - KIND_ITERATION: Work on a pull request the reviewer opened: fixing failed checks,
+   * findings of its own review, or what people asked for there.
+   */
+  kind?: V1RunKind;
+  /** The pull request of the reviewer's own this run opened or worked on. */
+  ownedPullRequestId?: string;
 }
 
 export interface V1RunFinding {

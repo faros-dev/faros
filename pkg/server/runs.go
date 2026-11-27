@@ -29,10 +29,12 @@ const (
 var (
 	clonePermissions  = map[string]string{"contents": "read"}
 	readPRPermissions = map[string]string{"pull_requests": "read"}
-	// Checking who wrote a "/review" comment, reading the pull request and
-	// reacting to the comment.
-	commandPermissions = map[string]string{"metadata": "read", "pull_requests": "write"}
+	// Checking who wrote a comment, reading the pull request and its
+	// comments, and reacting to the comment.
+	commandPermissions = map[string]string{"metadata": "read", "pull_requests": "write", "issues": "write"}
 	postPermissions    = map[string]string{"pull_requests": "write", "checks": "write"}
+	// Posting an answer, in a thread or on the conversation.
+	replyPermissions = map[string]string{"pull_requests": "write", "issues": "write"}
 )
 
 // runTracker remembers how to stop each run this server is streaming.
@@ -116,6 +118,11 @@ func (s *Server) setCheck(ctx context.Context, t *store.RepositoryTarget, run *s
 		// GitHub lets only apps create checks.
 		return
 	}
+	if run.Kind != store.KindReview {
+		// The check says how the review of a commit went. An answer is not
+		// that, and shows up where it is posted.
+		return
+	}
 	api, err := s.repoAPI(ctx, t, postPermissions)
 	if err == nil {
 		check.Name, check.HeadSHA = checkName, run.HeadSHA
@@ -147,10 +154,27 @@ func (s *Server) background(fn func(ctx context.Context)) {
 	}()
 }
 
-// queueRun queues a review of a pull request at its current head and retires
-// any earlier review of the same pull request.
-func (s *Server) queueRun(ctx context.Context, t *store.RepositoryTarget, pr *gh.PullRequest, cfg *runConfig, trigger string) (*store.Run, bool, error) {
-	run, created, superseded, err := s.store.QueueRun(ctx, store.NewRun{
+// tellNotRun says on the pull request that a run ended without doing its work:
+// on the status check for a review, in a comment for anything else.
+func (s *Server) tellNotRun(ctx context.Context, t *store.RepositoryTarget, run *store.Run, title, detail string) {
+	if run.Kind != store.KindReview {
+		if run.Kind == store.KindIteration && run.OwnedPRID != nil {
+			// Nothing else would take the pull request out of "working".
+			if err := s.store.SetOwnedPhase(ctx, *run.OwnedPRID, store.PhaseStopped, "the last iteration did not finish: "+detail); err != nil {
+				s.log.Error("could not record that an iteration did not finish", "run", run.ID, "error", err)
+			}
+		}
+		s.tellNotAnswered(ctx, t, run, detail)
+		return
+	}
+	// A review that could not run says nothing about the code, so the check
+	// is neutral rather than failed.
+	s.setCheck(ctx, t, run, gh.CheckRun{Status: "completed", Conclusion: "neutral", Title: title, Summary: detail})
+}
+
+// newRun is a run of a pull request at its current head, configured by cfg.
+func newRun(t *store.RepositoryTarget, pr *gh.PullRequest, cfg *runConfig, trigger string) store.NewRun {
+	return store.NewRun{
 		OrgID:        t.Repository.OrgID,
 		RepositoryID: t.Repository.ID,
 		PRNumber:     int32(pr.Number),
@@ -165,6 +189,7 @@ func (s *Server) queueRun(ctx context.Context, t *store.RepositoryTarget, pr *gh
 		Prompt:       cfg.prompt(pr),
 		// A snapshot: later edits to rules, prompts or skills do not change
 		// a run that is already queued.
+		AskedBy:       cfg.NoteAuthor,
 		RuleName:      cfg.RuleName,
 		PromptName:    cfg.PromptName,
 		PromptVersion: cfg.PromptVersion,
@@ -173,7 +198,13 @@ func (s *Server) queueRun(ctx context.Context, t *store.RepositoryTarget, pr *gh
 
 		ModelCredentialID:   cfg.ModelCredentialID,
 		ModelCredentialName: cfg.ModelCredentialName,
-	})
+	}
+}
+
+// queueRun queues a review of a pull request at its current head and retires
+// any earlier review of the same pull request.
+func (s *Server) queueRun(ctx context.Context, t *store.RepositoryTarget, pr *gh.PullRequest, cfg *runConfig, trigger string) (*store.Run, bool, error) {
+	run, created, superseded, err := s.store.QueueRun(ctx, newRun(t, pr, cfg, trigger))
 	if err != nil {
 		return nil, false, err
 	}
@@ -250,8 +281,7 @@ func (s *Server) expireQueuedRuns(ctx context.Context) {
 		_ = s.store.AppendRunLog(ctx, run.ID, "error", run.StatusDetail)
 		s.background(func(ctx context.Context) {
 			if t, err := s.store.RepositoryTarget(ctx, run.OrgID, run.RepositoryID); err == nil {
-				s.setCheck(ctx, t, run, gh.CheckRun{Status: "completed", Conclusion: "neutral",
-					Title: "Review did not run", Summary: run.StatusDetail})
+				s.tellNotRun(ctx, t, run, "Review did not run", run.StatusDetail)
 			}
 		})
 	}
@@ -288,8 +318,7 @@ func (s *Server) executeRun(parent context.Context, run *store.Run) {
 		}
 		logLine("error", reason)
 		if st == store.RunFailed {
-			s.setCheck(bg, t, run, gh.CheckRun{Status: "completed", Conclusion: "neutral",
-				Title: "Review could not run", Summary: reason})
+			s.tellNotRun(bg, t, run, "Review could not run", reason)
 		}
 		s.wakeDispatcher()
 	}
@@ -330,7 +359,16 @@ func (s *Server) executeRun(parent context.Context, run *store.Run) {
 		deepDive = r.DeepDive
 	}
 
+	// A follow-up and an iteration are the same to a runner: something to
+	// answer, possibly by changing the code. What becomes of the change is
+	// decided here.
+	kind := reagentv1.JobKind_JOB_KIND_REVIEW
+	if run.Kind != store.KindReview {
+		kind = reagentv1.JobKind_JOB_KIND_FOLLOW_UP
+	}
 	stream, err := reagentv1.NewRunnerServiceClient(cc).Execute(ctx, &reagentv1.JobAssignment{
+		Kind:           kind,
+		MayChange:      run.Kind != store.KindReview,
 		DeepDive:       deepDive,
 		RunId:          run.ID,
 		CloneUrl:       t.Connection.BaseURL + "/" + t.Repository.FullName + ".git",
@@ -382,6 +420,14 @@ func (s *Server) executeRun(parent context.Context, run *store.Run) {
 	// not be lost to the run's deadline.
 	postCtx, postCancel := context.WithTimeout(bg, 2*time.Minute)
 	defer postCancel()
+	switch run.Kind {
+	case store.KindFollowUp:
+		s.finishFollowUp(postCtx, t, run, result, logLine)
+		return
+	case store.KindIteration:
+		s.finishIteration(postCtx, t, run, result, logLine)
+		return
+	}
 	api, err := s.repoAPI(postCtx, t, postPermissions)
 	if err != nil {
 		fail("GitHub did not issue a token to post the review: "+errText(err), err)
@@ -440,10 +486,7 @@ func (s *Server) failRun(ctx context.Context, t *store.RepositoryTarget, run *st
 		return
 	}
 	if finished && t != nil {
-		// A review that could not run says nothing about the code, so the
-		// check is neutral rather than failed.
-		s.setCheck(ctx, t, run, gh.CheckRun{Status: "completed", Conclusion: "neutral",
-			Title: "Review could not run", Summary: detail})
+		s.tellNotRun(ctx, t, run, "Review could not run", detail)
 	}
 }
 
@@ -457,6 +500,14 @@ func skillBundles(skills []store.SkillSnapshot) []*reagentv1.SkillBundle {
 		out = append(out, b)
 	}
 	return out
+}
+
+// short is a commit or run ID as people write it.
+func short(id string) string {
+	if len(id) > 7 {
+		return id[:7]
+	}
+	return id
 }
 
 func deref(s *string) string {
@@ -489,6 +540,12 @@ var runStatusPB = map[string]reagentv1.Run_Status{
 	store.RunFailed:     reagentv1.Run_STATUS_FAILED,
 	store.RunCancelled:  reagentv1.Run_STATUS_CANCELLED,
 	store.RunSuperseded: reagentv1.Run_STATUS_SUPERSEDED,
+}
+
+var runKindPB = map[string]reagentv1.Run_Kind{
+	store.KindReview:    reagentv1.Run_KIND_REVIEW,
+	store.KindFollowUp:  reagentv1.Run_KIND_FOLLOW_UP,
+	store.KindIteration: reagentv1.Run_KIND_ITERATION,
 }
 
 var runTriggerPB = map[string]reagentv1.Run_Trigger{
@@ -526,6 +583,8 @@ func runPB(r *store.Run) *reagentv1.Run {
 		RunnerLabels:      r.RunnerLabels,
 
 		ModelCredentialName: r.ModelCredentialName,
+		Kind:                runKindPB[r.Kind],
+		OwnedPullRequestId:  deref(r.OwnedPRID),
 	}
 }
 
@@ -663,6 +722,11 @@ func (r *runService) RetryRun(ctx context.Context, req *reagentv1.RetryRunReques
 	if err != nil {
 		return nil, err
 	}
+	if run.Kind != store.KindReview {
+		// What was said has moved on since, and only a new comment says what
+		// is being asked now.
+		return nil, status.Error(codes.FailedPrecondition, "only a review can be retried; comment on the pull request again")
+	}
 	return r.queueFromGitHub(ctx, org, run.RepositoryID, run.PRNumber, store.TriggerRetry)
 }
 
@@ -703,6 +767,14 @@ func (s *Server) queueFromWebhook(ctx context.Context, inst *store.Installation,
 	if err != nil {
 		return "", "", err
 	}
+	if event.Action == "closed" {
+		// The end of a pull request the reviewer opened and looks after.
+		if owned, err := s.ownedClosed(ctx, repo.ID, pr); err != nil {
+			return "", "", err
+		} else if owned {
+			return store.DeliveryProcessed, label + ": the reviewer's own pull request is done with", nil
+		}
+	}
 	switch {
 	case !repo.Enabled:
 		return store.DeliveryIgnored, label + ": reviews are off for this repository", nil
@@ -742,7 +814,8 @@ func (s *Server) queueFromWebhook(ctx context.Context, inst *store.Installation,
 
 // queueFromComment handles a comment on a pull request. A comment that starts
 // with "/review", from someone who can write to the repository, queues a
-// review; the rest of the comment reaches the reviewer as a note.
+// review; the rest of the comment reaches the reviewer as a note. Any other
+// comment may be something said to the reviewer; see queueSaid.
 //
 // Like a review started from the UI, this one was asked for by a person, so a
 // rule that would skip the pull request, its draft state and its coming from
@@ -763,11 +836,8 @@ func (s *Server) queueFromComment(ctx context.Context, inst *store.Installation,
 		return store.DeliveryIgnored, "the comment is not on a pull request", nil
 	}
 	label := "pull request #" + strconv.Itoa(number)
-	note, ok := parseReviewCommand(c.Body)
-	if !ok {
-		return store.DeliveryIgnored, label + ": the comment does not start with " + reviewCommand, nil
-	}
-	if c.User.Type == "Bot" || c.User.Login == "" {
+	note, command := parseReviewCommand(c.Body)
+	if command && (c.User.Type == "Bot" || c.User.Login == "") {
 		return store.DeliveryIgnored, label + ": " + reviewCommand + " from a bot is not acted on", nil
 	}
 	author := "@" + c.User.Login
@@ -786,17 +856,20 @@ func (s *Server) queueFromComment(ctx context.Context, inst *store.Installation,
 	if err != nil {
 		return "", "", err
 	}
-	api, err := s.repoAPI(ctx, t, commandPermissions)
+	client := func(ctx context.Context) (*gh.API, error) { return s.repoAPI(ctx, t, commandPermissions) }
+	if !command {
+		_, status, detail, err := s.queueSaid(ctx, t, said{Number: number, Comment: c, OnLine: reviewComment, API: client})
+		return status, detail, err
+	}
+	api, err := client(ctx)
 	if err != nil {
 		return "", "", err
 	}
 	// A review runs the pull request's code on a runner, so asking for one
 	// takes the same access as pushing to the repository.
-	permission, err := api.UserPermission(ctx, t.Repository.FullName, c.User.Login)
-	if err != nil {
+	if ok, _, err := s.mayAsk(ctx, t, api, c.User.Login); err != nil {
 		return "", "", err
-	}
-	if permission != "admin" && permission != "write" {
+	} else if !ok {
 		return store.DeliveryIgnored, fmt.Sprintf("%s: %s cannot start a review; it takes write access to the repository", label, author), nil
 	}
 	return s.queueCommand(ctx, t, api, reviewCommandRequest{

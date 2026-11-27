@@ -13,6 +13,7 @@ import { Repositories } from "./pages/Repositories";
 import { RunDetail } from "./pages/RunDetail";
 import { Runners } from "./pages/Runners";
 import { Rules } from "./pages/Rules";
+import { PullRequests } from "./pages/PullRequests";
 import { Runs } from "./pages/Runs";
 import { Settings } from "./pages/Settings";
 import { Setup } from "./pages/Setup";
@@ -41,6 +42,7 @@ export function App() {
           <Route path="/orgs/:org/setup" element={<Setup />} />
           <Route path="/orgs/:org/runs" element={<Runs />} />
           <Route path="/orgs/:org/runs/:id" element={<RunDetail />} />
+          <Route path="/orgs/:org/pull-requests" element={<PullRequests />} />
           <Route path="/orgs/:org/rules" element={<Rules />} />
           <Route path="/orgs/:org/prompts" element={<Prompts />} />
           <Route path="/orgs/:org/skills" element={<Skills />} />

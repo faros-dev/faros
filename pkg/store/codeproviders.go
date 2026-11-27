@@ -486,6 +486,8 @@ type RepositoryPoll struct {
 	Cursor time.Time
 	// ETag is from the last answer for this cursor; empty when there is none.
 	ETag string
+	// ReviewETag is the same for the comments on lines of the diff.
+	ReviewETag string
 }
 
 // ClaimRepositoriesToPoll returns repositories added by hand, with reviews
@@ -532,17 +534,17 @@ func (s *Store) ClaimRepositoriesToPoll(ctx context.Context, limit int) ([]Repos
 func (s *Store) RepositoryPollState(ctx context.Context, id string) (*RepositoryPoll, error) {
 	var p RepositoryPoll
 	err := s.pool.QueryRow(ctx, `
-		SELECT r.id, r.org_id, i.connection_id, coalesce(r.poll_cursor, r.created_at), r.poll_etag
+		SELECT r.id, r.org_id, i.connection_id, coalesce(r.poll_cursor, r.created_at), r.poll_etag, r.poll_review_etag
 		FROM repositories r JOIN installations i ON i.id=r.installation_id WHERE r.id=$1`, id).
-		Scan(&p.ID, &p.OrgID, &p.ConnectionID, &p.Cursor, &p.ETag)
+		Scan(&p.ID, &p.OrgID, &p.ConnectionID, &p.Cursor, &p.ETag, &p.ReviewETag)
 	return &p, mapErr(err)
 }
 
 // SetRepositoryPoll records the outcome of a poll: how far comments were read,
-// the ETag to ask with next time, and what went wrong, if anything.
-func (s *Store) SetRepositoryPoll(ctx context.Context, id string, cursor time.Time, etag, pollError string) error {
-	_, err := s.pool.Exec(ctx, `UPDATE repositories SET poll_cursor=$2, poll_etag=$3, poll_error=$4 WHERE id=$1`,
-		id, cursor, etag, pollError)
+// the ETags to ask with next time, and what went wrong, if anything.
+func (s *Store) SetRepositoryPoll(ctx context.Context, id string, cursor time.Time, etag, reviewETag, pollError string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE repositories SET poll_cursor=$2, poll_etag=$3, poll_review_etag=$4, poll_error=$5 WHERE id=$1`,
+		id, cursor, etag, reviewETag, pollError)
 	return mapErr(err)
 }
 

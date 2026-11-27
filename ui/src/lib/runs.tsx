@@ -28,7 +28,28 @@ const TRIGGER: Record<string, string> = {
   TRIGGER_COMMENT: "Comment",
 };
 
-export function triggerLabel(trigger: RunTrigger | undefined): string {
+/**
+ * A run that answers instead of reviewing: a follow-up to something said to the
+ * reviewer, or an iteration on a pull request it opened. It has a reply, not findings.
+ */
+export function isFollowUp(run: Run): boolean {
+  return run.kind === "KIND_FOLLOW_UP" || run.kind === "KIND_ITERATION";
+}
+
+const KIND: Record<string, string> = {
+  KIND_FOLLOW_UP: "Follow-up",
+  KIND_ITERATION: "Iteration on its own pull request",
+};
+
+export function kindLabel(run: Run): string {
+  return (run.kind && KIND[run.kind]) || "Review";
+}
+
+/** What started the run. */
+export function triggerLabel(run: Run): string {
+  if (run.kind === "KIND_FOLLOW_UP") return "Comment";
+  if (run.kind === "KIND_ITERATION") return run.trigger === "TRIGGER_COMMENT" ? "Comment" : "Checks or review";
+  const trigger: RunTrigger | undefined = run.trigger;
   return (trigger && TRIGGER[trigger]) || "—";
 }
 

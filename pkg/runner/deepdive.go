@@ -34,11 +34,49 @@ import (
 // limited by a list of known places, not to the checkout alone: toolchains
 // live all over a home directory, and a build that cannot read them is no use.
 
-// readOnlyNote is appended to the prompt when deep dive is off.
+// readOnlyNote is appended to the prompt when deep dive is off, for a review
+// and for a follow-up alike.
 const readOnlyNote = "\n\n## What you can run\n\n" +
 	"This review is read-only by design: you can read files and run read-only git commands, and nothing else. " +
 	"Nothing was compiled or tested, and you cannot do either. That is how reviews are set up here, not a fault " +
 	"of the environment, so do not report it as one.\n"
+
+// editOnlyNote takes readOnlyNote's place when the harness may change the
+// code but deep dive is off.
+const editOnlyNote = "\n\n## What you can run\n\n" +
+	"You can read files, run read-only git commands, and edit files in the checkout with your file tools. Nothing else: " +
+	"you cannot compile, run tests or run any other command, so a change you make is unverified until the pull request's " +
+	"checks have run on it. Say so where it matters. That is how this is set up, not a fault of the environment.\n"
+
+// sandboxLimits says what a command can and cannot do during a deep dive.
+const sandboxLimits = "Commands run in a sandbox. They can write inside the checkout and under $TMPDIR, listen on localhost, " +
+	"reach package registries to download dependencies, and nothing else: no other network, no credentials, no Docker, " +
+	"no databases or other services."
+
+// followUpDeepDiveNote is deepDiveNote for a follow-up: the question is
+// narrower than a review, so the note asks for the one check that settles it
+// instead of the whole list.
+func followUpDeepDiveNote(job *reagentv1.JobAssignment, timeout time.Duration) string {
+	return fmt.Sprintf(`
+
+## Deep dive
+
+Besides reading the code you can run commands in the checkout, and should wherever running settles the question better than reading does. What you ran and saw counts for more than what you reasoned out.
+
+- Someone says your comment is wrong, or that the problem is fixed: make it happen or show that it cannot. Run the test that covers the code, or write a small temporary test or script that exercises exactly the case in question, and run it.
+- The question is whether behaviour changed: run the same thing at the base commit too. A copy of it is made with "mkdir -p $TMPDIR/base && git archive %s | tar -x -C $TMPDIR/base".
+- You propose code: compile it, and run the test it has to pass, before you offer it.
+
+Put what you ran and the lines of output that show the result in the reply, kept short. Say plainly when something was reasoned out and not run.
+
+Rules for running things:
+
+- %s When something cannot run for that reason, say in one sentence what was left unverified.
+- Temporary tests, scripts and copies are yours, not the pull request's. Changes you make to the checkout are thrown away afterwards.
+- Keep it in proportion: a question is answered with the narrowest run that settles it, not with the whole test suite. Put a time limit on anything that might hang. The whole answer has about %d minutes.
+- Do not install system packages or change the toolchains on this machine.
+`, job.GetBaseSha(), sandboxLimits, int(timeout.Minutes()))
+}
 
 // deepDiveNote is the part of the prompt that tells the harness what a deep
 // dive is. It does not depend on the language: the harness works out how the
@@ -72,13 +110,13 @@ How much to trust what you find:
 
 Rules for running things:
 
-- Commands run in a sandbox. They can write inside the checkout and under $TMPDIR, listen on localhost, reach package registries to download dependencies, and nothing else: no other network, no credentials, no Docker, no databases or other services. When something cannot run for that reason, say in one sentence what was left unverified. That is how these reviews are set up, not a fault of the pull request or of the environment.
+- %s When something cannot run for that reason, say in one sentence what was left unverified. That is how these reviews are set up, not a fault of the pull request or of the environment.
 - Temporary tests, scripts and copies are yours, not the pull request's. Never report a finding on a file you created, and report findings only on lines of the pull request as it was checked out. Changes you make to the checkout are thrown away after the review.
 - Put a time limit on anything that might hang, and do not start test suites that take longer than a few minutes when a narrower run answers the question. The whole review has about %d minutes.
 - Do not install system packages or change the toolchains on this machine.
 
 Begin the summary with a short "Verified" paragraph: what you built, which tests you ran and how they ended, what you reproduced, and what you could not run.
-`, job.GetBaseSha(), job.GetBaseSha(), int(timeout.Minutes()))
+`, job.GetBaseSha(), job.GetBaseSha(), sandboxLimits, int(timeout.Minutes()))
 }
 
 // sandbox is how the harness is confined during a deep dive.

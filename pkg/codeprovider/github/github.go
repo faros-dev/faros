@@ -170,7 +170,9 @@ type Manifest struct {
 var (
 	defaultPermissions = map[string]string{
 		"metadata":      "read",
-		"contents":      "read",
+		"contents":      "write",
+		"actions":       "read",
+		"statuses":      "read",
 		"pull_requests": "write",
 		"checks":        "write",
 		"issues":        "write",
@@ -493,6 +495,28 @@ type Comment struct {
 	// a pull request, ".../issues/12#..." for an issue.
 	HTMLURL   string    `json:"html_url"`
 	UpdatedAt time.Time `json:"updated_at"`
+
+	// The rest is set only for a comment on a line of the diff.
+
+	// InReplyToID is the comment that started the thread, when this one is a
+	// reply. GitHub keeps threads flat: a reply to a reply names the first
+	// comment too.
+	InReplyToID int64 `json:"in_reply_to_id"`
+	// ReviewID is the review the comment was posted with. Every reply makes
+	// a review of its own.
+	ReviewID int64  `json:"pull_request_review_id"`
+	Path     string `json:"path"`
+	// Line and StartLine are the lines commented on, in the file as it is at
+	// the pull request's head. They are 0 once the pull request no longer
+	// has those lines; OriginalLine and OriginalStartLine are the same in
+	// the commit the comment was made on.
+	Line              int `json:"line"`
+	StartLine         int `json:"start_line"`
+	OriginalLine      int `json:"original_line"`
+	OriginalStartLine int `json:"original_start_line"`
+	// DiffHunk is the part of the diff the comment is attached to, ending at
+	// the commented line.
+	DiffHunk string `json:"diff_hunk"`
 }
 
 // ParseEvent decodes a webhook body.

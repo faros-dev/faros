@@ -9,6 +9,11 @@ metadata:
     app.kubernetes.io/component: server
 spec:
   replicas: {{ .Values.replicas }}
+  # Never two servers at once, not even while one replaces the other. A
+  # server that starts takes over every run in progress and hands it out
+  # again; an old one still streaming the same run would post its review too.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       {{- include "reagent.selector" . | nindent 6 }}

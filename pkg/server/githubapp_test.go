@@ -9,6 +9,7 @@ import (
 func TestPermissionChecks(t *testing.T) {
 	checks, missing := permissionChecks(map[string]string{
 		"metadata": "read", "contents": "write", "pull_requests": "read", "checks": "write",
+		"actions": "read", "statuses": "read",
 	})
 	got := map[string]bool{}
 	for _, c := range checks {
