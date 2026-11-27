@@ -1107,3 +1107,46 @@ func TestOwnedPullRequests(t *testing.T) {
 		t.Errorf("released twice: %v", err)
 	}
 }
+
+func TestDeleteRun(t *testing.T) {
+	s := testStore(t)
+	f := newFixture(t, s, "alice")
+	other := newFixture(t, s, "bob")
+	ctx := AsSystem(context.Background())
+	runner := f.onlineRunner(t, "r1", 1)
+	queued, _, _ := f.queue(t, 7, "sha1", TriggerWebhook)
+	run, err := s.ClaimRun(ctx, []string{runner.ID})
+	if err != nil || run == nil || run.ID != queued.ID {
+		t.Fatalf("claim: %+v, %v", run, err)
+	}
+	if err := s.AppendRunLog(ctx, run.ID, "phase", "started"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.FinishRun(ctx, run.ID, RunSucceeded, "", "fine", "https://github.invalid/pull/7#pullrequestreview-5",
+		[]FindingRow{{Path: "a.go", StartLine: 1, EndLine: 1, Severity: "info", Body: "b"}}); err != nil || !ok {
+		t.Fatalf("finish: %v, %v", ok, err)
+	}
+	// Only the org it belongs to can remove it.
+	if err := s.DeleteRun(ctx, other.org.ID, run.ID); err != ErrNotFound {
+		t.Errorf("removed by another org: %v", err)
+	}
+	if err := s.DeleteRun(ctx, f.org.ID, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetRun(ctx, f.org.ID, run.ID); err != ErrNotFound {
+		t.Errorf("the run after removal: %v", err)
+	}
+	// Its log and findings go with it, and its review is no longer known.
+	if log, _ := s.ListRunLog(ctx, run.ID, 0, 10); len(log) != 0 {
+		t.Errorf("log left behind: %+v", log)
+	}
+	if findings, _ := s.ListFindings(ctx, run.ID); len(findings) != 0 {
+		t.Errorf("findings left behind: %+v", findings)
+	}
+	if ok, _ := s.PullRequestReviewed(ctx, f.repo.ID, 7); ok {
+		t.Error("the pull request still counts as reviewed")
+	}
+	if err := s.DeleteRun(ctx, f.org.ID, run.ID); err != ErrNotFound {
+		t.Errorf("removed twice: %v", err)
+	}
+}

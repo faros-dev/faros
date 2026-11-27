@@ -1445,6 +1445,94 @@ func (x *CancelRunRequest) GetId() string {
 	return ""
 }
 
+type DeleteRunRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Org           string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
+	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteRunRequest) Reset() {
+	*x = DeleteRunRequest{}
+	mi := &file_reagent_v1_run_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteRunRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteRunRequest) ProtoMessage() {}
+
+func (x *DeleteRunRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_reagent_v1_run_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteRunRequest.ProtoReflect.Descriptor instead.
+func (*DeleteRunRequest) Descriptor() ([]byte, []int) {
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *DeleteRunRequest) GetOrg() string {
+	if x != nil {
+		return x.Org
+	}
+	return ""
+}
+
+func (x *DeleteRunRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type DeleteRunResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteRunResponse) Reset() {
+	*x = DeleteRunResponse{}
+	mi := &file_reagent_v1_run_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteRunResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteRunResponse) ProtoMessage() {}
+
+func (x *DeleteRunResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_reagent_v1_run_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteRunResponse.ProtoReflect.Descriptor instead.
+func (*DeleteRunResponse) Descriptor() ([]byte, []int) {
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{16}
+}
+
 type RetryRunRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Org           string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
@@ -1455,7 +1543,7 @@ type RetryRunRequest struct {
 
 func (x *RetryRunRequest) Reset() {
 	*x = RetryRunRequest{}
-	mi := &file_reagent_v1_run_proto_msgTypes[15]
+	mi := &file_reagent_v1_run_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1467,7 +1555,7 @@ func (x *RetryRunRequest) String() string {
 func (*RetryRunRequest) ProtoMessage() {}
 
 func (x *RetryRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[15]
+	mi := &file_reagent_v1_run_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1480,7 +1568,7 @@ func (x *RetryRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryRunRequest.ProtoReflect.Descriptor instead.
 func (*RetryRunRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{15}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RetryRunRequest) GetOrg() string {
@@ -1639,10 +1727,14 @@ const file_reagent_v1_run_proto_rawDesc = "" +
 	"\x13pull_request_number\x18\x03 \x01(\x05R\x11pullRequestNumber\"4\n" +
 	"\x10CancelRunRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id\"3\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"4\n" +
+	"\x10DeleteRunRequest\x12\x10\n" +
+	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"\x13\n" +
+	"\x11DeleteRunResponse\"3\n" +
 	"\x0fRetryRunRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id2\xc4\a\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id2\xb4\b\n" +
 	"\n" +
 	"RunService\x12f\n" +
 	"\bListRuns\x12\x1b.reagent.v1.ListRunsRequest\x1a\x1c.reagent.v1.ListRunsResponse\"\x1f\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/orgs/{org}/runs\x12Z\n" +
@@ -1651,7 +1743,8 @@ const file_reagent_v1_run_proto_rawDesc = "" +
 	"ListRunLog\x12\x1d.reagent.v1.ListRunLogRequest\x1a\x1e.reagent.v1.ListRunLogResponse\"(\x82\xd3\xe4\x93\x02\"\x12 /api/v1/orgs/{org}/runs/{id}/log\x12^\n" +
 	"\tCreateRun\x12\x1c.reagent.v1.CreateRunRequest\x1a\x0f.reagent.v1.Run\"\"\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/v1/orgs/{org}/runs\x12j\n" +
 	"\tCancelRun\x12\x1c.reagent.v1.CancelRunRequest\x1a\x0f.reagent.v1.Run\".\x82\xd3\xe4\x93\x02(:\x01*\"#/api/v1/orgs/{org}/runs/{id}:cancel\x12g\n" +
-	"\bRetryRun\x12\x1b.reagent.v1.RetryRunRequest\x1a\x0f.reagent.v1.Run\"-\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/orgs/{org}/runs/{id}:retry\x12\x96\x01\n" +
+	"\bRetryRun\x12\x1b.reagent.v1.RetryRunRequest\x1a\x0f.reagent.v1.Run\"-\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/orgs/{org}/runs/{id}:retry\x12n\n" +
+	"\tDeleteRun\x12\x1c.reagent.v1.DeleteRunRequest\x1a\x1d.reagent.v1.DeleteRunResponse\"$\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/orgs/{org}/runs/{id}\x12\x96\x01\n" +
 	"\x15ListOwnedPullRequests\x12(.reagent.v1.ListOwnedPullRequestsRequest\x1a).reagent.v1.ListOwnedPullRequestsResponse\"(\x82\xd3\xe4\x93\x02\"\x12 /api/v1/orgs/{org}/pull-requests\x12\xac\x01\n" +
 	"\x17ReleaseOwnedPullRequest\x12*.reagent.v1.ReleaseOwnedPullRequestRequest\x1a+.reagent.v1.ReleaseOwnedPullRequestResponse\"8\x82\xd3\xe4\x93\x022:\x01*\"-/api/v1/orgs/{org}/pull-requests/{id}:releaseB:Z8github.com/railgrid/reagent/api/gen/reagent/v1;reagentv1b\x06proto3"
 
@@ -1668,7 +1761,7 @@ func file_reagent_v1_run_proto_rawDescGZIP() []byte {
 }
 
 var file_reagent_v1_run_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_reagent_v1_run_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_reagent_v1_run_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_reagent_v1_run_proto_goTypes = []any{
 	(OwnedPullRequest_Phase)(0),             // 0: reagent.v1.OwnedPullRequest.Phase
 	(Run_Status)(0),                         // 1: reagent.v1.Run.Status
@@ -1689,24 +1782,26 @@ var file_reagent_v1_run_proto_goTypes = []any{
 	(*ListRunLogResponse)(nil),              // 16: reagent.v1.ListRunLogResponse
 	(*CreateRunRequest)(nil),                // 17: reagent.v1.CreateRunRequest
 	(*CancelRunRequest)(nil),                // 18: reagent.v1.CancelRunRequest
-	(*RetryRunRequest)(nil),                 // 19: reagent.v1.RetryRunRequest
-	(*timestamppb.Timestamp)(nil),           // 20: google.protobuf.Timestamp
-	(Finding_Severity)(0),                   // 21: reagent.v1.Finding.Severity
+	(*DeleteRunRequest)(nil),                // 19: reagent.v1.DeleteRunRequest
+	(*DeleteRunResponse)(nil),               // 20: reagent.v1.DeleteRunResponse
+	(*RetryRunRequest)(nil),                 // 21: reagent.v1.RetryRunRequest
+	(*timestamppb.Timestamp)(nil),           // 22: google.protobuf.Timestamp
+	(Finding_Severity)(0),                   // 23: reagent.v1.Finding.Severity
 }
 var file_reagent_v1_run_proto_depIdxs = []int32{
 	0,  // 0: reagent.v1.OwnedPullRequest.phase:type_name -> reagent.v1.OwnedPullRequest.Phase
-	20, // 1: reagent.v1.OwnedPullRequest.created_at:type_name -> google.protobuf.Timestamp
-	20, // 2: reagent.v1.OwnedPullRequest.updated_at:type_name -> google.protobuf.Timestamp
+	22, // 1: reagent.v1.OwnedPullRequest.created_at:type_name -> google.protobuf.Timestamp
+	22, // 2: reagent.v1.OwnedPullRequest.updated_at:type_name -> google.protobuf.Timestamp
 	4,  // 3: reagent.v1.ListOwnedPullRequestsResponse.pull_requests:type_name -> reagent.v1.OwnedPullRequest
 	2,  // 4: reagent.v1.Run.trigger:type_name -> reagent.v1.Run.Trigger
 	1,  // 5: reagent.v1.Run.status:type_name -> reagent.v1.Run.Status
 	10, // 6: reagent.v1.Run.findings:type_name -> reagent.v1.RunFinding
-	20, // 7: reagent.v1.Run.created_at:type_name -> google.protobuf.Timestamp
-	20, // 8: reagent.v1.Run.started_at:type_name -> google.protobuf.Timestamp
-	20, // 9: reagent.v1.Run.finished_at:type_name -> google.protobuf.Timestamp
+	22, // 7: reagent.v1.Run.created_at:type_name -> google.protobuf.Timestamp
+	22, // 8: reagent.v1.Run.started_at:type_name -> google.protobuf.Timestamp
+	22, // 9: reagent.v1.Run.finished_at:type_name -> google.protobuf.Timestamp
 	3,  // 10: reagent.v1.Run.kind:type_name -> reagent.v1.Run.Kind
-	21, // 11: reagent.v1.RunFinding.severity:type_name -> reagent.v1.Finding.Severity
-	20, // 12: reagent.v1.RunLogEntry.created_at:type_name -> google.protobuf.Timestamp
+	23, // 11: reagent.v1.RunFinding.severity:type_name -> reagent.v1.Finding.Severity
+	22, // 12: reagent.v1.RunLogEntry.created_at:type_name -> google.protobuf.Timestamp
 	9,  // 13: reagent.v1.ListRunsResponse.runs:type_name -> reagent.v1.Run
 	11, // 14: reagent.v1.ListRunLogResponse.entries:type_name -> reagent.v1.RunLogEntry
 	12, // 15: reagent.v1.RunService.ListRuns:input_type -> reagent.v1.ListRunsRequest
@@ -1714,19 +1809,21 @@ var file_reagent_v1_run_proto_depIdxs = []int32{
 	15, // 17: reagent.v1.RunService.ListRunLog:input_type -> reagent.v1.ListRunLogRequest
 	17, // 18: reagent.v1.RunService.CreateRun:input_type -> reagent.v1.CreateRunRequest
 	18, // 19: reagent.v1.RunService.CancelRun:input_type -> reagent.v1.CancelRunRequest
-	19, // 20: reagent.v1.RunService.RetryRun:input_type -> reagent.v1.RetryRunRequest
-	5,  // 21: reagent.v1.RunService.ListOwnedPullRequests:input_type -> reagent.v1.ListOwnedPullRequestsRequest
-	7,  // 22: reagent.v1.RunService.ReleaseOwnedPullRequest:input_type -> reagent.v1.ReleaseOwnedPullRequestRequest
-	13, // 23: reagent.v1.RunService.ListRuns:output_type -> reagent.v1.ListRunsResponse
-	9,  // 24: reagent.v1.RunService.GetRun:output_type -> reagent.v1.Run
-	16, // 25: reagent.v1.RunService.ListRunLog:output_type -> reagent.v1.ListRunLogResponse
-	9,  // 26: reagent.v1.RunService.CreateRun:output_type -> reagent.v1.Run
-	9,  // 27: reagent.v1.RunService.CancelRun:output_type -> reagent.v1.Run
-	9,  // 28: reagent.v1.RunService.RetryRun:output_type -> reagent.v1.Run
-	6,  // 29: reagent.v1.RunService.ListOwnedPullRequests:output_type -> reagent.v1.ListOwnedPullRequestsResponse
-	8,  // 30: reagent.v1.RunService.ReleaseOwnedPullRequest:output_type -> reagent.v1.ReleaseOwnedPullRequestResponse
-	23, // [23:31] is the sub-list for method output_type
-	15, // [15:23] is the sub-list for method input_type
+	21, // 20: reagent.v1.RunService.RetryRun:input_type -> reagent.v1.RetryRunRequest
+	19, // 21: reagent.v1.RunService.DeleteRun:input_type -> reagent.v1.DeleteRunRequest
+	5,  // 22: reagent.v1.RunService.ListOwnedPullRequests:input_type -> reagent.v1.ListOwnedPullRequestsRequest
+	7,  // 23: reagent.v1.RunService.ReleaseOwnedPullRequest:input_type -> reagent.v1.ReleaseOwnedPullRequestRequest
+	13, // 24: reagent.v1.RunService.ListRuns:output_type -> reagent.v1.ListRunsResponse
+	9,  // 25: reagent.v1.RunService.GetRun:output_type -> reagent.v1.Run
+	16, // 26: reagent.v1.RunService.ListRunLog:output_type -> reagent.v1.ListRunLogResponse
+	9,  // 27: reagent.v1.RunService.CreateRun:output_type -> reagent.v1.Run
+	9,  // 28: reagent.v1.RunService.CancelRun:output_type -> reagent.v1.Run
+	9,  // 29: reagent.v1.RunService.RetryRun:output_type -> reagent.v1.Run
+	20, // 30: reagent.v1.RunService.DeleteRun:output_type -> reagent.v1.DeleteRunResponse
+	6,  // 31: reagent.v1.RunService.ListOwnedPullRequests:output_type -> reagent.v1.ListOwnedPullRequestsResponse
+	8,  // 32: reagent.v1.RunService.ReleaseOwnedPullRequest:output_type -> reagent.v1.ReleaseOwnedPullRequestResponse
+	24, // [24:33] is the sub-list for method output_type
+	15, // [15:24] is the sub-list for method input_type
 	15, // [15:15] is the sub-list for extension type_name
 	15, // [15:15] is the sub-list for extension extendee
 	0,  // [0:15] is the sub-list for field type_name
@@ -1744,7 +1841,7 @@ func file_reagent_v1_run_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_reagent_v1_run_proto_rawDesc), len(file_reagent_v1_run_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   16,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -25,6 +25,7 @@ const (
 	RunService_CreateRun_FullMethodName               = "/reagent.v1.RunService/CreateRun"
 	RunService_CancelRun_FullMethodName               = "/reagent.v1.RunService/CancelRun"
 	RunService_RetryRun_FullMethodName                = "/reagent.v1.RunService/RetryRun"
+	RunService_DeleteRun_FullMethodName               = "/reagent.v1.RunService/DeleteRun"
 	RunService_ListOwnedPullRequests_FullMethodName   = "/reagent.v1.RunService/ListOwnedPullRequests"
 	RunService_ReleaseOwnedPullRequest_FullMethodName = "/reagent.v1.RunService/ReleaseOwnedPullRequest"
 )
@@ -50,6 +51,11 @@ type RunServiceClient interface {
 	// Queues a new review of the same pull request at its current head commit.
 	// A follow-up cannot be retried: reply in the thread again. Admins only.
 	RetryRun(ctx context.Context, in *RetryRunRequest, opts ...grpc.CallOption) (*Run, error)
+	// Removes a run with its log and findings, stopping it first if it is
+	// still queued or running. What it posted at the code provider stays.
+	// Replies to the comments of a removed review are no longer answered: the
+	// run is how those comments are known to be the reviewer's. Admins only.
+	DeleteRun(ctx context.Context, in *DeleteRunRequest, opts ...grpc.CallOption) (*DeleteRunResponse, error)
 	// Pull requests the reviewer opened and is still looking after: those that
 	// are neither merged nor closed nor released.
 	ListOwnedPullRequests(ctx context.Context, in *ListOwnedPullRequestsRequest, opts ...grpc.CallOption) (*ListOwnedPullRequestsResponse, error)
@@ -126,6 +132,16 @@ func (c *runServiceClient) RetryRun(ctx context.Context, in *RetryRunRequest, op
 	return out, nil
 }
 
+func (c *runServiceClient) DeleteRun(ctx context.Context, in *DeleteRunRequest, opts ...grpc.CallOption) (*DeleteRunResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteRunResponse)
+	err := c.cc.Invoke(ctx, RunService_DeleteRun_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *runServiceClient) ListOwnedPullRequests(ctx context.Context, in *ListOwnedPullRequestsRequest, opts ...grpc.CallOption) (*ListOwnedPullRequestsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListOwnedPullRequestsResponse)
@@ -167,6 +183,11 @@ type RunServiceServer interface {
 	// Queues a new review of the same pull request at its current head commit.
 	// A follow-up cannot be retried: reply in the thread again. Admins only.
 	RetryRun(context.Context, *RetryRunRequest) (*Run, error)
+	// Removes a run with its log and findings, stopping it first if it is
+	// still queued or running. What it posted at the code provider stays.
+	// Replies to the comments of a removed review are no longer answered: the
+	// run is how those comments are known to be the reviewer's. Admins only.
+	DeleteRun(context.Context, *DeleteRunRequest) (*DeleteRunResponse, error)
 	// Pull requests the reviewer opened and is still looking after: those that
 	// are neither merged nor closed nor released.
 	ListOwnedPullRequests(context.Context, *ListOwnedPullRequestsRequest) (*ListOwnedPullRequestsResponse, error)
@@ -200,6 +221,9 @@ func (UnimplementedRunServiceServer) CancelRun(context.Context, *CancelRunReques
 }
 func (UnimplementedRunServiceServer) RetryRun(context.Context, *RetryRunRequest) (*Run, error) {
 	return nil, status.Error(codes.Unimplemented, "method RetryRun not implemented")
+}
+func (UnimplementedRunServiceServer) DeleteRun(context.Context, *DeleteRunRequest) (*DeleteRunResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteRun not implemented")
 }
 func (UnimplementedRunServiceServer) ListOwnedPullRequests(context.Context, *ListOwnedPullRequestsRequest) (*ListOwnedPullRequestsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListOwnedPullRequests not implemented")
@@ -336,6 +360,24 @@ func _RunService_RetryRun_Handler(srv interface{}, ctx context.Context, dec func
 	return interceptor(ctx, in, info, handler)
 }
 
+func _RunService_DeleteRun_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteRunRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RunServiceServer).DeleteRun(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RunService_DeleteRun_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RunServiceServer).DeleteRun(ctx, req.(*DeleteRunRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _RunService_ListOwnedPullRequests_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListOwnedPullRequestsRequest)
 	if err := dec(in); err != nil {
@@ -402,6 +444,10 @@ var RunService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RetryRun",
 			Handler:    _RunService_RetryRun_Handler,
+		},
+		{
+			MethodName: "DeleteRun",
+			Handler:    _RunService_DeleteRun_Handler,
 		},
 		{
 			MethodName: "ListOwnedPullRequests",

@@ -553,6 +553,8 @@ export type V1DeleteRepositoryResponse = object;
 
 export type V1DeleteRuleResponse = object;
 
+export type V1DeleteRunResponse = object;
+
 export type V1DeleteRunnerResponse = object;
 
 export type V1DeleteSkillResponse = object;

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, type FindingSeverity, type Run, type RunFinding, type RunLogEntry } from "../api";
 import { ApiError, errorMessage } from "../api/client";
-import { ErrorBanner, Loading } from "../components/ui";
+import { ConfirmButton, ErrorBanner, Loading } from "../components/ui";
 import { isActive, isFollowUp, kindLabel, runDuration, RunStatusBadge, shortSha, triggerLabel, useNow } from "../lib/runs";
 import { formatDateTime } from "../lib/time";
 import { useLoad } from "../lib/useLoad";
@@ -220,6 +220,16 @@ function RunView({ id }: { id: string }) {
     }
   }
 
+  async function remove() {
+    setActionError(undefined);
+    try {
+      await api.deleteRun(org.slug, id);
+      navigate(runsPath);
+    } catch (err) {
+      setActionError(`Could not remove the run: ${errorMessage(err)}`);
+    }
+  }
+
   if (run.loading) return <Loading label="Loading run" />;
   if (data === null) {
     return (
@@ -278,6 +288,16 @@ function RunView({ id }: { id: string }) {
             <button type="button" className="btn" disabled={busy !== undefined} onClick={() => void retry()}>
               {busy === "retry" ? "Starting…" : "Retry"}
             </button>
+          )}
+          {canManage && (
+            <ConfirmButton
+              label="Remove"
+              confirmLabel={
+                active ? "Stop and remove" : followUp ? "Remove (the reply stays on GitHub)" : "Remove (what was posted stays on GitHub)"
+              }
+              onConfirm={remove}
+              disabled={busy !== undefined}
+            />
           )}
         </div>
       </header>

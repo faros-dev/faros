@@ -755,6 +755,22 @@ func (r *runService) CancelRun(ctx context.Context, req *reagentv1.CancelRunRequ
 	return runPB(run), nil
 }
 
+func (r *runService) DeleteRun(ctx context.Context, req *reagentv1.DeleteRunRequest) (*reagentv1.DeleteRunResponse, error) {
+	org, err := r.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
+	if err != nil {
+		return nil, err
+	}
+	// A run that is still going is stopped first, the way Cancel stops it:
+	// the runner must not go on working for a run nobody can see.
+	if _, err := r.CancelRun(ctx, &reagentv1.CancelRunRequest{Org: req.GetOrg(), Id: req.GetId()}); err != nil && status.Code(err) != codes.FailedPrecondition {
+		return nil, err
+	}
+	if err := r.s.store.DeleteRun(ctx, org.ID, req.GetId()); err != nil {
+		return nil, err
+	}
+	return &reagentv1.DeleteRunResponse{}, nil
+}
+
 // queueFromWebhook handles a pull request event for a known installation and
 // returns the delivery status and detail to record.
 func (s *Server) queueFromWebhook(ctx context.Context, inst *store.Installation, event *gh.Event) (string, string, error) {

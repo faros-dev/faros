@@ -37,6 +37,13 @@ service RunService {
   rpc RetryRun(RetryRunRequest) returns (Run) {
     option (google.api.http) = {post: "/api/v1/orgs/{org}/runs/{id}:retry" body: "*"};
   }
+  // Removes a run with its log and findings, stopping it first if it is
+  // still queued or running. What it posted at the code provider stays.
+  // Replies to the comments of a removed review are no longer answered: the
+  // run is how those comments are known to be the reviewer's. Admins only.
+  rpc DeleteRun(DeleteRunRequest) returns (DeleteRunResponse) {
+    option (google.api.http) = {delete: "/api/v1/orgs/{org}/runs/{id}"};
+  }
   // Pull requests the reviewer opened and is still looking after: those that
   // are neither merged nor closed nor released.
   rpc ListOwnedPullRequests(ListOwnedPullRequestsRequest) returns (ListOwnedPullRequestsResponse) {
@@ -243,6 +250,12 @@ message CancelRunRequest {
   string org = 1;
   string id = 2;
 }
+
+message DeleteRunRequest {
+  string org = 1;
+  string id = 2;
+}
+message DeleteRunResponse {}
 
 message RetryRunRequest {
   string org = 1;

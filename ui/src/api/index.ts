@@ -237,6 +237,7 @@ export const api = {
   createRun: (org: string, repositoryId: string, pullRequestNumber: number) =>
     request<V1Run>("POST", `/api/v1/orgs/${seg(org)}/runs`, { repositoryId, pullRequestNumber }),
   cancelRun: (org: string, id: string) => request<V1Run>("POST", `/api/v1/orgs/${seg(org)}/runs/${seg(id)}:cancel`),
+  deleteRun: (org: string, id: string) => request<object>("DELETE", `/api/v1/orgs/${seg(org)}/runs/${seg(id)}`),
   retryRun: (org: string, id: string) => request<V1Run>("POST", `/api/v1/orgs/${seg(org)}/runs/${seg(id)}:retry`),
   listOwnedPullRequests: async (org: string): Promise<V1OwnedPullRequest[]> =>
     (await request<V1ListOwnedPullRequestsResponse>("GET", `/api/v1/orgs/${seg(org)}/pull-requests`)).pullRequests ?? [],

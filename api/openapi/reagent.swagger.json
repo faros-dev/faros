@@ -2217,6 +2217,41 @@
         "tags": [
           "RunService"
         ]
+      },
+      "delete": {
+        "summary": "Removes a run with its log and findings, stopping it first if it is\nstill queued or running. What it posted at the code provider stays.\nReplies to the comments of a removed review are no longer answered: the\nrun is how those comments are known to be the reviewer's. Admins only.",
+        "operationId": "RunService_DeleteRun",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1DeleteRunResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "RunService"
+        ]
       }
     },
     "/api/v1/orgs/{org}/runs/{id}/log": {
@@ -3278,6 +3313,9 @@
       "type": "object"
     },
     "v1DeleteRuleResponse": {
+      "type": "object"
+    },
+    "v1DeleteRunResponse": {
       "type": "object"
     },
     "v1DeleteRunnerResponse": {

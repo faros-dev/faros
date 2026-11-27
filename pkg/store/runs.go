@@ -444,6 +444,19 @@ func (s *Store) CancelRun(ctx context.Context, orgID, id string) (*Run, error) {
 	return run, nil
 }
 
+// DeleteRun removes a run of an org with its log and findings. A run that is
+// not there yields ErrNotFound.
+func (s *Store) DeleteRun(ctx context.Context, orgID, id string) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM runs WHERE org_id=$1 AND id=$2`, orgID, id)
+	if err != nil {
+		return mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // SetRunCheck remembers the provider's status check for a run.
 func (s *Store) SetRunCheck(ctx context.Context, id, checkRunID string) error {
 	_, err := s.pool.Exec(ctx, `UPDATE runs SET check_run_id=$2 WHERE id=$1`, id, checkRunID)
