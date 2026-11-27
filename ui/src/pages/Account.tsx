@@ -76,7 +76,7 @@ export function Account() {
       <section>
         <h2>API tokens</h2>
         <p className="muted">
-          Created when you run <code>reagent login</code> on a machine. Revoking a token signs that machine out.
+          Created by <code>reagent login</code>. Revoking one signs that machine out.
         </p>
         {tokens.loading ? (
           <Loading label="Loading tokens" />

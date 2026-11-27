@@ -35,37 +35,31 @@ function Upgrade({ serverVersion, command, names }: { serverVersion: string; com
   return (
     <>
       <p>
-        {names.join(", ")} {names.length === 1 ? "runs" : "run"} an older reagent than this server (
-        <code>{serverVersion}</code>). Reviews still work; newer settings, such as deep dive, may not until the runner is
-        upgraded. Run this on the runner's machine: the <em>Hostname</em> column says which one.
+        {names.join(", ")} {names.length === 1 ? "is" : "are"} older than this server (<code>{serverVersion}</code>).
+        Reviews still work, newer settings may not. Run this on the runner's machine.
       </p>
       {command ? (
         <CopyBlock label="Upgrade (macOS, Linux)" value={command} />
       ) : (
         <p>
-          Install reagent {serverVersion} on that machine, then run <code>reagent runner restart</code> with the new
-          binary.
+          Install reagent {serverVersion} there, then run <code>reagent runner restart</code>.
         </p>
       )}
       <dl className="help-list">
         <dt>Installed as a service</dt>
         <dd>
-          That is all. The first half installs the new reagent in <code>~/.local/bin</code>; the second points the
-          launchd agent (macOS) or systemd user unit (Linux) at it and restarts it. The runner keeps its registration
-          and its settings here. A review running on that machine at that moment is cut off.
+          Nothing else to do. The runner keeps its registration. A review running at that moment is cut off.
         </dd>
         <dt>Started by hand with reagent runner start</dt>
         <dd>
-          The second half finds no service, changes nothing and says so. Stop the runner and start it again from the
-          new binary.
+          Stop the runner and start it again with the new binary.
         </dd>
         <dt>Installed as a cluster agent</dt>
         <dd>
-          Upgrade the chart instead:{" "}
+          Upgrade the chart:{" "}
           <code>helm upgrade reagent-agent oci://ghcr.io/railgrid/charts/reagent-agent -n reagent-agent --reuse-values</code>
         </dd>
       </dl>
-      <p className="muted">The Version column changes once the runner has connected again.</p>
     </>
   );
 }
@@ -109,17 +103,16 @@ export function TokenReveal({ reveal, runner, onDismiss }: { reveal: Reveal; run
       {registered ? (
         <p className="banner banner-ok" role="status">
           The runner registered{runner.hostname ? ` from ${runner.hostname}` : ""} and is{" "}
-          {runner.status === "STATUS_ONLINE" ? "online" : "currently offline"}. The token below is now spent.
+          {runner.status === "STATUS_ONLINE" ? "online" : "offline"}. The token is spent.
         </p>
       ) : (
         <>
           <p className="banner banner-warn">
-            This token is shown only once. Copy it now; it cannot be displayed again. It works for a single registration
-            {expires ? ` and expires ${timeAgo(runner?.registrationExpiresAt)}` : ""}.
+            Copy the token now: it is shown once and works for one registration
+            {expires ? `, and expires ${timeAgo(runner?.registrationExpiresAt)}` : ""}.
           </p>
           <p className="muted">
-            Run this on the machine that has your coding harness installed. The runner dials out to this server, so it
-            needs no open ports.
+            Run this on the machine with your coding harness. No open ports needed.
           </p>
         </>
       )}
@@ -127,8 +120,7 @@ export function TokenReveal({ reveal, runner, onDismiss }: { reveal: Reveal; run
         <>
           <CopyBlock label="1. Get reagent on that machine (macOS, Linux)" value={reveal.installCommand} />
           <p className="muted">
-            Downloads the <code>reagent</code> binary from this server into <code>~/.local/bin</code>. Skip it where
-            reagent is already installed; run it again to upgrade.
+            Installs <code>reagent</code> into <code>~/.local/bin</code>. Skip if it is already there.
           </p>
         </>
       )}
@@ -136,8 +128,7 @@ export function TokenReveal({ reveal, runner, onDismiss }: { reveal: Reveal; run
         <>
           <CopyBlock label={reveal.installCommand ? "2. Install the runner as a service" : "Install as a service (macOS, Linux)"} value={reveal.serviceInstallCommand} />
           <p className="muted">
-            Registers the runner and keeps it running in the background for your user, with no terminal open and no
-            root. <code>reagent runner uninstall</code> removes it.
+            Runs in the background for your user, without root. <code>reagent runner uninstall</code> removes it.
           </p>
         </>
       )}
@@ -150,9 +141,8 @@ export function TokenReveal({ reveal, runner, onDismiss }: { reveal: Reveal; run
       {reveal.agentInstallCommand && (
         <>
           <p className="muted">
-            Or install it in a Kubernetes cluster instead. As a cluster agent it runs each review in a pod of its own,
-            which needs a model credential (or a Secret with the model key in that cluster), since a pod has no login
-            of its own.
+            Or run it in Kubernetes, one pod per review. That needs a model credential, or a Secret with the model
+            key in the cluster.
           </p>
           <CopyBlock label="Install as a cluster agent" value={reveal.agentInstallCommand} />
         </>
@@ -178,27 +168,23 @@ function Troubleshooting() {
   return (
     <>
       <p>
-        A runner is <strong>Offline</strong> when the server holds no connection from it. The runner is the side that
-        connects, so the place to look is the machine it runs on: the <em>Hostname</em> column says which one.
+        <strong>Offline</strong> means the runner is not connected. Look on its machine (see <em>Hostname</em>).
       </p>
       <CopyBlock label="On that machine" value="reagent runner status" />
       <p className="muted">
-        Shows whether the runner is registered there, whether its service is running, the end of its log and what to
-        do about what it finds. It changes nothing. A reagent that does not know this command yet is older than the
-        command; use the ones below.
+        Shows the registration, the service, the end of the log and what to do. It changes nothing.
       </p>
 
       <details className="help-group">
         <summary>Installed as a service on macOS</summary>
         <CopyBlock label="Is it running?" value={`launchctl print ${LAUNCHD_SERVICE} | grep -E "state =|pid =|last exit"`} />
         <p className="muted">
-          <code>state = running</code> with a <code>pid</code> means the process is alive. An error instead means the
-          service is not loaded: run <code>reagent runner install</code> again, from a terminal on the Mac itself and
-          not over SSH. It needs no token on a machine that is already registered.
+          <code>state = running</code> with a <code>pid</code> is alive. An error means it is not loaded: run{" "}
+          <code>reagent runner install</code> again, on the Mac itself and not over SSH. No token needed.
         </p>
         <CopyBlock label="Read its log" value="tail -n 50 ~/Library/Logs/reagent-runner.log" />
         <CopyBlock label="Restart it" value={`launchctl kickstart -k ${LAUNCHD_SERVICE}`} />
-        <p className="muted">It runs only while you are logged in to the Mac, and not while the Mac sleeps.</p>
+        <p className="muted">Runs only while you are logged in and the Mac is awake.</p>
       </details>
 
       <details className="help-group">
@@ -207,16 +193,15 @@ function Troubleshooting() {
         <CopyBlock label="Read its log" value={`journalctl --user -u ${SYSTEMD_UNIT} -n 50`} />
         <CopyBlock label="Restart it" value={`systemctl --user restart ${SYSTEMD_UNIT}`} />
         <p className="muted">
-          If it stops whenever you log out, lingering is off for your user:{" "}
-          <code>sudo loginctl enable-linger $USER</code> keeps it running.
+          Stops when you log out? Run <code>sudo loginctl enable-linger $USER</code>.
         </p>
       </details>
 
       <details className="help-group">
         <summary>Started in a terminal, or as a cluster agent</summary>
         <p className="muted">
-          <code>reagent runner start</code> writes its log to the terminal it was started in and stops when that
-          terminal closes; install it as a service to keep it running. A cluster agent logs in its pod:
+          <code>reagent runner start</code> logs to its terminal and stops when the terminal closes. A cluster agent
+          logs in its pod:
         </p>
         <CopyBlock label="Cluster agent" value={"kubectl -n reagent-agent get pods\nkubectl -n reagent-agent logs POD --tail=50"} />
       </details>
@@ -232,27 +217,24 @@ function Troubleshooting() {
             <code>connected</code> and <code>tunnel closed</code> take turns every second
           </dt>
           <dd>
-            Two processes are using the same registration and keep taking each other's place: usually{" "}
-            <code>reagent runner start</code> left open in a terminal next to the service. Find them with{" "}
-            <code>pgrep -fl "reagent runner"</code> and stop one.
+            Two processes share one registration, usually <code>reagent runner start</code> in a terminal next to the
+            service. Find them with <code>pgrep -fl "reagent runner"</code> and stop one.
           </dd>
           <dt>
             <code>disconnected, retrying</code> with <code>no such host</code>, <code>connection refused</code> or a
             timeout
           </dt>
-          <dd>The machine cannot reach this server: no network, a VPN or a proxy. The runner retries by itself.</dd>
+          <dd>The machine cannot reach this server. The runner retries by itself.</dd>
           <dt>
             <code>the server no longer accepts this runner's credential</code>
           </dt>
           <dd>
-            The runner was deleted here. Create a new one, remove the old state directory on the machine and run the
-            new install command.
+            The runner was deleted here. Create a new one and install it again.
           </dd>
           <dt>The runner is Online but reviews fail to start</dt>
           <dd>
-            The service found no coding harness. It uses the <code>PATH</code> of the shell it was installed from, so
-            run <code>reagent runner install</code> again from a shell where <code>claude</code> (or your harness)
-            works. Each failed review says why on its page under Runs.
+            The service found no harness. Run <code>reagent runner install</code> again from a shell where{" "}
+            <code>claude</code> works. Each failed run says why.
           </dd>
         </dl>
       </details>
@@ -305,8 +287,7 @@ function RunnerForm({
       <h2>{runner ? `Edit ${runner.name}` : "Create runner"}</h2>
       {runner && (
         <p className="muted">
-          Changes apply to the next review that is dispatched. Reviews already running are not touched, and the runner
-          does not need a restart.
+          Applies from the next review. No restart needed.
         </p>
       )}
       {error && <ErrorBanner message={error} />}
@@ -317,7 +298,7 @@ function RunnerForm({
       <label className="field">
         <span className="field-label">Labels</span>
         <input value={labels} onChange={(e) => setLabels(e.target.value)} placeholder="linux, gpu" spellCheck={false} />
-        <span className="field-hint">Optional, comma-separated. Rules can target runners by label.</span>
+        <span className="field-hint">Comma separated. Rules can target runners by label.</span>
       </label>
       <label className="field field-narrow">
         <span className="field-label">Max parallel runs</span>
@@ -329,13 +310,13 @@ function RunnerForm({
           onChange={(e) => setMaxParallel(Math.max(1, Number(e.target.value) || 1))}
           required
         />
-        <span className="field-hint">1 reviews one pull request at a time and queues the rest.</span>
+        <span className="field-hint">1 means one review at a time.</span>
       </label>
       <label className="deep-dive">
         <span>
           <span className="deep-dive-title">Deep dive</span>
           <span className="deep-dive-detail">
-            Builds and tests the pull request instead of only reading it. Runs its code on this runner, sandboxed.
+            Builds and tests the pull request, sandboxed on this runner.
           </span>
         </span>
         <input type="checkbox" role="switch" className="switch" checked={deepDive} onChange={(e) => setDeepDive(e.target.checked)} />
@@ -428,7 +409,7 @@ export function Runners() {
     <>
       <PageHeader
         title="Runners"
-        description="Machines that check out a pull request and run your coding harness on it."
+        description="Machines that run the reviews."
         actions={list.length > 0 ? createButton : undefined}
       />
 
@@ -468,11 +449,10 @@ export function Runners() {
           <div className="empty">
             <h2>No runners yet</h2>
             <p className="muted">
-              A runner is a small process on a laptop, workstation or VM you control. It dials out to reagent, waits for
-              review jobs, checks out the pull request and runs the coding harness already installed there, with your
-              own model credentials. Nothing is reviewed until at least one runner is online.
+              A runner reviews pull requests on a machine you control, with the harness installed there. Nothing is
+              reviewed until one is online.
             </p>
-            {canManage ? createButton : <p className="muted">Ask an organization admin to create one.</p>}
+            {canManage ? createButton : <p className="muted">Ask an admin to create one.</p>}
           </div>
         )
       ) : (

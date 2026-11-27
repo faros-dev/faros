@@ -42,7 +42,7 @@ export function NewOrg() {
     <>
       <PageHeader
         title="New organization"
-        description="An organization owns runners, repositories and review configuration. You become its owner and can add members afterwards."
+        description="Owns runners, repositories and review settings. You become its owner."
       />
       <form className="panel form" onSubmit={submit}>
         {error && <ErrorBanner message={error} />}

@@ -101,9 +101,9 @@ function Approval({ code }: { code: string }) {
         <p className="banner banner-ok" role="status">
           Approved. <strong>{request.machineName || "The machine"}</strong> is now signed in as <strong>{user.login}</strong>.
         </p>
-        <p>Return to your terminal; the CLI finishes on its own within a few seconds. You can close this tab.</p>
+        <p>Return to your terminal. You can close this tab.</p>
         <p className="muted">
-          The machine received an API token. You can revoke it at any time under <Link to="/account">Account</Link>.
+          Revoke its token any time under <Link to="/account">Account</Link>.
         </p>
       </div>
     );
@@ -127,8 +127,8 @@ function Approval({ code }: { code: string }) {
         )}
       </dl>
       <p>
-        Approve only if the code matches the one in your terminal and you started this login yourself. Approving gives
-        that machine full access to your account through an API token.
+        Approve only if you started this login and the code matches your terminal. The machine gets full access to
+        your account.
       </p>
       <div className="form-actions">
         <button type="button" className="btn btn-primary" onClick={approve} disabled={busy}>

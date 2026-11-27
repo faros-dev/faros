@@ -210,8 +210,8 @@ function RuleForm({
       <fieldset className="form-section">
         <legend>Match</legend>
         <p className="muted">
-          Every filled-in list must match. An empty list matches everything. <code>*</code> matches within a path
-          segment, <code>**</code> across segments.
+          Every list you fill in must match. <code>*</code> matches within a path segment, <code>**</code> across
+          segments.
         </p>
         <label className="field">
           <span className="field-label">Repositories</span>
@@ -223,7 +223,7 @@ function RuleForm({
             placeholder={"acme/api\nacme/*"}
             spellCheck={false}
           />
-          <span className="field-hint">One owner/name pattern per line. Empty means all repositories.</span>
+          <span className="field-hint">One owner/name pattern per line. Empty: all.</span>
         </label>
         <label className="field">
           <span className="field-label">Base branches</span>
@@ -235,7 +235,7 @@ function RuleForm({
             placeholder={"main\nrelease/*"}
             spellCheck={false}
           />
-          <span className="field-hint">The branch a pull request targets, one pattern per line. Empty means any branch.</span>
+          <span className="field-hint">Target branch, one pattern per line. Empty: any.</span>
         </label>
         <label className="field">
           <span className="field-label">Paths</span>
@@ -248,7 +248,7 @@ function RuleForm({
             spellCheck={false}
           />
           <span className="field-hint">
-            The rule applies when at least one changed file matches one of these. Empty means any change.
+            At least one changed file must match. Empty: any.
           </span>
         </label>
       </fieldset>
@@ -277,13 +277,13 @@ function RuleForm({
                 ))}
               </select>
               {promptMissing && (
-                <span className="field-hint">The prompt this rule used was deleted; it now uses the built-in instructions.</span>
+                <span className="field-hint">Its prompt was deleted. It uses the built-in instructions.</span>
               )}
             </label>
             <fieldset className="field">
               <legend className="field-label">Skills</legend>
               {skills.length === 0 ? (
-                <span className="field-hint">This organization has no skills yet.</span>
+                <span className="field-hint">No skills yet.</span>
               ) : (
                 skills.map((s) => (
                   <label key={s.id} className="choice">
@@ -316,8 +316,8 @@ function RuleForm({
               </select>
               <span className="field-hint">
                 {credentialMissing
-                  ? "The credential this rule used was deleted; it now follows the organization default."
-                  : "Which model account the reviewer uses. Without a default credential, each runner uses its own login."}
+                  ? "Its credential was deleted. It uses the default."
+                  : "Without a default, each runner uses its own login."}
               </span>
             </label>
             <label className="choice">
@@ -334,7 +334,7 @@ function RuleForm({
                 spellCheck={false}
               />
               <span className="field-hint">
-                Comma separated. Only runners that have all of these labels take the review. Empty means any runner.
+                Comma separated. Runners need all of them. Empty: any runner.
               </span>
             </label>
           </>
@@ -467,8 +467,7 @@ function Preview({ org, orgPath }: { org: string; orgPath: string }) {
   return (
     <section className="panel" aria-label="Preview">
       <p className="muted">
-        See what would happen to a pull request right now, without starting a review: which rule decides and the exact
-        prompt the reviewer would get.
+        Check which rule and prompt a pull request would get, without starting a review.
       </p>
       {repos.error && <ErrorBanner message={repos.error} onRetry={() => void repos.reload()} />}
       {repos.loading ? (
@@ -580,8 +579,7 @@ export function Rules() {
     <>
       <PageHeader title="Rules" description="Which pull requests are reviewed, and how." actions={newButton || undefined} />
       <p className="muted">
-        Rules are tried from top to bottom, and the first enabled rule that matches a pull request decides what happens
-        to it. A pull request that no rule matches is reviewed with the built-in instructions.
+        The first enabled rule that matches decides, top to bottom. Without a match, the built-in instructions apply.
       </p>
 
       {actionError && <ErrorBanner message={actionError} />}
@@ -654,7 +652,7 @@ export function Rules() {
                       checked={!!rule.enabled}
                       disabled={!canManage || busy}
                       aria-label={`Rule ${rule.name} enabled`}
-                      title={canManage ? undefined : "Only organization admins can change this"}
+                      title={canManage ? undefined : "Admins only"}
                       onChange={(e) => setEnabled(rule, e.target.checked)}
                     />
                     {canManage && (
@@ -706,7 +704,7 @@ export function Rules() {
                   <span className="rule-key">Otherwise</span>
                   <span className="rule-value">
                     Review with the built-in instructions
-                    {rules.length === 0 ? ". This applies to every pull request until you add a rule." : ""}
+                    {rules.length === 0 ? ", for every pull request" : ""}
                   </span>
                 </div>
               </div>

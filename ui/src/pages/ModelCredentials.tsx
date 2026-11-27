@@ -103,11 +103,11 @@ function CredentialForm({
           autoCapitalize="none"
           spellCheck={false}
         />
-        <span className="field-hint">Leave empty for the Anthropic API, or enter your gateway's URL.</span>
+        <span className="field-hint">Empty for the Anthropic API, or your gateway's URL.</span>
       </label>
       {plainHttp && (
         <div className="banner banner-warn" role="status">
-          This URL is plain http, so the key would travel unencrypted between the runner and the endpoint.
+          Plain http: the key would travel unencrypted.
         </div>
       )}
       <fieldset className="field">
@@ -120,7 +120,7 @@ function CredentialForm({
             onChange={() => setAuthScheme("AUTH_SCHEME_API_KEY")}
           />
           <span>
-            API key <span className="muted">— for the Anthropic API</span>
+            API key <span className="muted">(Anthropic API)</span>
           </span>
         </label>
         <label className="choice">
@@ -131,7 +131,7 @@ function CredentialForm({
             onChange={() => setAuthScheme("AUTH_SCHEME_BEARER")}
           />
           <span>
-            Bearer token <span className="muted">— for most gateways</span>
+            Bearer token <span className="muted">(most gateways)</span>
           </span>
         </label>
       </fieldset>
@@ -144,7 +144,7 @@ function CredentialForm({
           autoCapitalize="none"
           spellCheck={false}
         />
-        <span className="field-hint">Leave empty for the harness's default model.</span>
+        <span className="field-hint">Empty for the harness's default.</span>
       </label>
       <label className="field">
         <span className="field-label">{authScheme === "AUTH_SCHEME_BEARER" ? "Token" : "Key"}</span>
@@ -159,8 +159,8 @@ function CredentialForm({
         />
         <span className="field-hint">
           {credential
-            ? `The stored key ends in ${credential.secretHint || "…"}. Enter a new one to replace it.`
-            : "Stored encrypted. It cannot be shown again after saving."}
+            ? `Stored key ends in ${credential.secretHint || "…"}. Enter a new one to replace it.`
+            : "Stored encrypted and never shown again."}
         </span>
       </label>
       <label className="choice">
@@ -221,10 +221,8 @@ export function ModelCredentials() {
         actions={credentials.length > 0 ? addButton || undefined : undefined}
       />
       <p className="muted">
-        By default each runner uses whatever model account its machine is logged in to. A model credential lets the
-        organization supply the endpoint and key instead, so every runner reviews with the same model and nobody
-        configures machines one by one. The key is sent to the organization's own runners for the duration of a review
-        and is never shown again after saving.
+        Without one, each runner uses its machine's own login. A credential makes every runner use the same endpoint
+        and key. Runners get the key only for the length of a review.
       </p>
 
       {actionError && <ErrorBanner message={actionError} />}
@@ -251,11 +249,10 @@ export function ModelCredentials() {
           <div className="empty">
             <h2>No model credentials</h2>
             <p className="muted">
-              Reviews use each runner's own login: the model account the machine running the runner is signed in to.
-              Add a credential to have every runner use one endpoint and key that the organization controls.
+              Reviews use each runner's own login. Add a credential to give every runner the same endpoint and key.
             </p>
             {addButton}
-            {!canManage && <p className="muted">Only organization admins can add credentials.</p>}
+            {!canManage && <p className="muted">Admins only.</p>}
           </div>
         )
       ) : (
@@ -266,7 +263,7 @@ export function ModelCredentials() {
                 Reviews use <strong>{defaultCredential.name}</strong> unless a rule names another credential.
               </>
             ) : (
-              "No default credential: reviews use each runner's own login unless a rule names a credential."
+              "No default: reviews use each runner's own login unless a rule names a credential."
             )}
           </p>
           <div className="table-wrap">
@@ -331,8 +328,8 @@ export function ModelCredentials() {
                             label="Delete"
                             confirmLabel={
                               defaultCredential && !c.isDefault
-                                ? "Delete; rules using it fall back to the default credential"
-                                : "Delete; rules using it fall back to each runner's own login"
+                                ? "Delete (its rules use the default)"
+                                : "Delete (its rules use the runner's login)"
                             }
                             disabled={busy}
                             onConfirm={() => act(id, `delete ${c.name}`, () => api.deleteModelCredential(org.slug, id))}
