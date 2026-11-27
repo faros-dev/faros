@@ -794,16 +794,17 @@ Where the build departs from the design above:
 - A run is cancelled by the control plane ending its `Execute` call, which
   makes the runner kill the harness. There is no separate `Cancel` RPC yet.
 - The harness is confined to reading the checkout and running read-only git
-  commands. It cannot edit files or run the project's code or tests. The
-  design assumed a harness that can run code; allowing that needs the
-  container isolation for device runners first.
-- A runner can check the pull request before the review: compile Go, or
-  parse changed files of other languages. Which checks is a setting of the
-  runner (`runners.checks`), switched in the UI and sent with each job. The
-  runner runs them itself with fixed arguments and puts the output in the
-  prompt. The harness is not given the tools: with arguments a pull request can
-  talk it into, `go build -toolexec` runs any program. Only tools that read
-  code without running it qualify, which excludes every project build system.
+  commands, unless deep dive is on for the runner (below).
+- Deep dive is a setting of the runner (`runners.deep_dive`), sent with each
+  job. With it the harness may run any command, confined by its own sandbox:
+  writes only to the checkout, the runner's package cache and the temporary
+  directory; no reads of credential locations or the runner's state; network
+  only to package registries; model credentials removed from the commands'
+  environment; no fallback to running unconfined. The runner appends the
+  instructions for a deep dive to the prompt (build, test, reproduce,
+  missing tests, duplicates), so they hold for every language and rule. This
+  replaced per-language checks run by the runner, which could compile Go and
+  parse other languages but never run a test.
 - The Runners page flags runners whose release is older than the server's and
   gives the upgrade command: `/install.sh` followed by `reagent runner
   restart`, which rewrites the installed service for the new binary.

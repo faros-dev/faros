@@ -70,9 +70,10 @@ message JobAssignment {
   string base_ref = 12;
   // How the harness reaches its model. Unset means the runner's own login.
   ModelAccess model = 13;
-  // Checks the runner runs on the pull request before the review; see
-  // Runner.checks. A runner ignores names it does not know.
-  repeated string checks = 14;
+  reserved 14;
+  // The harness may run commands in the checkout, sandboxed; see
+  // Runner.deep_dive.
+  bool deep_dive = 15;
 }
 
 // A model endpoint and the secret for it, for the duration of one run.

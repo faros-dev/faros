@@ -55,7 +55,9 @@ type harness interface {
 	// request's head. readDirs are further directories the harness may read.
 	// emit reports progress.
 	// model is nil when the harness should use this machine's own login.
-	Review(ctx context.Context, dir, prompt string, readDirs []string, model *reagentv1.ModelAccess, emit func(kind, text string)) (*reviewOutput, error)
+	// box is nil for a review that only reads; otherwise the harness may run
+	// commands, confined by it.
+	Review(ctx context.Context, dir, prompt string, readDirs []string, model *reagentv1.ModelAccess, box *sandbox, emit func(kind, text string)) (*reviewOutput, error)
 }
 
 // harnesses are the adapters this runner can execute.
@@ -112,7 +114,7 @@ func (s *service) Execute(job *reagentv1.JobAssignment, stream grpc.ServerStream
 func RunJob(ctx context.Context, workDir string, job *reagentv1.JobAssignment, sink interface {
 	Send(*reagentv1.RunMessage) error
 }) error {
-	return (&service{workDir: workDir}).execute(ctx, job, sink)
+	return (&service{workDir: workDir, pod: true}).execute(ctx, job, sink)
 }
 
 func (s *service) execute(parent context.Context, job *reagentv1.JobAssignment, stream messageSink) error {
@@ -222,22 +224,23 @@ func (s *service) review(ctx context.Context, job *reagentv1.JobAssignment, emit
 		emit("phase", fmt.Sprintf("Mounted %d skill(s)", len(job.GetSkills())))
 	}
 
-	// Names this runner does not know come from a newer server; they are
-	// left out, not an error.
-	var checks []string
-	for _, name := range job.GetChecks() {
-		if known, err := ParseChecks(name); err == nil && name != "all" {
-			checks = append(checks, known...)
+	var box *sandbox
+	if job.GetDeepDive() {
+		if box, err = s.newSandbox(); err != nil {
+			return nil, err
 		}
-	}
-	if len(checks) > 0 {
-		prompt += runChecks(ctx, repo, job, checks, emit)
+		left := defaultRunTimeout
+		if deadline, ok := ctx.Deadline(); ok {
+			left = time.Until(deadline)
+		}
+		prompt += deepDiveNote(job, left)
+		emit("phase", "Deep dive: the reviewer may build and test the pull request, in a sandbox")
 	} else {
 		prompt += readOnlyNote
 	}
 
 	emit("phase", "Reviewing with "+name)
-	review, err := h.Review(ctx, repo, prompt, readDirs, job.GetModel(), emit)
+	review, err := h.Review(ctx, repo, prompt, readDirs, job.GetModel(), box, emit)
 	if err != nil {
 		return nil, err
 	}

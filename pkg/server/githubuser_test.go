@@ -21,6 +21,7 @@ func TestParseCommand(t *testing.T) {
 		{"@Review-Bot review the locking", true, "the locking"},
 		{"  @review-bot /review \"again\"\n", true, "again"},
 		{"@review-bot\nreview", true, ""},
+		{"@review-bot review. looks for breaking changes or change of behaviour", true, "looks for breaking changes or change of behaviour"},
 		// Mentioning the account is not asking it for a review.
 		{"@review-bot", false, ""},
 		{"@review-bot what do you think?", false, ""},

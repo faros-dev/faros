@@ -130,26 +130,36 @@ the running pod. `make kind-down` deletes the cluster.
 
 A review needs an online runner in the same organization, on a machine where
 `claude` works. The harness may read the checkout and run read-only git
-commands; it cannot edit files or run the project's code. Draft pull requests
+commands; it runs the project's code only where deep dive is on (below). Draft pull requests
 and pull requests from forks are not reviewed automatically; use **Review a
 pull request** on the Runs page to start one by hand.
 
-A runner can check the pull request before the review. Edit the runner on the
-**Runners** page and switch on the checks it should run; the runner then runs
-them itself on every pull request and gives the output to the harness:
+### Deep dive
 
-- **Go** compiles the Go modules the pull request touches (`go build ./...`
-  and `go vet ./...`). This downloads the pull request's dependencies into that
-  machine's module cache.
-- **Python, JavaScript, Java, Ruby, PHP, Shell** parse the changed files
-  (`ast.parse`, `node --check`, `javac` stopped after parsing, `ruby -c`,
-  `php -l`, `bash -n`). They say whether a file is valid syntax for the version
-  of the tool on that machine, and nothing more.
+By default the reviewer only reads the code. Edit a runner on the **Runners**
+page and switch on **Deep dive**, and on that runner it also builds the pull
+request, runs the tests that cover the change, writes throwaway tests to
+confirm what it suspects, and looks for code that duplicates what the
+repository already has. It works out how to build from the repository, in any
+language, and starts its summary with what it verified.
 
-Nothing from the pull request is executed: no tests, no `go generate`, and
-nothing that goes through the project's own build (npm, Maven, Gradle, Cargo).
-A check whose tool is not installed on the runner's machine is reported to the
-reviewer as skipped.
+This runs the pull request's code on the runner's machine, so every command
+the reviewer starts runs in the harness's sandbox (Seatbelt on macOS,
+bubblewrap and socat on Linux):
+
+- it writes only inside the checkout, a package cache of the runner's own, and
+  the temporary directory;
+- it cannot read the usual homes of credentials (`~/.ssh`, `~/.aws`,
+  `~/.kube`, keychains, the harness's own login) or the runner's registration;
+- it reaches only package registries on the network;
+- it does not see the model credentials or any other token in the runner's
+  environment.
+
+The review fails instead of running unconfined when the sandbox cannot start.
+What a command can read is limited by a list of known places, not to the
+checkout alone, so keep deep dive for machines and repositories you are
+comfortable with. Docker, databases and other services are not available to
+the tests.
 
 ### Upgrade a runner
 

@@ -275,6 +275,8 @@ type service struct {
 	log *slog.Logger
 	// allowLocalClone lets tests clone from a path on disk.
 	allowLocalClone bool
+	// pod is set when this process is one review in a container of its own.
+	pod bool
 }
 
 func (s *service) Info(context.Context, *reagentv1.InfoRequest) (*reagentv1.RunnerInfo, error) {
