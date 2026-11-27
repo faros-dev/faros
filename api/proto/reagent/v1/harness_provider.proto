@@ -154,6 +154,13 @@ message Runner {
   google.protobuf.Timestamp created_at = 10;
   // When the unused registration token stops working. Unset once registered.
   google.protobuf.Timestamp registration_expires_at = 11;
+  // What the runner checks in a pull request before the review, handing the
+  // output to the reviewer: go, python, javascript, java, ruby, php, shell.
+  // go compiles and downloads the pull request's dependencies onto the
+  // runner's machine; the others only parse the changed files.
+  repeated string checks = 12;
+  // The runner reports a version older than the server's.
+  bool upgrade_available = 13;
 }
 
 message ListRunnersRequest {
@@ -161,6 +168,12 @@ message ListRunnersRequest {
 }
 message ListRunnersResponse {
   repeated Runner runners = 1;
+  // The version of the server, which is the version /install.sh installs.
+  string server_version = 2;
+  // Ready-to-copy command that upgrades reagent on a runner's machine and
+  // restarts the runner service there. Empty when the server has no
+  // binaries to hand out.
+  string upgrade_command = 3;
 }
 
 message CreateRunnerRequest {
@@ -169,6 +182,7 @@ message CreateRunnerRequest {
   repeated string labels = 3;
   // Defaults to 1.
   int32 max_parallel = 4;
+  repeated string checks = 5;
 }
 
 message CreateRunnerResponse {
@@ -195,6 +209,8 @@ message UpdateRunnerRequest {
   string name = 3;
   repeated string labels = 4;
   int32 max_parallel = 5;
+  // Replaces the runner's checks, like the other fields.
+  repeated string checks = 6;
 }
 
 message GetRunnerRequest {

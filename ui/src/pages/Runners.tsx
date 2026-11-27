@@ -30,6 +30,62 @@ function Chips({ values }: { values: string[] | undefined }) {
   );
 }
 
+/** What a runner can check in a pull request before the review, in the server's order. */
+const CHECKS: { name: string; label: string; detail: string }[] = [
+  {
+    name: "go",
+    label: "Go",
+    detail:
+      "compiles the Go modules the pull request touches (go build, go vet). Downloads the pull request's dependencies onto the runner's machine",
+  },
+  { name: "python", label: "Python", detail: "parses the changed .py files" },
+  { name: "javascript", label: "JavaScript", detail: "parses the changed .js, .mjs and .cjs files with node --check" },
+  { name: "java", label: "Java", detail: "parses the changed .java files with javac, without resolving dependencies" },
+  { name: "ruby", label: "Ruby", detail: "parses the changed .rb files with ruby -c" },
+  { name: "php", label: "PHP", detail: "parses the changed .php files with php -l" },
+  { name: "shell", label: "Shell", detail: "parses the changed .sh and .bash files with bash -n" },
+];
+
+/** How to move runners to the server's version, on the machines they run on. */
+function Upgrade({ serverVersion, command, names }: { serverVersion: string; command: string; names: string[] }) {
+  return (
+    <>
+      <p>
+        {names.join(", ")} {names.length === 1 ? "runs" : "run"} an older reagent than this server (
+        <code>{serverVersion}</code>). Reviews still work; newer settings, such as checks, may not until the runner is
+        upgraded. Run this on the runner's machine: the <em>Hostname</em> column says which one.
+      </p>
+      {command ? (
+        <CopyBlock label="Upgrade (macOS, Linux)" value={command} />
+      ) : (
+        <p>
+          Install reagent {serverVersion} on that machine, then run <code>reagent runner restart</code> with the new
+          binary.
+        </p>
+      )}
+      <dl className="help-list">
+        <dt>Installed as a service</dt>
+        <dd>
+          That is all. The first half installs the new reagent in <code>~/.local/bin</code>; the second points the
+          launchd agent (macOS) or systemd user unit (Linux) at it and restarts it. The runner keeps its registration
+          and its settings here. A review running on that machine at that moment is cut off.
+        </dd>
+        <dt>Started by hand with reagent runner start</dt>
+        <dd>
+          The second half finds no service, changes nothing and says so. Stop the runner and start it again from the
+          new binary.
+        </dd>
+        <dt>Installed as a cluster agent</dt>
+        <dd>
+          Upgrade the chart instead:{" "}
+          <code>helm upgrade reagent-agent oci://ghcr.io/railgrid/charts/reagent-agent -n reagent-agent --reuse-values</code>
+        </dd>
+      </dl>
+      <p className="muted">The Version column changes once the runner has connected again.</p>
+    </>
+  );
+}
+
 export interface Reveal {
   runnerId: string;
   runnerName: string;
@@ -237,6 +293,7 @@ function RunnerForm({
   const [name, setName] = useState(runner?.name ?? "");
   const [labels, setLabels] = useState((runner?.labels ?? []).join(", "));
   const [maxParallel, setMaxParallel] = useState(runner?.maxParallel ?? 1);
+  const [checks, setChecks] = useState<string[]>(runner?.checks ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -246,7 +303,7 @@ function RunnerForm({
     setError(undefined);
     try {
       const parsed = [...new Set(labels.split(",").map((l) => l.trim()).filter(Boolean))];
-      const body = { name: name.trim(), labels: parsed, maxParallel };
+      const body = { name: name.trim(), labels: parsed, maxParallel, checks };
       if (runner?.id) {
         await api.updateRunner(org, runner.id, body);
         onSaved();
@@ -290,6 +347,31 @@ function RunnerForm({
         />
         <span className="field-hint">1 reviews one pull request at a time and queues the rest.</span>
       </label>
+      <fieldset className="field">
+        <legend className="field-label">Checks before a review</legend>
+        <span className="field-hint">
+          The reviewer only reads code. With a check on, this runner runs it on every pull request first and hands the
+          output to the reviewer. Nothing from the pull request is executed, and no tests run. A check needs its tool
+          installed on the runner's machine; without it the review says the check was skipped.
+        </span>
+        {CHECKS.map((c) => (
+          <label key={c.name} className="choice">
+            <input
+              type="checkbox"
+              role="switch"
+              className="switch"
+              checked={checks.includes(c.name)}
+              onChange={(e) =>
+                setChecks(CHECKS.map((k) => k.name).filter((n) => (n === c.name ? e.target.checked : checks.includes(n))))
+              }
+            />
+            <span>
+              {c.label}
+              <span className="muted"> — {c.detail}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
       <div className="form-actions">
         <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>
           {runner ? (busy ? "Saving…" : "Save") : busy ? "Creating…" : "Create runner"}
@@ -305,7 +387,7 @@ function RunnerForm({
 export function Runners() {
   const org = useOrg();
   const canManage = org.role === "ROLE_OWNER" || org.role === "ROLE_ADMIN";
-  const runners = useLoad(`runners:${org.slug}`, () => api.listRunners(org.slug), 3000);
+  const runners = useLoad(`runners:${org.slug}`, () => api.listRunnersInfo(org.slug), 3000);
 
   // Keyed by org so a token is never shown under a different organization.
   const [creating, setCreating] = useState<string>();
@@ -315,6 +397,13 @@ export function Runners() {
   const [busyId, setBusyId] = useState<string>();
   const [helpOpen, setHelpOpen] = useState(() => window.location.hash === "#troubleshoot");
   const help = useRef<HTMLDetailsElement>(null);
+  const [upgradeOpen, setUpgradeOpen] = useState(() => window.location.hash === "#upgrade");
+  const upgrade = useRef<HTMLDetailsElement>(null);
+
+  function showUpgrade() {
+    setUpgradeOpen(true);
+    window.setTimeout(() => upgrade.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+  }
 
   function showHelp() {
     setHelpOpen(true);
@@ -323,7 +412,8 @@ export function Runners() {
   }
 
   const reveal = revealState?.org === org.slug ? revealState.reveal : undefined;
-  const list = runners.data ?? [];
+  const list = runners.data?.runners ?? [];
+  const outdated = list.filter((r) => r.upgradeAvailable);
   const editingRunner = editState?.org === org.slug ? list.find((r) => r.id === editState.id) : undefined;
   const showForm = creating === org.slug && !editingRunner;
 
@@ -426,6 +516,7 @@ export function Runners() {
                   <th scope="col">Hostname</th>
                   <th scope="col">Harnesses</th>
                   <th scope="col">Labels</th>
+                  <th scope="col">Checks</th>
                   <th scope="col" className="num">
                     Max parallel
                   </th>
@@ -457,11 +548,21 @@ export function Runners() {
                     <td>
                       <Chips values={r.labels} />
                     </td>
+                    <td>
+                      <Chips values={r.checks} />
+                    </td>
                     <td className="num">{r.maxParallel ?? 1}</td>
                     <td title={formatDateTime(r.lastSeenAt, "")}>
                       {r.status === "STATUS_ONLINE" ? "now" : timeAgo(r.lastSeenAt)}
                     </td>
-                    <td>{r.version ? <code>{r.version}</code> : <span className="muted">—</span>}</td>
+                    <td>
+                      {r.version ? <code>{r.version}</code> : <span className="muted">—</span>}
+                      {r.upgradeAvailable && (
+                        <button type="button" className="btn-link" onClick={showUpgrade}>
+                          Upgrade
+                        </button>
+                      )}
+                    </td>
                     {canManage && (
                       <td className="row-actions">
                         {r.status === "STATUS_PENDING" && (
@@ -488,6 +589,25 @@ export function Runners() {
             </table>
           </div>
         )
+      )}
+
+      {outdated.length > 0 && (
+        <details
+          ref={upgrade}
+          id="upgrade"
+          className="panel help"
+          open={upgradeOpen}
+          onToggle={(e) => setUpgradeOpen(e.currentTarget.open)}
+        >
+          <summary>
+            {outdated.length === 1 ? "A runner is" : `${outdated.length} runners are`} behind this server's version
+          </summary>
+          <Upgrade
+            serverVersion={runners.data?.serverVersion ?? ""}
+            command={runners.data?.upgradeCommand ?? ""}
+            names={outdated.map((r) => r.name ?? "")}
+          />
+        </details>
       )}
 
       {list.length > 0 && (

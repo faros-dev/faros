@@ -797,6 +797,16 @@ Where the build departs from the design above:
   commands. It cannot edit files or run the project's code or tests. The
   design assumed a harness that can run code; allowing that needs the
   container isolation for device runners first.
+- A runner can check the pull request before the review: compile Go, or
+  parse changed files of other languages. Which checks is a setting of the
+  runner (`runners.checks`), switched in the UI and sent with each job. The
+  runner runs them itself with fixed arguments and puts the output in the
+  prompt. The harness is not given the tools: with arguments a pull request can
+  talk it into, `go build -toolexec` runs any program. Only tools that read
+  code without running it qualify, which excludes every project build system.
+- The Runners page flags runners whose release is older than the server's and
+  gives the upgrade command: `/install.sh` followed by `reagent runner
+  restart`, which rewrites the installed service for the new binary.
 - The harness loads only the runner user's own settings. Settings, hooks and
   MCP servers in the checkout are ignored, because the checkout is the pull
   request.

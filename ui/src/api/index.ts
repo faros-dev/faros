@@ -145,9 +145,11 @@ export const api = {
 
   listRunners: async (org: string): Promise<V1Runner[]> =>
     (await request<V1ListRunnersResponse>("GET", `/api/v1/orgs/${seg(org)}/runners`)).runners ?? [],
-  createRunner: (org: string, body: { name: string; labels: string[]; maxParallel: number }) =>
+  /** The runners with what the server says about upgrading them. */
+  listRunnersInfo: (org: string) => request<V1ListRunnersResponse>("GET", `/api/v1/orgs/${seg(org)}/runners`),
+  createRunner: (org: string, body: { name: string; labels: string[]; maxParallel: number; checks?: string[] }) =>
     request<V1CreateRunnerResponse>("POST", `/api/v1/orgs/${seg(org)}/runners`, body),
-  updateRunner: (org: string, id: string, body: { name: string; labels: string[]; maxParallel: number }) =>
+  updateRunner: (org: string, id: string, body: { name: string; labels: string[]; maxParallel: number; checks?: string[] }) =>
     request<V1Runner>("PATCH", `/api/v1/orgs/${seg(org)}/runners/${seg(id)}`, body),
   regenerateRunnerToken: (org: string, id: string) =>
     request<V1CreateRunnerResponse>("POST", `/api/v1/orgs/${seg(org)}/runners/${seg(id)}:regenerateToken`),

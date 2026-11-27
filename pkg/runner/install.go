@@ -6,10 +6,12 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"html"
 	"os"
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -34,6 +36,11 @@ type ServiceSpec struct {
 	Path string
 	// Home is the user's home directory.
 	Home string
+}
+
+// startArgs are the arguments after the executable.
+func (spec ServiceSpec) startArgs() []string {
+	return []string{"runner", "start", "--state-dir", spec.StateDir}
 }
 
 // Installed describes an installed service for the person who ran the command.
@@ -165,6 +172,10 @@ func xmlText(s string) string {
 // start (a deleted one, say) from spinning.
 func launchdPlist(spec ServiceSpec) string {
 	log := xmlText(launchdLogPath(spec.Home))
+	var args string
+	for _, a := range spec.startArgs() {
+		args += "\t\t<string>" + xmlText(a) + "</string>\n"
+	}
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -174,11 +185,7 @@ func launchdPlist(spec ServiceSpec) string {
 	<key>ProgramArguments</key>
 	<array>
 		<string>` + xmlText(spec.Executable) + `</string>
-		<string>runner</string>
-		<string>start</string>
-		<string>--state-dir</string>
-		<string>` + xmlText(spec.StateDir) + `</string>
-	</array>
+` + args + `	</array>
 	<key>EnvironmentVariables</key>
 	<dict>
 		<key>PATH</key>
@@ -251,6 +258,10 @@ func systemdQuote(s string) string {
 // systemdUnitFile renders the user unit. A runner that exits with an error
 // (a lost network at boot, a deleted runner) is started again after a pause.
 func systemdUnitFile(spec ServiceSpec) string {
+	var args string
+	for _, a := range spec.startArgs() {
+		args += " " + systemdQuote(a)
+	}
 	return `[Unit]
 Description=reagent runner
 Documentation=https://github.com/railgrid/reagent
@@ -258,7 +269,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart=` + systemdQuote(spec.Executable) + ` runner start --state-dir ` + systemdQuote(spec.StateDir) + `
+ExecStart=` + systemdQuote(spec.Executable) + args + `
 Environment=` + systemdQuote("PATH="+spec.Path) + `
 WorkingDirectory=` + strings.ReplaceAll(spec.Home, "%", "%%") + `
 Restart=always
@@ -324,4 +335,117 @@ func shellQuote(s string) string {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// ---- Reading an installed service back ----
+
+var (
+	plistArgsRE   = regexp.MustCompile(`(?s)<key>ProgramArguments</key>\s*<array>(.*?)</array>`)
+	plistStringRE = regexp.MustCompile(`(?s)<string>(.*?)</string>`)
+)
+
+// InstalledService is the service `runner install` left on this machine.
+type InstalledService struct {
+	// Manager is "launchd" or "systemd".
+	Manager string
+	// Executable is the binary the service runs.
+	Executable string
+	// StateDir is what it starts the runner with, or empty when the service
+	// names none.
+	StateDir string
+}
+
+// ReadInstalledService returns the service installed for this user, or nil
+// when there is none. Replacing the service, to upgrade it for one, must not
+// lose how it was set up.
+func ReadInstalledService() (*InstalledService, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, fmt.Errorf("find the home directory: %w", err)
+	}
+	var manager, file string
+	var parse func(string) []string
+	switch runtime.GOOS {
+	case "darwin":
+		manager, file, parse = "launchd", launchdPath(home), plistArgs
+	case "linux":
+		manager, file, parse = "systemd", systemdPath(home), unitArgs
+	default:
+		return nil, nil
+	}
+	data, err := os.ReadFile(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	argv := parse(string(data))
+	if len(argv) == 0 {
+		return nil, fmt.Errorf("%s does not say what it runs; remove it with `reagent runner uninstall` and install again", file)
+	}
+	svc := &InstalledService{Manager: manager, Executable: argv[0]}
+	for i := 1; i+1 < len(argv); i++ {
+		if argv[i] == "--state-dir" {
+			svc.StateDir = argv[i+1]
+		}
+	}
+	return svc, nil
+}
+
+// plistArgs reads ProgramArguments from a plist written by launchdPlist.
+func plistArgs(plist string) []string {
+	m := plistArgsRE.FindStringSubmatch(plist)
+	if m == nil {
+		return nil
+	}
+	var argv []string
+	for _, s := range plistStringRE.FindAllStringSubmatch(m[1], -1) {
+		argv = append(argv, html.UnescapeString(s[1]))
+	}
+	return argv
+}
+
+// unitArgs reads ExecStart from a unit written by systemdUnitFile: words
+// apart by spaces, some in double quotes, undoing what systemdQuote escapes.
+func unitArgs(unit string) []string {
+	var line string
+	for _, l := range strings.Split(unit, "\n") {
+		if rest, ok := strings.CutPrefix(l, "ExecStart="); ok {
+			line = rest
+		}
+	}
+	var argv []string
+	var word strings.Builder
+	inWord, quoted := false, false
+	flush := func() {
+		if inWord {
+			argv = append(argv, word.String())
+			word.Reset()
+			inWord = false
+		}
+	}
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		switch {
+		case c == '\\' && i+1 < len(line):
+			i++
+			word.WriteByte(line[i])
+			inWord = true
+		case (c == '%' || c == '$') && i+1 < len(line) && line[i+1] == c:
+			i++
+			word.WriteByte(c)
+			inWord = true
+		case c == '"':
+			quoted = !quoted
+			inWord = true
+		case c == ' ' && !quoted:
+			flush()
+		default:
+			word.WriteByte(c)
+			inWord = true
+		}
+	}
+	flush()
+	return argv
 }

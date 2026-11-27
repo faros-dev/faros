@@ -154,7 +154,7 @@ func TestTenantIsolation(t *testing.T) {
 	if _, err := s.OrgForUser(ctx, aliceOrg.Slug, bob.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("bob can load alice's org: %v", err)
 	}
-	r, _, err := s.CreateRunner(ctx, aliceOrg.ID, "laptop", nil, 1, time.Hour)
+	r, _, err := s.CreateRunner(ctx, aliceOrg.ID, "laptop", nil, 1, nil, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestRunnerRegistrationTokenIsSingleUse(t *testing.T) {
 	s := testStore(t)
 	ctx := AsSystem(context.Background())
 	_, org := signIn(t, s, "alice")
-	_, token, err := s.CreateRunner(ctx, org.ID, "laptop", nil, 1, time.Hour)
+	_, token, err := s.CreateRunner(ctx, org.ID, "laptop", nil, 1, nil, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestRunnerRegistrationTokenIsSingleUse(t *testing.T) {
 	}
 
 	// An expired token does not register.
-	_, expired, err := s.CreateRunner(ctx, org.ID, "late", nil, 1, -time.Minute)
+	_, expired, err := s.CreateRunner(ctx, org.ID, "late", nil, 1, nil, -time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +283,7 @@ func (f *fixture) queue(t *testing.T, pr int32, sha, trigger string, labels ...s
 func (f *fixture) onlineRunner(t *testing.T, name string, maxParallel int32, labels ...string) *Runner {
 	t.Helper()
 	ctx := AsSystem(context.Background())
-	_, token, err := f.s.CreateRunner(ctx, f.org.ID, name, labels, maxParallel, time.Hour)
+	_, token, err := f.s.CreateRunner(ctx, f.org.ID, name, labels, maxParallel, nil, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -543,28 +543,28 @@ func TestUpdateRunner(t *testing.T) {
 	ctx := AsSystem(context.Background())
 	_, org := signIn(t, s, "alice")
 	_, other := signIn(t, s, "bob")
-	r, _, err := s.CreateRunner(ctx, org.ID, "laptop", []string{"linux"}, 1, time.Hour)
+	r, _, err := s.CreateRunner(ctx, org.ID, "laptop", []string{"linux"}, 1, nil, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.CreateRunner(ctx, org.ID, "desktop", nil, 1, time.Hour); err != nil {
+	if _, _, err := s.CreateRunner(ctx, org.ID, "desktop", nil, 1, nil, time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.UpdateRunner(ctx, org.ID, r.ID, "workstation", []string{"gpu", "linux"}, 4)
+	got, err := s.UpdateRunner(ctx, org.ID, r.ID, "workstation", []string{"gpu", "linux"}, 4, []string{"go", "python"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Name != "workstation" || got.MaxParallel != 4 || strings.Join(got.Labels, ",") != "gpu,linux" {
+	if got.Name != "workstation" || got.MaxParallel != 4 || strings.Join(got.Labels, ",") != "gpu,linux" || strings.Join(got.Checks, ",") != "go,python" {
 		t.Errorf("updated runner = %+v", got)
 	}
 	// Clearing labels stores an empty list, not NULL.
-	if got, err = s.UpdateRunner(ctx, org.ID, r.ID, "workstation", nil, 4); err != nil || got.Labels == nil || len(got.Labels) != 0 {
+	if got, err = s.UpdateRunner(ctx, org.ID, r.ID, "workstation", nil, 4, nil); err != nil || got.Labels == nil || len(got.Labels) != 0 {
 		t.Errorf("clearing labels: %+v, %v", got, err)
 	}
-	if _, err := s.UpdateRunner(ctx, org.ID, r.ID, "desktop", nil, 1); !errors.Is(err, ErrConflict) {
+	if _, err := s.UpdateRunner(ctx, org.ID, r.ID, "desktop", nil, 1, nil); !errors.Is(err, ErrConflict) {
 		t.Errorf("taking another runner's name: %v", err)
 	}
-	if _, err := s.UpdateRunner(ctx, other.ID, r.ID, "stolen", nil, 1); !errors.Is(err, ErrNotFound) {
+	if _, err := s.UpdateRunner(ctx, other.ID, r.ID, "stolen", nil, 1, nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("updating through another org: %v", err)
 	}
 }
@@ -755,7 +755,7 @@ func TestDeleteOrg(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, _, _ := s.CreateRunner(ctx, org.ID, "r", nil, 1, time.Hour)
+	r, _, _ := s.CreateRunner(ctx, org.ID, "r", nil, 1, nil, time.Hour)
 	runners, runs, err := s.DeleteOrg(ctx, org.ID)
 	if err != nil || len(runners) != 1 || runners[0] != r.ID || len(runs) != 0 {
 		t.Fatalf("delete: runners=%v runs=%v err=%v", runners, runs, err)

@@ -324,7 +324,14 @@ func (s *Server) executeRun(parent context.Context, run *store.Run) {
 	s.setCheck(bg, t, run, gh.CheckRun{Status: "in_progress", Title: "Review in progress",
 		Summary: "Running on " + run.RunnerName + "."})
 
+	// What the runner checks before the review is the runner's own setting.
+	var checks []string
+	if r, err := s.store.GetRunner(bg, run.OrgID, deref(run.RunnerID)); err == nil {
+		checks = r.Checks
+	}
+
 	stream, err := reagentv1.NewRunnerServiceClient(cc).Execute(ctx, &reagentv1.JobAssignment{
+		Checks:         checks,
 		RunId:          run.ID,
 		CloneUrl:       t.Connection.BaseURL + "/" + t.Repository.FullName + ".git",
 		BaseSha:        run.BaseSHA,
