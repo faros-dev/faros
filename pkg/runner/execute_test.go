@@ -155,7 +155,7 @@ func TestExecuteChecksOutAndRunsHarness(t *testing.T) {
 	if got := read(t, filepath.Join(record, "head")); got != head {
 		t.Errorf("harness saw HEAD %s, want %s", got, head)
 	}
-	if got := read(t, filepath.Join(record, "stdin")); got != "Review this change." {
+	if got := read(t, filepath.Join(record, "stdin")); !strings.HasPrefix(got, "Review this change.\n") || !strings.Contains(got, "read-only by design") {
 		t.Errorf("prompt on stdin = %q", got)
 	}
 	// The token must not be reachable by the harness: not in git config, not

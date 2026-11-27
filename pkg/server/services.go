@@ -15,7 +15,9 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
+	"github.com/railgrid/reagent/pkg/runner"
 	"github.com/railgrid/reagent/pkg/store"
+	"github.com/railgrid/reagent/pkg/version"
 )
 
 const (
@@ -111,6 +113,7 @@ func runnerPB(r *store.Runner) *reagentv1.Runner {
 		Hostname:              r.Hostname,
 		Harnesses:             r.Harnesses,
 		Version:               r.Version,
+		Checks:                r.Checks,
 		LastSeenAt:            tsPtr(r.LastSeenAt),
 		CreatedAt:             ts(r.CreatedAt),
 		RegistrationExpiresAt: tsPtr(r.RegistrationExpiresAt),
@@ -484,9 +487,11 @@ func (p *providerService) ListRunners(ctx context.Context, req *reagentv1.ListRu
 	if err != nil {
 		return nil, err
 	}
-	resp := &reagentv1.ListRunnersResponse{}
+	resp := &reagentv1.ListRunnersResponse{ServerVersion: version.Version, UpgradeCommand: p.s.runnerUpgradeCommand()}
 	for _, r := range runners {
-		resp.Runners = append(resp.Runners, runnerPB(r))
+		pb := runnerPB(r)
+		pb.UpgradeAvailable = olderVersion(r.Version, version.Version)
+		resp.Runners = append(resp.Runners, pb)
 	}
 	return resp, nil
 }
@@ -500,7 +505,11 @@ func (p *providerService) CreateRunner(ctx context.Context, req *reagentv1.Creat
 	if err != nil {
 		return nil, err
 	}
-	r, token, err := p.s.store.CreateRunner(ctx, org.ID, name, labels, maxParallel, registrationTokenTTL)
+	checks, err := runnerChecks(req.GetChecks())
+	if err != nil {
+		return nil, err
+	}
+	r, token, err := p.s.store.CreateRunner(ctx, org.ID, name, labels, maxParallel, checks, registrationTokenTTL)
 	if errors.Is(err, store.ErrConflict) {
 		return nil, status.Errorf(codes.AlreadyExists, "a runner named %q already exists in %s", name, org.Slug)
 	}
@@ -508,6 +517,21 @@ func (p *providerService) CreateRunner(ctx context.Context, req *reagentv1.Creat
 		return nil, err
 	}
 	return &reagentv1.CreateRunnerResponse{Runner: runnerPB(r), RegistrationToken: token, StartCommand: p.startCommand(token), AgentInstallCommand: p.agentInstallCommand(token), ServiceInstallCommand: p.serviceInstallCommand(token), InstallCommand: p.s.cliInstallCommand()}, nil
+}
+
+// runnerChecks validates the checks a user turns on for a runner and puts
+// them in a fixed order.
+func runnerChecks(raw []string) ([]string, error) {
+	for _, name := range raw {
+		if name == "all" || strings.Contains(name, ",") {
+			return nil, status.Errorf(codes.InvalidArgument, "unknown check %q", name)
+		}
+	}
+	checks, err := runner.ParseChecks(strings.Join(raw, ","))
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	return checks, nil
 }
 
 // runnerSettings validates what a user may set on a runner.
@@ -550,7 +574,11 @@ func (p *providerService) UpdateRunner(ctx context.Context, req *reagentv1.Updat
 	if err != nil {
 		return nil, err
 	}
-	r, err := p.s.store.UpdateRunner(ctx, org.ID, req.GetId(), name, labels, maxParallel)
+	checks, err := runnerChecks(req.GetChecks())
+	if err != nil {
+		return nil, err
+	}
+	r, err := p.s.store.UpdateRunner(ctx, org.ID, req.GetId(), name, labels, maxParallel, checks)
 	if errors.Is(err, store.ErrConflict) {
 		return nil, status.Errorf(codes.AlreadyExists, "a runner named %q already exists in %s", name, org.Slug)
 	}

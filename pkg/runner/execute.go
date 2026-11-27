@@ -222,6 +222,20 @@ func (s *service) review(ctx context.Context, job *reagentv1.JobAssignment, emit
 		emit("phase", fmt.Sprintf("Mounted %d skill(s)", len(job.GetSkills())))
 	}
 
+	// Names this runner does not know come from a newer server; they are
+	// left out, not an error.
+	var checks []string
+	for _, name := range job.GetChecks() {
+		if known, err := ParseChecks(name); err == nil && name != "all" {
+			checks = append(checks, known...)
+		}
+	}
+	if len(checks) > 0 {
+		prompt += runChecks(ctx, repo, job, checks, emit)
+	} else {
+		prompt += readOnlyNote
+	}
+
 	emit("phase", "Reviewing with "+name)
 	review, err := h.Review(ctx, repo, prompt, readDirs, job.GetModel(), emit)
 	if err != nil {

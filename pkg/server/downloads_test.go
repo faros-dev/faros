@@ -97,3 +97,25 @@ func TestRenderInstallScriptKeepsValuesInsideTheirQuotes(t *testing.T) {
 		t.Errorf("values were not cleaned:\n%s", script[:400])
 	}
 }
+
+func TestOlderVersion(t *testing.T) {
+	for _, tc := range []struct {
+		runner, server string
+		want           bool
+	}{
+		{"v0.0.3", "v0.0.5", true},
+		{"v0.0.3-dirty", "v0.0.5", true},
+		{"v0.0.9", "v0.0.10", true},
+		{"v0.9.9", "v1.0.0", true},
+		{"v0.0.5", "v0.0.5", false},
+		{"v0.0.5-3-gabc1234-dirty", "v0.0.5", false},
+		{"v0.0.6", "v0.0.5", false},
+		{"dev", "v0.0.5", false},
+		{"", "v0.0.5", false},
+		{"v0.0.3", "dev", false},
+	} {
+		if got := olderVersion(tc.runner, tc.server); got != tc.want {
+			t.Errorf("olderVersion(%q, %q) = %v, want %v", tc.runner, tc.server, got, tc.want)
+		}
+	}
+}

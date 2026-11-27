@@ -715,8 +715,15 @@ type Runner struct {
 	CreatedAt  *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	// When the unused registration token stops working. Unset once registered.
 	RegistrationExpiresAt *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=registration_expires_at,json=registrationExpiresAt,proto3" json:"registration_expires_at,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// What the runner checks in a pull request before the review, handing the
+	// output to the reviewer: go, python, javascript, java, ruby, php, shell.
+	// go compiles and downloads the pull request's dependencies onto the
+	// runner's machine; the others only parse the changed files.
+	Checks []string `protobuf:"bytes,12,rep,name=checks,proto3" json:"checks,omitempty"`
+	// The runner reports a version older than the server's.
+	UpgradeAvailable bool `protobuf:"varint,13,opt,name=upgrade_available,json=upgradeAvailable,proto3" json:"upgrade_available,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Runner) Reset() {
@@ -826,6 +833,20 @@ func (x *Runner) GetRegistrationExpiresAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Runner) GetChecks() []string {
+	if x != nil {
+		return x.Checks
+	}
+	return nil
+}
+
+func (x *Runner) GetUpgradeAvailable() bool {
+	if x != nil {
+		return x.UpgradeAvailable
+	}
+	return false
+}
+
 type ListRunnersRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Org           string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
@@ -871,10 +892,16 @@ func (x *ListRunnersRequest) GetOrg() string {
 }
 
 type ListRunnersResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Runners       []*Runner              `protobuf:"bytes,1,rep,name=runners,proto3" json:"runners,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Runners []*Runner              `protobuf:"bytes,1,rep,name=runners,proto3" json:"runners,omitempty"`
+	// The version of the server, which is the version /install.sh installs.
+	ServerVersion string `protobuf:"bytes,2,opt,name=server_version,json=serverVersion,proto3" json:"server_version,omitempty"`
+	// Ready-to-copy command that upgrades reagent on a runner's machine and
+	// restarts the runner service there. Empty when the server has no
+	// binaries to hand out.
+	UpgradeCommand string `protobuf:"bytes,3,opt,name=upgrade_command,json=upgradeCommand,proto3" json:"upgrade_command,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ListRunnersResponse) Reset() {
@@ -914,13 +941,28 @@ func (x *ListRunnersResponse) GetRunners() []*Runner {
 	return nil
 }
 
+func (x *ListRunnersResponse) GetServerVersion() string {
+	if x != nil {
+		return x.ServerVersion
+	}
+	return ""
+}
+
+func (x *ListRunnersResponse) GetUpgradeCommand() string {
+	if x != nil {
+		return x.UpgradeCommand
+	}
+	return ""
+}
+
 type CreateRunnerRequest struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Org    string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
 	Name   string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	Labels []string               `protobuf:"bytes,3,rep,name=labels,proto3" json:"labels,omitempty"`
 	// Defaults to 1.
-	MaxParallel   int32 `protobuf:"varint,4,opt,name=max_parallel,json=maxParallel,proto3" json:"max_parallel,omitempty"`
+	MaxParallel   int32    `protobuf:"varint,4,opt,name=max_parallel,json=maxParallel,proto3" json:"max_parallel,omitempty"`
+	Checks        []string `protobuf:"bytes,5,rep,name=checks,proto3" json:"checks,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -981,6 +1023,13 @@ func (x *CreateRunnerRequest) GetMaxParallel() int32 {
 		return x.MaxParallel
 	}
 	return 0
+}
+
+func (x *CreateRunnerRequest) GetChecks() []string {
+	if x != nil {
+		return x.Checks
+	}
+	return nil
 }
 
 type CreateRunnerResponse struct {
@@ -1077,12 +1126,14 @@ func (x *CreateRunnerResponse) GetInstallCommand() string {
 }
 
 type UpdateRunnerRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Org           string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
-	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
-	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
-	Labels        []string               `protobuf:"bytes,4,rep,name=labels,proto3" json:"labels,omitempty"`
-	MaxParallel   int32                  `protobuf:"varint,5,opt,name=max_parallel,json=maxParallel,proto3" json:"max_parallel,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Org         string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
+	Id          string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	Name        string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Labels      []string               `protobuf:"bytes,4,rep,name=labels,proto3" json:"labels,omitempty"`
+	MaxParallel int32                  `protobuf:"varint,5,opt,name=max_parallel,json=maxParallel,proto3" json:"max_parallel,omitempty"`
+	// Replaces the runner's checks, like the other fields.
+	Checks        []string `protobuf:"bytes,6,rep,name=checks,proto3" json:"checks,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1150,6 +1201,13 @@ func (x *UpdateRunnerRequest) GetMaxParallel() int32 {
 		return x.MaxParallel
 	}
 	return 0
+}
+
+func (x *UpdateRunnerRequest) GetChecks() []string {
+	if x != nil {
+		return x.Checks
+	}
+	return nil
 }
 
 type GetRunnerRequest struct {
@@ -1408,7 +1466,7 @@ const file_reagent_v1_harness_provider_proto_rawDesc = "" +
 	"\x1cDeleteModelCredentialRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"\x1f\n" +
-	"\x1dDeleteModelCredentialResponse\"\x98\x04\n" +
+	"\x1dDeleteModelCredentialResponse\"\xdd\x04\n" +
 	"\x06Runner\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
@@ -1423,34 +1481,40 @@ const file_reagent_v1_harness_provider_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12R\n" +
-	"\x17registration_expires_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\x15registrationExpiresAt\"[\n" +
+	"\x17registration_expires_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\x15registrationExpiresAt\x12\x16\n" +
+	"\x06checks\x18\f \x03(\tR\x06checks\x12+\n" +
+	"\x11upgrade_available\x18\r \x01(\bR\x10upgradeAvailable\"[\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eSTATUS_PENDING\x10\x01\x12\x11\n" +
 	"\rSTATUS_ONLINE\x10\x02\x12\x12\n" +
 	"\x0eSTATUS_OFFLINE\x10\x03\"&\n" +
 	"\x12ListRunnersRequest\x12\x10\n" +
-	"\x03org\x18\x01 \x01(\tR\x03org\"C\n" +
+	"\x03org\x18\x01 \x01(\tR\x03org\"\x93\x01\n" +
 	"\x13ListRunnersResponse\x12,\n" +
-	"\arunners\x18\x01 \x03(\v2\x12.reagent.v1.RunnerR\arunners\"v\n" +
+	"\arunners\x18\x01 \x03(\v2\x12.reagent.v1.RunnerR\arunners\x12%\n" +
+	"\x0eserver_version\x18\x02 \x01(\tR\rserverVersion\x12'\n" +
+	"\x0fupgrade_command\x18\x03 \x01(\tR\x0eupgradeCommand\"\x8e\x01\n" +
 	"\x13CreateRunnerRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
 	"\x06labels\x18\x03 \x03(\tR\x06labels\x12!\n" +
-	"\fmax_parallel\x18\x04 \x01(\x05R\vmaxParallel\"\xab\x02\n" +
+	"\fmax_parallel\x18\x04 \x01(\x05R\vmaxParallel\x12\x16\n" +
+	"\x06checks\x18\x05 \x03(\tR\x06checks\"\xab\x02\n" +
 	"\x14CreateRunnerResponse\x12*\n" +
 	"\x06runner\x18\x01 \x01(\v2\x12.reagent.v1.RunnerR\x06runner\x12-\n" +
 	"\x12registration_token\x18\x02 \x01(\tR\x11registrationToken\x12#\n" +
 	"\rstart_command\x18\x03 \x01(\tR\fstartCommand\x122\n" +
 	"\x15agent_install_command\x18\x04 \x01(\tR\x13agentInstallCommand\x126\n" +
 	"\x17service_install_command\x18\x05 \x01(\tR\x15serviceInstallCommand\x12'\n" +
-	"\x0finstall_command\x18\x06 \x01(\tR\x0einstallCommand\"\x86\x01\n" +
+	"\x0finstall_command\x18\x06 \x01(\tR\x0einstallCommand\"\x9e\x01\n" +
 	"\x13UpdateRunnerRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x16\n" +
 	"\x06labels\x18\x04 \x03(\tR\x06labels\x12!\n" +
-	"\fmax_parallel\x18\x05 \x01(\x05R\vmaxParallel\"4\n" +
+	"\fmax_parallel\x18\x05 \x01(\x05R\vmaxParallel\x12\x16\n" +
+	"\x06checks\x18\x06 \x03(\tR\x06checks\"4\n" +
 	"\x10GetRunnerRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"@\n" +

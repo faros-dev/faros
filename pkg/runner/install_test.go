@@ -46,7 +46,7 @@ func TestLaunchdPlist(t *testing.T) {
 func TestSystemdUnitFile(t *testing.T) {
 	unit := systemdUnitFile(awkwardSpec)
 	for _, want := range []string{
-		`ExecStart="/Users/a b/bin & co/reagent" runner start --state-dir "/Users/a b/.local/state/100%%/\"reagent\"/$$runner"`,
+		`ExecStart="/Users/a b/bin & co/reagent" "runner" "start" "--state-dir" "/Users/a b/.local/state/100%%/\"reagent\"/$$runner"`,
 		`Environment="PATH=/opt/homebrew/bin:/usr/bin:/Users/a b/<tools>"`,
 		"Restart=always",
 		"WantedBy=default.target",

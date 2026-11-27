@@ -310,6 +310,7 @@ export interface HarnessProviderServiceCreateRunnerBody {
    * @format int32
    */
   maxParallel?: number;
+  checks?: string[];
 }
 
 export type HarnessProviderServiceRegenerateRunnerTokenBody = object;
@@ -333,6 +334,8 @@ export interface HarnessProviderServiceUpdateRunnerBody {
   labels?: string[];
   /** @format int32 */
   maxParallel?: number;
+  /** Replaces the runner's checks, like the other fields. */
+  checks?: string[];
 }
 
 export interface OrgServiceAddMemberBody {
@@ -717,6 +720,14 @@ export interface V1ListRunLogResponse {
 
 export interface V1ListRunnersResponse {
   runners?: V1Runner[];
+  /** The version of the server, which is the version /install.sh installs. */
+  serverVersion?: string;
+  /**
+   * Ready-to-copy command that upgrades reagent on a runner's machine and
+   * restarts the runner service there. Empty when the server has no
+   * binaries to hand out.
+   */
+  upgradeCommand?: string;
 }
 
 export interface V1ListRunsResponse {
@@ -1084,6 +1095,15 @@ export interface V1Runner {
    * @format date-time
    */
   registrationExpiresAt?: string;
+  /**
+   * What the runner checks in a pull request before the review, handing the
+   * output to the reviewer: go, python, javascript, java, ruby, php, shell.
+   * go compiles and downloads the pull request's dependencies onto the
+   * runner's machine; the others only parse the changed files.
+   */
+  checks?: string[];
+  /** The runner reports a version older than the server's. */
+  upgradeAvailable?: boolean;
 }
 
 /**

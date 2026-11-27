@@ -14,11 +14,13 @@ const onlineWindow = 45 * time.Second
 
 // Runner is a registered or pending runner. All queries are scoped to an org.
 type Runner struct {
-	ID                    string
-	OrgID                 string
-	Name                  string
-	Labels                []string
-	MaxParallel           int32
+	ID          string
+	OrgID       string
+	Name        string
+	Labels      []string
+	MaxParallel int32
+	// Checks are run on a pull request by the runner before the review.
+	Checks                []string
 	Registered            bool
 	RegistrationExpiresAt *time.Time
 	Hostname              string
@@ -35,12 +37,12 @@ func (r *Runner) Online() bool {
 }
 
 const runnerCols = `id, org_id, name, labels, max_parallel, credential_hash IS NOT NULL,
-	registration_expires_at, hostname, harnesses, version, connected, last_seen_at, created_at`
+	registration_expires_at, hostname, harnesses, version, connected, last_seen_at, created_at, checks`
 
 func scanRunner(row pgx.Row) (*Runner, error) {
 	var r Runner
 	if err := row.Scan(&r.ID, &r.OrgID, &r.Name, &r.Labels, &r.MaxParallel, &r.Registered,
-		&r.RegistrationExpiresAt, &r.Hostname, &r.Harnesses, &r.Version, &r.Connected, &r.LastSeenAt, &r.CreatedAt); err != nil {
+		&r.RegistrationExpiresAt, &r.Hostname, &r.Harnesses, &r.Version, &r.Connected, &r.LastSeenAt, &r.CreatedAt, &r.Checks); err != nil {
 		return nil, mapErr(err)
 	}
 	return &r, nil
@@ -61,27 +63,33 @@ func (s *Store) GetRunner(ctx context.Context, orgID, id string) (*Runner, error
 }
 
 // CreateRunner creates a pending runner and returns its registration token.
-func (s *Store) CreateRunner(ctx context.Context, orgID, name string, labels []string, maxParallel int32, tokenTTL time.Duration) (*Runner, string, error) {
+func (s *Store) CreateRunner(ctx context.Context, orgID, name string, labels []string, maxParallel int32, checks []string, tokenTTL time.Duration) (*Runner, string, error) {
 	token := NewToken("rgr_")
 	if labels == nil {
 		labels = []string{}
 	}
+	if checks == nil {
+		checks = []string{}
+	}
 	r, err := scanRunner(s.pool.QueryRow(ctx,
-		`INSERT INTO runners (org_id, name, labels, max_parallel, registration_token_hash, registration_expires_at)
-		 VALUES ($1,$2,$3,$4,$5,$6) RETURNING `+runnerCols,
-		orgID, name, labels, maxParallel, HashToken(token), time.Now().Add(tokenTTL)))
+		`INSERT INTO runners (org_id, name, labels, max_parallel, registration_token_hash, registration_expires_at, checks)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING `+runnerCols,
+		orgID, name, labels, maxParallel, HashToken(token), time.Now().Add(tokenTTL), checks))
 	return r, token, err
 }
 
-// UpdateRunner replaces a runner's name, labels and parallelism. A name taken
-// by another runner of the org yields ErrConflict.
-func (s *Store) UpdateRunner(ctx context.Context, orgID, id, name string, labels []string, maxParallel int32) (*Runner, error) {
+// UpdateRunner replaces a runner's name, labels, parallelism and checks. A
+// name taken by another runner of the org yields ErrConflict.
+func (s *Store) UpdateRunner(ctx context.Context, orgID, id, name string, labels []string, maxParallel int32, checks []string) (*Runner, error) {
 	if labels == nil {
 		labels = []string{}
 	}
+	if checks == nil {
+		checks = []string{}
+	}
 	return scanRunner(s.pool.QueryRow(ctx,
-		`UPDATE runners SET name=$3, labels=$4, max_parallel=$5 WHERE org_id=$1 AND id=$2 RETURNING `+runnerCols,
-		orgID, id, name, labels, maxParallel))
+		`UPDATE runners SET name=$3, labels=$4, max_parallel=$5, checks=$6 WHERE org_id=$1 AND id=$2 RETURNING `+runnerCols,
+		orgID, id, name, labels, maxParallel, checks))
 }
 
 // RegenerateRunnerToken replaces the registration token of a runner that has

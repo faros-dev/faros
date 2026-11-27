@@ -134,6 +134,38 @@ commands; it cannot edit files or run the project's code. Draft pull requests
 and pull requests from forks are not reviewed automatically; use **Review a
 pull request** on the Runs page to start one by hand.
 
+A runner can check the pull request before the review. Edit the runner on the
+**Runners** page and switch on the checks it should run; the runner then runs
+them itself on every pull request and gives the output to the harness:
+
+- **Go** compiles the Go modules the pull request touches (`go build ./...`
+  and `go vet ./...`). This downloads the pull request's dependencies into that
+  machine's module cache.
+- **Python, JavaScript, Java, Ruby, PHP, Shell** parse the changed files
+  (`ast.parse`, `node --check`, `javac` stopped after parsing, `ruby -c`,
+  `php -l`, `bash -n`). They say whether a file is valid syntax for the version
+  of the tool on that machine, and nothing more.
+
+Nothing from the pull request is executed: no tests, no `go generate`, and
+nothing that goes through the project's own build (npm, Maven, Gradle, Cargo).
+A check whose tool is not installed on the runner's machine is reported to the
+reviewer as skipped.
+
+### Upgrade a runner
+
+The Runners page marks a runner whose reagent is older than the server's and
+shows the command for it. On the runner's machine:
+
+```sh
+curl -fsSL https://reagent.example.com/install.sh | sh && ~/.local/bin/reagent runner restart
+```
+
+`runner restart` points the service installed by `runner install` (launchd on
+macOS, systemd on Linux) at the binary it is run from and restarts it, keeping
+its state directory. Where no service is installed it changes nothing and says
+how to restart a runner that was started by hand. A cluster agent is upgraded
+with `helm upgrade ... --reuse-values`.
+
 ### Use an app you already have
 
 Choose **Connect existing app** instead of creating one. The form lists what

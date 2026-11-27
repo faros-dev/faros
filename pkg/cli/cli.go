@@ -195,6 +195,22 @@ func (s *session) requireOrg() (string, error) {
 	return s.org, nil
 }
 
+// serviceSpec describes the service to install: this binary, with the state
+// directory given, or failing that the one of the service already installed,
+// so that replacing a service does not quietly move it to another runner.
+func serviceSpec(stateDir string) (runner.ServiceSpec, error) {
+	if stateDir == "" {
+		old, err := runner.ReadInstalledService()
+		if err != nil {
+			return runner.ServiceSpec{}, err
+		}
+		if old != nil {
+			stateDir = old.StateDir
+		}
+	}
+	return runner.CurrentServiceSpec(stateDir)
+}
+
 func firstNonEmpty(values ...string) string {
 	for _, v := range values {
 		if v != "" {
@@ -690,11 +706,13 @@ macOS, a systemd user unit on Linux. No root is needed. The service runs this
 binary from where it is now, with the PATH of this shell, so the coding
 harness it finds is the one you have here.
 
-Run it again to replace the service, for example after moving the binary.`,
+Run it again to replace the service, for example after moving the binary or
+installing a newer one. A service that is already installed keeps its state
+directory unless --state-dir says otherwise.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
-			spec, err := runner.CurrentServiceSpec(installStateDir)
+			spec, err := serviceSpec(installStateDir)
 			if err != nil {
 				return err
 			}
@@ -728,6 +746,59 @@ Run it again to replace the service, for example after moving the binary.`,
 	install.Flags().StringVar(&installToken, "token", os.Getenv("REAGENT_RUNNER_TOKEN"), "single-use registration token; not needed when this machine is already registered (env REAGENT_RUNNER_TOKEN)")
 	install.Flags().StringVar(&installStateDir, "state-dir", os.Getenv("REAGENT_RUNNER_STATE_DIR"),
 		"where the runner keeps its credential (env REAGENT_RUNNER_STATE_DIR; default "+runner.DefaultStateDir()+")")
+
+	restart := &cobra.Command{
+		Use:   "restart",
+		Short: "Restart the runner service on this binary, keeping its settings",
+		Long: `Restart the runner service on this binary, keeping its settings.
+
+This is the second half of an upgrade: after a newer reagent is installed, it
+points the service installed by "runner install" at the binary it is run
+from and restarts it, with the same state directory. A review in
+progress on this machine is cut off and has to be started again.
+
+Where no service is installed it changes nothing and says how to restart a
+runner that was started by hand.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx := cmd.Context()
+			svc, err := runner.ReadInstalledService()
+			if err != nil {
+				return err
+			}
+			if svc == nil {
+				exe, _ := os.Executable()
+				fmt.Printf(`No runner service is installed for this user, so there is nothing to restart here.
+
+A runner started by hand keeps running the binary it was started from: stop it
+(Ctrl-C, or however its supervisor stops it) and start it again with
+
+  %s runner start
+
+plus the flags it had. To have it run as a service instead:
+
+  %s runner install
+`, exe, exe)
+				return nil
+			}
+			spec, err := serviceSpec("")
+			if err != nil {
+				return err
+			}
+			res, err := runner.InstallService(ctx, spec)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("The runner service (%s) now runs reagent %s and was restarted.\n\n", res.Manager, version.Version)
+			if svc.Executable != spec.Executable {
+				fmt.Printf("  Binary:   %s (was %s)\n", spec.Executable, svc.Executable)
+			} else {
+				fmt.Printf("  Binary:   %s\n", spec.Executable)
+			}
+			fmt.Printf("  State:    %s\n  Check:    reagent runner status\n", spec.StateDir)
+			return nil
+		},
+	}
 
 	uninstall := &cobra.Command{
 		Use:   "uninstall",
@@ -838,7 +909,7 @@ Whether the server sees the runner as online is on the Runners page.`,
 					continue
 				}
 				// The API replaces every field, so start from what is there.
-				req := &reagentv1.UpdateRunnerRequest{Org: org, Id: r.GetId(), Name: r.GetName(), Labels: r.GetLabels(), MaxParallel: r.GetMaxParallel()}
+				req := &reagentv1.UpdateRunnerRequest{Org: org, Id: r.GetId(), Name: r.GetName(), Labels: r.GetLabels(), MaxParallel: r.GetMaxParallel(), Checks: r.GetChecks()}
 				if flags.Changed("name") {
 					req.Name = newName
 				}
@@ -878,7 +949,7 @@ Whether the server sees the runner as online is on the Runners page.`,
 	cmd.AddCommand(
 		start,
 		install,
-		uninstall,
+		uninstall, restart,
 		statusCmd,
 		pod,
 		create,
