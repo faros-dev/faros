@@ -43,6 +43,7 @@ type app struct {
 
 // Execute runs the CLI and returns the process exit code.
 func Execute(ctx context.Context) int {
+	ensureHome()
 	a := &app{}
 	root := &cobra.Command{
 		Use:           "reagent",
