@@ -10,12 +10,25 @@ set -eu
 
 SERVER="@@SERVER@@"
 VERSION="@@VERSION@@"
-DIR="${REAGENT_INSTALL_DIR:-$HOME/.local/bin}"
 
 fail() {
   echo "install.sh: $*" >&2
   exit 1
 }
+
+# Some sessions have no HOME: a login over ssh as root on a minimal system, a
+# container, a job started by an init system. The account still has a home
+# directory, and the system knows where it is.
+home="${HOME:-}"
+if [ -z "$home" ]; then
+  uid="$(id -u)"
+  home="$( (getent passwd "$uid" 2>/dev/null || awk -F: -v u="$uid" '$3 == u' /etc/passwd 2>/dev/null) | head -n 1 | cut -d: -f6)"
+fi
+DIR="${REAGENT_INSTALL_DIR:-}"
+if [ -z "$DIR" ]; then
+  [ -n "$home" ] || fail "HOME is not set and this account has no home directory; set REAGENT_INSTALL_DIR to where reagent should go"
+  DIR="$home/.local/bin"
+fi
 
 case "$(uname -s)" in
   Linux) os=linux ;;
