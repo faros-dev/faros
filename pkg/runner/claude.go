@@ -132,9 +132,13 @@ func claudeEnv(base []string, m *reagentv1.ModelAccess) []string {
 			env = append(env, kv)
 		}
 	}
-	if m.GetAuthScheme() == "bearer" {
+	switch m.GetAuthScheme() {
+	case "bearer":
 		env = append(env, "ANTHROPIC_AUTH_TOKEN="+m.GetSecret())
-	} else {
+	case "oauth_token":
+		// What "claude setup-token" prints. Claude Code accepts it only here.
+		env = append(env, "CLAUDE_CODE_OAUTH_TOKEN="+m.GetSecret())
+	default:
 		env = append(env, "ANTHROPIC_API_KEY="+m.GetSecret())
 	}
 	if m.GetBaseUrl() != "" {

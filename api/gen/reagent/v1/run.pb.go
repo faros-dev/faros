@@ -676,8 +676,11 @@ type Run struct {
 	Kind                Run_Kind `protobuf:"varint,27,opt,name=kind,proto3,enum=reagent.v1.Run_Kind" json:"kind,omitempty"`
 	// The pull request of the reviewer's own this run opened or worked on.
 	OwnedPullRequestId string `protobuf:"bytes,28,opt,name=owned_pull_request_id,json=ownedPullRequestId,proto3" json:"owned_pull_request_id,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Names of the runners picked for this run when it was started by hand.
+	// Empty means any runner may take it.
+	PickedRunnerNames []string `protobuf:"bytes,29,rep,name=picked_runner_names,json=pickedRunnerNames,proto3" json:"picked_runner_names,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Run) Reset() {
@@ -904,6 +907,13 @@ func (x *Run) GetOwnedPullRequestId() string {
 		return x.OwnedPullRequestId
 	}
 	return ""
+}
+
+func (x *Run) GetPickedRunnerNames() []string {
+	if x != nil {
+		return x.PickedRunnerNames
+	}
+	return nil
 }
 
 type RunFinding struct {
@@ -1338,8 +1348,11 @@ type CreateRunRequest struct {
 	Org               string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
 	RepositoryId      string                 `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
 	PullRequestNumber int32                  `protobuf:"varint,3,opt,name=pull_request_number,json=pullRequestNumber,proto3" json:"pull_request_number,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Runners that may take the run. Empty means any runner. The labels of the
+	// rule that matches the pull request still apply.
+	RunnerIds     []string `protobuf:"bytes,4,rep,name=runner_ids,json=runnerIds,proto3" json:"runner_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateRunRequest) Reset() {
@@ -1391,6 +1404,13 @@ func (x *CreateRunRequest) GetPullRequestNumber() int32 {
 		return x.PullRequestNumber
 	}
 	return 0
+}
+
+func (x *CreateRunRequest) GetRunnerIds() []string {
+	if x != nil {
+		return x.RunnerIds
+	}
+	return nil
 }
 
 type CancelRunRequest struct {
@@ -1629,7 +1649,7 @@ const file_reagent_v1_run_proto_rawDesc = "" +
 	"\x1eReleaseOwnedPullRequestRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"!\n" +
-	"\x1fReleaseOwnedPullRequestResponse\"\xc8\v\n" +
+	"\x1fReleaseOwnedPullRequestResponse\"\xf8\v\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1e\n" +
@@ -1668,7 +1688,8 @@ const file_reagent_v1_run_proto_rawDesc = "" +
 	"\rrunner_labels\x18\x19 \x03(\tR\frunnerLabels\x122\n" +
 	"\x15model_credential_name\x18\x1a \x01(\tR\x13modelCredentialName\x12(\n" +
 	"\x04kind\x18\x1b \x01(\x0e2\x14.reagent.v1.Run.KindR\x04kind\x121\n" +
-	"\x15owned_pull_request_id\x18\x1c \x01(\tR\x12ownedPullRequestId\"\x9d\x01\n" +
+	"\x15owned_pull_request_id\x18\x1c \x01(\tR\x12ownedPullRequestId\x12.\n" +
+	"\x13picked_runner_names\x18\x1d \x03(\tR\x11pickedRunnerNames\"\x9d\x01\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rSTATUS_QUEUED\x10\x01\x12\x12\n" +
@@ -1720,11 +1741,13 @@ const file_reagent_v1_run_proto_rawDesc = "" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x1b\n" +
 	"\tafter_seq\x18\x03 \x01(\x03R\bafterSeq\"G\n" +
 	"\x12ListRunLogResponse\x121\n" +
-	"\aentries\x18\x01 \x03(\v2\x17.reagent.v1.RunLogEntryR\aentries\"y\n" +
+	"\aentries\x18\x01 \x03(\v2\x17.reagent.v1.RunLogEntryR\aentries\"\x98\x01\n" +
 	"\x10CreateRunRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12.\n" +
-	"\x13pull_request_number\x18\x03 \x01(\x05R\x11pullRequestNumber\"4\n" +
+	"\x13pull_request_number\x18\x03 \x01(\x05R\x11pullRequestNumber\x12\x1d\n" +
+	"\n" +
+	"runner_ids\x18\x04 \x03(\tR\trunnerIds\"4\n" +
 	"\x10CancelRunRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"4\n" +

@@ -241,6 +241,7 @@ func repositoryPB(r *store.Repository) *reagentv1.Repository {
 		Private:        r.Private,
 		HtmlUrl:        r.HTMLURL,
 		Enabled:        r.Enabled,
+		AutoReview:     r.AutoReview,
 		Manual:         r.Manual(),
 		PolledAt:       tsPtr(r.PolledAt),
 		PollError:      r.PollError,
@@ -469,9 +470,24 @@ func (c *codeProviderService) UpdateRepository(ctx context.Context, req *reagent
 	if err != nil {
 		return nil, err
 	}
-	repo, err := c.s.store.SetRepositoryEnabled(ctx, org.ID, req.GetId(), req.GetEnabled())
+	repo, err := c.s.store.GetRepository(ctx, org.ID, req.GetId())
 	if err != nil {
 		return nil, err
+	}
+	if req.GetAutoReview() && repo.Manual() {
+		// Nothing tells the server about a pull request there: it only reads
+		// the comments.
+		return nil, status.Error(codes.FailedPrecondition, "automatic reviews need a GitHub App; a repository added by hand is reviewed when asked")
+	}
+	if req.Enabled != nil {
+		if repo, err = c.s.store.SetRepositoryEnabled(ctx, org.ID, repo.ID, req.GetEnabled()); err != nil {
+			return nil, err
+		}
+	}
+	if req.AutoReview != nil && !repo.Manual() {
+		if repo, err = c.s.store.SetRepositoryAutoReview(ctx, org.ID, repo.ID, req.GetAutoReview()); err != nil {
+			return nil, err
+		}
 	}
 	return repositoryPB(repo), nil
 }

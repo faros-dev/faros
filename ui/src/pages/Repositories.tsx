@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, type Connection, type Repository } from "../api";
 import { errorMessage } from "../api/client";
+import { useTableFilter } from "../components/filter";
 import { ConfirmButton, ErrorBanner, Loading, PageHeader } from "../components/ui";
 import { timeAgo } from "../lib/time";
 import { useFlash } from "../lib/useFlash";
@@ -9,7 +10,6 @@ import { useLoad } from "../lib/useLoad";
 import { useOrg } from "../lib/useOrg";
 
 const FLASH_KEYS = ["installed", "requested", "error"] as const;
-const FILTER_THRESHOLD = 10;
 
 /** The GitHub identity a connection reviews as: an app's bot user, or an ordinary account. */
 function reviewerOf(c: Connection | undefined): { name: string; url?: string; kind: string } | undefined {
@@ -137,19 +137,59 @@ export function Repositories() {
   }, [connections.data, installations.data]);
   const [added, setAdded] = useState<string>();
 
-  const [filter, setFilter] = useState("");
   const [actionError, setActionError] = useState<string>();
   // Toggles applied locally before the server confirms them, by repository ID.
   const [pending, setPending] = useState<Record<string, boolean>>({});
+  const [pendingAuto, setPendingAuto] = useState<Record<string, boolean>>({});
 
   const all = useMemo(
     () => [...(repos.data ?? [])].sort((a, b) => (a.fullName ?? "").localeCompare(b.fullName ?? "")),
     [repos.data],
   );
-  const showFilter = all.length > FILTER_THRESHOLD;
-  const needle = showFilter ? filter.trim().toLowerCase() : "";
-  const visible = needle ? all.filter((r) => (r.fullName ?? "").toLowerCase().includes(needle)) : all;
-  const enabledCount = all.filter((r) => (r.id && r.id in pending ? pending[r.id] : r.enabled)).length;
+  // A switch being saved counts as what it was set to.
+  const isOn = (r: Repository) => (r.id && r.id in pending ? pending[r.id] : !!r.enabled);
+  // Reviewed without being asked: only an app hears about pull requests.
+  const isAuto = (r: Repository) => isOn(r) && !r.manual && (r.id && r.id in pendingAuto ? pendingAuto[r.id] : !!r.autoReview);
+  const filter = useTableFilter(all, {
+    noun: "repositories",
+    text: (r) => [r.fullName, r.defaultBranch, reviewerOf(connectionOf(r))?.name, r.pollError],
+    facets: [
+      {
+        key: "reviews",
+        label: "Reviews",
+        options: [
+          { value: "on", label: "On", test: isOn },
+          { value: "off", label: "Off", test: (r) => !isOn(r) },
+        ],
+      },
+      {
+        key: "auto",
+        label: "Auto review",
+        options: [
+          { value: "on", label: "On", test: isAuto },
+          { value: "off", label: "Off", test: (r) => !isAuto(r) },
+        ],
+      },
+      {
+        key: "visibility",
+        label: "Visibility",
+        options: [
+          { value: "public", label: "Public", test: (r) => !r.private },
+          { value: "private", label: "Private", test: (r) => !!r.private },
+        ],
+      },
+      {
+        key: "by",
+        label: "Reviewed by",
+        options: [
+          { value: "app", label: "GitHub App", test: (r) => !r.manual },
+          { value: "account", label: "GitHub account", test: (r) => !!r.manual },
+        ],
+      },
+    ],
+  });
+  const visible = filter.rows;
+  const enabledCount = all.filter(isOn).length;
 
   async function toggle(repo: Repository, enabled: boolean) {
     const id = repo.id;
@@ -157,7 +197,7 @@ export function Repositories() {
     setActionError(undefined);
     setPending((p) => ({ ...p, [id]: enabled }));
     try {
-      await api.updateRepository(org.slug, id, enabled);
+      await api.updateRepository(org.slug, id, { enabled });
       await repos.reload();
     } catch (err) {
       setActionError(`Could not turn reviews ${enabled ? "on" : "off"} for ${repo.fullName}: ${errorMessage(err)}`);
@@ -165,6 +205,24 @@ export function Repositories() {
       // Either the reloaded list now carries the new value, or the change failed
       // and the row falls back to what the server last reported.
       setPending((p) => {
+        const { [id]: _done, ...rest } = p;
+        return rest;
+      });
+    }
+  }
+
+  async function toggleAuto(repo: Repository, autoReview: boolean) {
+    const id = repo.id;
+    if (!id) return;
+    setActionError(undefined);
+    setPendingAuto((p) => ({ ...p, [id]: autoReview }));
+    try {
+      await api.updateRepository(org.slug, id, { autoReview });
+      await repos.reload();
+    } catch (err) {
+      setActionError(`Could not turn automatic reviews ${autoReview ? "on" : "off"} for ${repo.fullName}: ${errorMessage(err)}`);
+    } finally {
+      setPendingAuto((p) => {
         const { [id]: _done, ...rest } = p;
         return rest;
       });
@@ -228,7 +286,7 @@ export function Repositories() {
       />
       <p className="muted">
         Repositories you pick one by one on GitHub start with reviews on. With access to all repositories, they start
-        off.
+        off. With auto review off, a pull request is reviewed only when someone comments <code>/review</code>.
       </p>
 
       {added && (
@@ -272,24 +330,12 @@ export function Repositories() {
       ) : (
         <>
           {top}
-          {showFilter && (
-            <label className="field filter">
-              <span className="field-label">Filter</span>
-              <input
-                type="search"
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-                placeholder="owner/name"
-                spellCheck={false}
-              />
-            </label>
-          )}
           <p className="muted" role="status">
             {enabledCount} of {all.length} reviewed
-            {needle ? `, ${visible.length} matching the filter` : ""}
           </p>
+          {filter.bar}
           {visible.length === 0 ? (
-            <p className="empty-inline">No repository matches “{filter.trim()}”.</p>
+            filter.none
           ) : (
             <div className="table-wrap">
               <table>
@@ -299,6 +345,7 @@ export function Repositories() {
                     <th scope="col">Visibility</th>
                     <th scope="col">Default branch</th>
                     <th scope="col">Reviews</th>
+                    <th scope="col">Auto review</th>
                     <th scope="col">Reviewed by</th>
                   </tr>
                 </thead>
@@ -308,6 +355,14 @@ export function Repositories() {
                     const saving = id in pending;
                     const enabled = saving ? pending[id] : !!r.enabled;
                     const who = reviewerOf(connectionOf(r));
+                    const auto = isAuto(r);
+                    const autoWhy = r.manual
+                      ? "Needs a GitHub App. This repository is reviewed when asked."
+                      : !enabled
+                        ? "Reviews are off"
+                        : canManage
+                          ? undefined
+                          : "Admins only";
                     return (
                       <tr key={id}>
                         <th scope="row">
@@ -335,6 +390,18 @@ export function Repositories() {
                             onChange={(e) => void toggle(r, e.target.checked)}
                           />
                         </td>
+                        <td>
+                          <input
+                            type="checkbox"
+                            role="switch"
+                            className="switch"
+                            checked={auto}
+                            disabled={!canManage || !!r.manual || !enabled || saving || id in pendingAuto}
+                            aria-label={`Review pull requests in ${r.fullName} without being asked`}
+                            title={autoWhy}
+                            onChange={(e) => void toggleAuto(r, e.target.checked)}
+                          />
+                        </td>
                         <td className="wrap">
                           <span className="status-cell">
                             {who ? (
@@ -351,7 +418,7 @@ export function Repositories() {
                               <span className="muted">{r.manual ? "GitHub account" : "GitHub App"}</span>
                             )}
                             {enabled ? (
-                              <span className="chip">{r.manual ? "when asked" : "automatically"}</span>
+                              <span className="chip">{auto ? "automatically" : "when asked"}</span>
                             ) : (
                               <span className="status-detail">reviews are off</span>
                             )}

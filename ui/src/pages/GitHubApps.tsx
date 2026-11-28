@@ -14,6 +14,7 @@ import {
 } from "../api";
 import { errorMessage } from "../api/client";
 import { Avatar, ConfirmButton, CopyBlock, ErrorBanner, Loading, PageHeader } from "../components/ui";
+import { useTableFilter } from "../components/filter";
 import { formatDateTime, timeAgo } from "../lib/time";
 import { useFlash } from "../lib/useFlash";
 import { useLoad } from "../lib/useLoad";
@@ -1023,6 +1024,21 @@ function AccountCard({
 function Deliveries({ org }: { org: string }) {
   const deliveries = useLoad(`deliveries:${org}`, () => api.listWebhookDeliveries(org), 5000);
   const list: WebhookDelivery[] = deliveries.data ?? [];
+  const filter = useTableFilter(list, {
+    noun: "deliveries",
+    text: (d) => [d.event, d.action, d.repository, d.detail],
+    facets: [
+      {
+        key: "delivery",
+        label: "Status",
+        options: Object.entries(DELIVERY_STATUS).map(([value, s]) => ({
+          value,
+          label: s.label,
+          test: (d) => d.status === value,
+        })),
+      },
+    ],
+  });
 
   return (
     <section aria-labelledby="deliveries-title">
@@ -1039,36 +1055,43 @@ function Deliveries({ org }: { org: string }) {
           </p>
         )
       ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Received</th>
-                <th scope="col">Event</th>
-                <th scope="col">Action</th>
-                <th scope="col">Repository</th>
-                <th scope="col">Status</th>
-                <th scope="col">Detail</th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((d) => (
-                <tr key={d.id}>
-                  <td title={formatDateTime(d.receivedAt, "")}>{timeAgo(d.receivedAt, "—")}</td>
-                  <td>
-                    <code>{d.event}</code>
-                  </td>
-                  <td>{d.action || <span className="muted">—</span>}</td>
-                  <td>{d.repository || <span className="muted">—</span>}</td>
-                  <td>
-                    <DeliveryBadge status={d.status} />
-                  </td>
-                  <td className="wrap">{d.detail || <span className="muted">—</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <>
+          {filter.bar}
+          {filter.rows.length === 0 ? (
+            filter.none
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Received</th>
+                    <th scope="col">Event</th>
+                    <th scope="col">Action</th>
+                    <th scope="col">Repository</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Detail</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filter.rows.map((d) => (
+                    <tr key={d.id}>
+                      <td title={formatDateTime(d.receivedAt, "")}>{timeAgo(d.receivedAt, "—")}</td>
+                      <td>
+                        <code>{d.event}</code>
+                      </td>
+                      <td>{d.action || <span className="muted">—</span>}</td>
+                      <td>{d.repository || <span className="muted">—</span>}</td>
+                      <td>
+                        <DeliveryBadge status={d.status} />
+                      </td>
+                      <td className="wrap">{d.detail || <span className="muted">—</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
       )}
     </section>
   );

@@ -2,8 +2,9 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { errorMessage } from "../api/client";
+import { useTableFilter } from "../components/filter";
 import { ConfirmButton, ErrorBanner, Loading, PageHeader } from "../components/ui";
-import { isActive, isFollowUp, kindLabel, runDuration, RunStatusBadge, shortSha, triggerLabel, useNow } from "../lib/runs";
+import { isActive, isFollowUp, kindLabel, RUN_KINDS, RUN_STATUSES, runDuration, RunStatusBadge, shortSha, triggerLabel, useNow } from "../lib/runs";
 import { formatDateTime, timeAgo } from "../lib/time";
 import { useLoad } from "../lib/useLoad";
 import { useOrg } from "../lib/useOrg";
@@ -11,7 +12,10 @@ import { useOrg } from "../lib/useOrg";
 function ReviewForm({ org, orgPath, onCancel }: { org: string; orgPath: string; onCancel: () => void }) {
   const navigate = useNavigate();
   const repos = useLoad(`run-form-repositories:${org}`, () => api.listRepositories(org));
+  const runners = useLoad(`run-form-runners:${org}`, () => api.listRunnersInfo(org));
   const [repositoryId, setRepositoryId] = useState("");
+  // Runners the review is limited to. None means any runner.
+  const [picked, setPicked] = useState<string[]>([]);
   const [number, setNumber] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -20,6 +24,9 @@ function ReviewForm({ org, orgPath, onCancel }: { org: string; orgPath: string; 
     .filter((r) => r.enabled && r.id)
     .sort((a, b) => (a.fullName ?? "").localeCompare(b.fullName ?? ""));
   const selected = repositoryId || enabled[0]?.id || "";
+  const runnerList = (runners.data?.runners ?? []).filter((r) => r.id && r.status !== "STATUS_PENDING");
+  // A runner removed while the form was open is not asked for.
+  const runnerIds = picked.filter((id) => runnerList.some((r) => r.id === id));
   const prNumber = Number(number);
   const valid = selected !== "" && Number.isInteger(prNumber) && prNumber > 0;
 
@@ -29,7 +36,7 @@ function ReviewForm({ org, orgPath, onCancel }: { org: string; orgPath: string; 
     setBusy(true);
     setError(undefined);
     try {
-      const run = await api.createRun(org, selected, prNumber);
+      const run = await api.createRun(org, selected, prNumber, runnerIds);
       if (!run.id) throw new Error("The server did not return the new run.");
       navigate(`${orgPath}/runs/${encodeURIComponent(run.id)}`);
     } catch (err) {
@@ -80,6 +87,31 @@ function ReviewForm({ org, orgPath, onCancel }: { org: string; orgPath: string; 
           </label>
         </div>
       )}
+      {enabled.length > 0 && runnerList.length > 1 && (
+        <fieldset className="field">
+          <legend className="field-label">Runners</legend>
+          <div className="choice-row">
+            {runnerList.map((r) => (
+              <label key={r.id} className="choice">
+                <input
+                  type="checkbox"
+                  checked={picked.includes(r.id ?? "")}
+                  onChange={(e) =>
+                    setPicked((ids) => (e.target.checked ? [...ids, r.id ?? ""] : ids.filter((id) => id !== r.id)))
+                  }
+                />
+                <span>
+                  {r.name}
+                  {r.status !== "STATUS_ONLINE" && <span className="muted"> (offline)</span>}
+                </span>
+              </label>
+            ))}
+          </div>
+          <span className="field-hint">
+            {runnerIds.length === 0 ? "None picked: any runner takes it." : "Only the picked runners take it."}
+          </span>
+        </fieldset>
+      )}
       <div className="form-actions">
         <button type="submit" className="btn btn-primary" disabled={busy || !valid}>
           {busy ? "Starting…" : "Start review"}
@@ -102,6 +134,22 @@ export function Runs() {
   const showForm = formOrg === org.slug;
 
   const list = runs.data ?? [];
+  const filter = useTableFilter(list, {
+    noun: "runs",
+    text: (r) => [r.repository, `#${r.pullRequestNumber}`, r.pullRequestTitle, r.headSha, r.runnerName, r.statusDetail],
+    facets: [
+      {
+        key: "status",
+        label: "Status",
+        options: RUN_STATUSES.map((s) => ({ ...s, test: (r) => r.status === s.value })),
+      },
+      {
+        key: "kind",
+        label: "Kind",
+        options: RUN_KINDS.map((k) => ({ ...k, test: (r) => (r.kind ?? "KIND_REVIEW") === k.value })),
+      },
+    ],
+  });
   const [removeError, setRemoveError] = useState<string>();
 
   async function remove(id: string | undefined, label: string) {
@@ -149,84 +197,91 @@ export function Runs() {
           </div>
         )
       ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Status</th>
-                <th scope="col">Pull request</th>
-                <th scope="col">Commit</th>
-                <th scope="col">Trigger</th>
-                <th scope="col">Runner</th>
-                <th scope="col" className="num">
-                  Findings
-                </th>
-                <th scope="col">Created</th>
-                <th scope="col" className="num">
-                  Duration
-                </th>
-                {canManage && (
-                  <th scope="col">
-                    <span className="visually-hidden">Actions</span>
-                  </th>
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((r) => {
-                const showDetail = r.statusDetail && (r.status === "STATUS_QUEUED" || r.status === "STATUS_FAILED");
-                return (
-                  <tr key={r.id}>
-                    <td>
-                      <span className="status-cell">
-                        <RunStatusBadge status={r.status} />
-                        {showDetail && (
-                          <span className={`status-detail${r.status === "STATUS_FAILED" ? " status-detail-failed" : ""}`}>
-                            {r.statusDetail}
-                          </span>
-                        )}
-                      </span>
-                    </td>
-                    <th scope="row">
-                      <Link className="run-title" to={`${orgPath}/runs/${encodeURIComponent(r.id ?? "")}`}>
-                        <span>
-                          {r.repository} #{r.pullRequestNumber}
-                        </span>
-                        {r.pullRequestTitle && (
-                          <span className="run-title-text" title={r.pullRequestTitle}>
-                            {r.pullRequestTitle}
-                          </span>
-                        )}
-                      </Link>
+        <>
+          {filter.bar}
+          {filter.rows.length === 0 ? (
+            filter.none
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Status</th>
+                    <th scope="col">Pull request</th>
+                    <th scope="col">Commit</th>
+                    <th scope="col">Trigger</th>
+                    <th scope="col">Runner</th>
+                    <th scope="col" className="num">
+                      Findings
                     </th>
-                    <td>{r.headSha ? <code title={r.headSha}>{shortSha(r.headSha)}</code> : <span className="muted">—</span>}</td>
-                    <td>
-                      {triggerLabel(r)}
-                      {isFollowUp(r) && <span className="muted"> · {kindLabel(r)}</span>}
-                    </td>
-                    <td>{r.runnerName || <span className="muted">—</span>}</td>
-                    <td className="num">
-                      {r.status === "STATUS_SUCCEEDED" && !isFollowUp(r) ? (r.findingCount ?? 0) : <span className="muted">—</span>}
-                    </td>
-                    <td title={formatDateTime(r.createdAt, "")}>{timeAgo(r.createdAt, "—")}</td>
-                    <td className="num">
-                      {runDuration(r, now) || <span className="muted">{isActive(r.status) ? "…" : "—"}</span>}
-                    </td>
+                    <th scope="col">Created</th>
+                    <th scope="col" className="num">
+                      Duration
+                    </th>
                     {canManage && (
-                      <td className="row-actions">
-                        <ConfirmButton
-                          label="Remove"
-                          confirmLabel={isActive(r.status) ? "Stop and remove" : "Remove"}
-                          onConfirm={() => remove(r.id, `${r.repository} #${r.pullRequestNumber}`)}
-                        />
-                      </td>
+                      <th scope="col">
+                        <span className="visually-hidden">Actions</span>
+                      </th>
                     )}
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                </thead>
+                <tbody>
+                  {filter.rows.map((r) => {
+                    const showDetail = r.statusDetail && (r.status === "STATUS_QUEUED" || r.status === "STATUS_FAILED");
+                    return (
+                      <tr key={r.id}>
+                        <td>
+                          <span className="status-cell">
+                            <RunStatusBadge status={r.status} />
+                            {showDetail && (
+                              <span className={`status-detail${r.status === "STATUS_FAILED" ? " status-detail-failed" : ""}`}>
+                                {r.statusDetail}
+                              </span>
+                            )}
+                          </span>
+                        </td>
+                        <th scope="row">
+                          <Link className="run-title" to={`${orgPath}/runs/${encodeURIComponent(r.id ?? "")}`}>
+                            <span>
+                              {r.repository} #{r.pullRequestNumber}
+                            </span>
+                            {r.pullRequestTitle && (
+                              <span className="run-title-text" title={r.pullRequestTitle}>
+                                {r.pullRequestTitle}
+                              </span>
+                            )}
+                          </Link>
+                        </th>
+                        <td>{r.headSha ? <code title={r.headSha}>{shortSha(r.headSha)}</code> : <span className="muted">—</span>}</td>
+                        <td>
+                          {triggerLabel(r)}
+                          {isFollowUp(r) && <span className="muted"> · {kindLabel(r)}</span>}
+                        </td>
+                        <td>{r.runnerName || <span className="muted">—</span>}</td>
+                        <td className="num">
+                          {r.status === "STATUS_SUCCEEDED" && !isFollowUp(r) ? (r.findingCount ?? 0) : <span className="muted">—</span>}
+                        </td>
+                        <td title={formatDateTime(r.createdAt, "")}>{timeAgo(r.createdAt, "—")}</td>
+                        <td className="num">
+                          {runDuration(r, now) || <span className="muted">{isActive(r.status) ? "…" : "—"}</span>}
+                        </td>
+                        {canManage && (
+                          <td className="row-actions">
+                            <ConfirmButton
+                              label="Remove"
+                              confirmLabel={isActive(r.status) ? "Stop and remove" : "Remove"}
+                              onConfirm={() => remove(r.id, `${r.repository} #${r.pullRequestNumber}`)}
+                            />
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
       )}
     </>
   );

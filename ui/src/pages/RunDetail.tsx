@@ -348,6 +348,9 @@ function RunView({ id }: { id: string }) {
               </span>
             </Fact>
           )}
+          {(data.pickedRunnerNames ?? []).length > 0 && (
+            <Fact label="Picked runners">{(data.pickedRunnerNames ?? []).join(", ")}</Fact>
+          )}
           <Fact label="Model">{data.modelCredentialName || "Runner's own login"}</Fact>
           <Fact label="Created">{formatDateTime(data.createdAt)}</Fact>
           <Fact label="Started">{formatDateTime(data.startedAt)}</Fact>

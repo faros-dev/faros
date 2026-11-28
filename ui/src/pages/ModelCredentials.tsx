@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { api, type ModelCredential, type ModelCredentialAuthScheme, type ModelCredentialBody } from "../api";
 import { errorMessage } from "../api/client";
 import { ConfirmButton, ErrorBanner, Loading, PageHeader } from "../components/ui";
+import { useTableFilter } from "../components/filter";
 import { formatDateTime, timeAgo } from "../lib/time";
 import { useLoad } from "../lib/useLoad";
 import { useOrg } from "../lib/useOrg";
@@ -9,7 +10,13 @@ import { useOrg } from "../lib/useOrg";
 const DEFAULT_ENDPOINT = "Anthropic API (default endpoint)";
 
 function schemeLabel(scheme: ModelCredentialAuthScheme | undefined): string {
+  if (scheme === "AUTH_SCHEME_OAUTH_TOKEN") return "Claude subscription token";
   return scheme === "AUTH_SCHEME_BEARER" ? "Bearer token" : "API key";
+}
+
+/** The scheme as the form can choose it: anything unknown is an API key. */
+function schemeOf(scheme: ModelCredentialAuthScheme | undefined): ModelCredentialAuthScheme {
+  return scheme === "AUTH_SCHEME_BEARER" || scheme === "AUTH_SCHEME_OAUTH_TOKEN" ? scheme : "AUTH_SCHEME_API_KEY";
 }
 
 function usedBy(count: number | undefined): string {
@@ -23,7 +30,7 @@ function bodyOf(c: ModelCredential): ModelCredentialBody {
   return {
     name: c.name ?? "",
     baseUrl: c.baseUrl ?? "",
-    authScheme: c.authScheme === "AUTH_SCHEME_BEARER" ? "AUTH_SCHEME_BEARER" : "AUTH_SCHEME_API_KEY",
+    authScheme: schemeOf(c.authScheme),
     model: c.model ?? "",
     secret: "",
     isDefault: !!c.isDefault,
@@ -53,7 +60,9 @@ function CredentialForm({
   const [error, setError] = useState<string>();
 
   const valid = name.trim() !== "" && (credential !== undefined || secret !== "");
-  const plainHttp = /^http:\/\//i.test(baseUrl.trim());
+  // A subscription token signs in to Anthropic itself; there is no endpoint to choose.
+  const subscription = authScheme === "AUTH_SCHEME_OAUTH_TOKEN";
+  const plainHttp = !subscription && /^http:\/\//i.test(baseUrl.trim());
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -62,7 +71,7 @@ function CredentialForm({
     setError(undefined);
     const body: ModelCredentialBody = {
       name: name.trim(),
-      baseUrl: baseUrl.trim(),
+      baseUrl: subscription ? "" : baseUrl.trim(),
       authScheme,
       model: model.trim(),
       secret,
@@ -93,18 +102,20 @@ function CredentialForm({
         <span className="field-label">Name</span>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Company gateway" required autoFocus />
       </label>
-      <label className="field">
-        <span className="field-label">Base URL</span>
-        <input
-          type="url"
-          value={baseUrl}
-          onChange={(e) => setBaseUrl(e.target.value)}
-          placeholder="https://api.anthropic.com"
-          autoCapitalize="none"
-          spellCheck={false}
-        />
-        <span className="field-hint">Empty for the Anthropic API, or your gateway's URL.</span>
-      </label>
+      {!subscription && (
+        <label className="field">
+          <span className="field-label">Base URL</span>
+          <input
+            type="url"
+            value={baseUrl}
+            onChange={(e) => setBaseUrl(e.target.value)}
+            placeholder="https://api.anthropic.com"
+            autoCapitalize="none"
+            spellCheck={false}
+          />
+          <span className="field-hint">Empty for the Anthropic API, or your gateway's URL.</span>
+        </label>
+      )}
       {plainHttp && (
         <div className="banner banner-warn" role="status">
           Plain http: the key would travel unencrypted.
@@ -134,6 +145,17 @@ function CredentialForm({
             Bearer token <span className="muted">(most gateways)</span>
           </span>
         </label>
+        <label className="choice">
+          <input
+            type="radio"
+            name="auth-scheme"
+            checked={subscription}
+            onChange={() => setAuthScheme("AUTH_SCHEME_OAUTH_TOKEN")}
+          />
+          <span>
+            Claude subscription token <span className="muted">(from claude setup-token)</span>
+          </span>
+        </label>
       </fieldset>
       <label className="field">
         <span className="field-label">Model</span>
@@ -147,7 +169,7 @@ function CredentialForm({
         <span className="field-hint">Empty for the harness's default.</span>
       </label>
       <label className="field">
-        <span className="field-label">{authScheme === "AUTH_SCHEME_BEARER" ? "Token" : "Key"}</span>
+        <span className="field-label">{authScheme === "AUTH_SCHEME_API_KEY" ? "Key" : "Token"}</span>
         <input
           type="password"
           value={secret}
@@ -190,6 +212,20 @@ export function ModelCredentials() {
 
   const credentials = [...(load.data ?? [])].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
   const defaultCredential = credentials.find((c) => c.isDefault);
+  const filter = useTableFilter(credentials, {
+    noun: "credentials",
+    text: (c) => [c.name, c.baseUrl, c.model],
+    facets: [
+      {
+        key: "used",
+        label: "Rules",
+        options: [
+          { value: "yes", label: "Used by a rule", test: (c) => (c.ruleCount ?? 0) > 0 },
+          { value: "no", label: "Unused", test: (c) => (c.ruleCount ?? 0) === 0 },
+        ],
+      },
+    ],
+  });
   const target = editing?.org === org.slug ? editing.target : undefined;
   const edited = target && target !== "new" ? credentials.find((c) => c.id === target) : undefined;
   const formOpen = target === "new" || edited !== undefined;
@@ -266,82 +302,87 @@ export function ModelCredentials() {
               "No default: reviews use each runner's own login unless a rule names a credential."
             )}
           </p>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col">Endpoint</th>
-                  <th scope="col">Model</th>
-                  <th scope="col">Key</th>
-                  <th scope="col">Rules</th>
-                  <th scope="col">Last used</th>
-                  {canManage && (
-                    <th scope="col">
-                      <span className="visually-hidden">Actions</span>
-                    </th>
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {credentials.map((c) => {
-                  const id = c.id ?? "";
-                  const busy = busyId !== undefined;
-                  return (
-                    <tr key={id}>
-                      <th scope="row">
-                        {c.name} {c.isDefault && <span className="chip">Default</span>}
+          {filter.bar}
+          {filter.rows.length === 0 ? (
+            filter.none
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Endpoint</th>
+                    <th scope="col">Model</th>
+                    <th scope="col">Key</th>
+                    <th scope="col">Rules</th>
+                    <th scope="col">Last used</th>
+                    {canManage && (
+                      <th scope="col">
+                        <span className="visually-hidden">Actions</span>
                       </th>
-                      <td>
-                        {c.baseUrl ? <span className="mono-small">{c.baseUrl}</span> : DEFAULT_ENDPOINT}
-                        <div className="muted">{schemeLabel(c.authScheme)}</div>
-                      </td>
-                      <td>{c.model || <span className="muted">harness default</span>}</td>
-                      <td className="mono-small">••••{c.secretHint}</td>
-                      <td className="muted">{usedBy(c.ruleCount)}</td>
-                      <td title={formatDateTime(c.lastUsedAt, "")}>{timeAgo(c.lastUsedAt)}</td>
-                      {canManage && (
-                        <td className="row-actions">
-                          <button
-                            type="button"
-                            className="btn btn-small"
-                            disabled={busy}
-                            onClick={() => setEditing({ org: org.slug, target: id })}
-                          >
-                            Edit
-                          </button>
-                          {!c.isDefault && (
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {filter.rows.map((c) => {
+                    const id = c.id ?? "";
+                    const busy = busyId !== undefined;
+                    return (
+                      <tr key={id}>
+                        <th scope="row">
+                          {c.name} {c.isDefault && <span className="chip">Default</span>}
+                        </th>
+                        <td>
+                          {c.baseUrl ? <span className="mono-small">{c.baseUrl}</span> : c.authScheme === "AUTH_SCHEME_OAUTH_TOKEN" ? "Claude subscription" : DEFAULT_ENDPOINT}
+                          <div className="muted">{schemeLabel(c.authScheme)}</div>
+                        </td>
+                        <td>{c.model || <span className="muted">harness default</span>}</td>
+                        <td className="mono-small">••••{c.secretHint}</td>
+                        <td className="muted">{usedBy(c.ruleCount)}</td>
+                        <td title={formatDateTime(c.lastUsedAt, "")}>{timeAgo(c.lastUsedAt)}</td>
+                        {canManage && (
+                          <td className="row-actions">
                             <button
                               type="button"
                               className="btn btn-small"
                               disabled={busy}
-                              onClick={() =>
-                                void act(id, `make ${c.name} the default`, () =>
-                                  api.updateModelCredential(org.slug, id, { ...bodyOf(c), isDefault: true }),
-                                )
-                              }
+                              onClick={() => setEditing({ org: org.slug, target: id })}
                             >
-                              Make default
+                              Edit
                             </button>
-                          )}
-                          <ConfirmButton
-                            label="Delete"
-                            confirmLabel={
-                              defaultCredential && !c.isDefault
-                                ? "Delete (its rules use the default)"
-                                : "Delete (its rules use the runner's login)"
-                            }
-                            disabled={busy}
-                            onConfirm={() => act(id, `delete ${c.name}`, () => api.deleteModelCredential(org.slug, id))}
-                          />
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                            {!c.isDefault && (
+                              <button
+                                type="button"
+                                className="btn btn-small"
+                                disabled={busy}
+                                onClick={() =>
+                                  void act(id, `make ${c.name} the default`, () =>
+                                    api.updateModelCredential(org.slug, id, { ...bodyOf(c), isDefault: true }),
+                                  )
+                                }
+                              >
+                                Make default
+                              </button>
+                            )}
+                            <ConfirmButton
+                              label="Delete"
+                              confirmLabel={
+                                defaultCredential && !c.isDefault
+                                  ? "Delete (its rules use the default)"
+                                  : "Delete (its rules use the runner's login)"
+                              }
+                              disabled={busy}
+                              onConfirm={() => act(id, `delete ${c.name}`, () => api.deleteModelCredential(org.slug, id))}
+                            />
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </>
       )}
     </>

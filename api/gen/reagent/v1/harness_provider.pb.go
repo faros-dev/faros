@@ -78,6 +78,9 @@ const (
 	ModelCredential_AUTH_SCHEME_API_KEY ModelCredential_AuthScheme = 1
 	// Sent as "Authorization: Bearer". What most gateways expect.
 	ModelCredential_AUTH_SCHEME_BEARER ModelCredential_AuthScheme = 2
+	// A Claude subscription token, as printed by "claude setup-token". Claude
+	// Code signs in with it against the public API, so base_url must be empty.
+	ModelCredential_AUTH_SCHEME_OAUTH_TOKEN ModelCredential_AuthScheme = 3
 )
 
 // Enum value maps for ModelCredential_AuthScheme.
@@ -86,11 +89,13 @@ var (
 		0: "AUTH_SCHEME_UNSPECIFIED",
 		1: "AUTH_SCHEME_API_KEY",
 		2: "AUTH_SCHEME_BEARER",
+		3: "AUTH_SCHEME_OAUTH_TOKEN",
 	}
 	ModelCredential_AuthScheme_value = map[string]int32{
 		"AUTH_SCHEME_UNSPECIFIED": 0,
 		"AUTH_SCHEME_API_KEY":     1,
 		"AUTH_SCHEME_BEARER":      2,
+		"AUTH_SCHEME_OAUTH_TOKEN": 3,
 	}
 )
 
@@ -1407,7 +1412,7 @@ var File_reagent_v1_harness_provider_proto protoreflect.FileDescriptor
 const file_reagent_v1_harness_provider_proto_rawDesc = "" +
 	"\n" +
 	"!reagent/v1/harness_provider.proto\x12\n" +
-	"reagent.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x86\x05\n" +
+	"reagent.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa3\x05\n" +
 	"\x0fModelCredential\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x124\n" +
@@ -1431,12 +1436,13 @@ const file_reagent_v1_harness_provider_proto_rawDesc = "" +
 	"rule_count\x18\f \x01(\x05R\truleCount\"0\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x12\n" +
-	"\x0eKIND_ANTHROPIC\x10\x01\"Z\n" +
+	"\x0eKIND_ANTHROPIC\x10\x01\"w\n" +
 	"\n" +
 	"AuthScheme\x12\x1b\n" +
 	"\x17AUTH_SCHEME_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13AUTH_SCHEME_API_KEY\x10\x01\x12\x16\n" +
-	"\x12AUTH_SCHEME_BEARER\x10\x02\"/\n" +
+	"\x12AUTH_SCHEME_BEARER\x10\x02\x12\x1b\n" +
+	"\x17AUTH_SCHEME_OAUTH_TOKEN\x10\x03\"/\n" +
 	"\x1bListModelCredentialsRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\"]\n" +
 	"\x1cListModelCredentialsResponse\x12=\n" +

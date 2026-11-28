@@ -924,6 +924,11 @@ td.wrap {
   margin-top: 3px;
   padding: 0;
 }
+.choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
 fieldset.field {
   border: 0;
   padding: 0;
@@ -992,9 +997,15 @@ fieldset.field {
   opacity: 0.55;
   cursor: not-allowed;
 }
-.filter {
-  max-width: 320px;
+.filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
   margin-bottom: 12px;
+}
+.filter-search {
+  flex: 0 1 280px;
 }
 
 /* Runs */

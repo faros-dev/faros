@@ -71,6 +71,9 @@ message ModelCredential {
     AUTH_SCHEME_API_KEY = 1;
     // Sent as "Authorization: Bearer". What most gateways expect.
     AUTH_SCHEME_BEARER = 2;
+    // A Claude subscription token, as printed by "claude setup-token". Claude
+    // Code signs in with it against the public API, so base_url must be empty.
+    AUTH_SCHEME_OAUTH_TOKEN = 3;
   }
   string id = 1;
   string name = 2;

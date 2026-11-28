@@ -98,7 +98,7 @@ message ModelAccess {
   // Empty means the provider's public API.
   string base_url = 2;
   string secret = 3;
-  // api_key | bearer
+  // api_key | bearer | oauth_token
   string auth_scheme = 4;
   // Empty leaves the harness's default.
   string model = 5;

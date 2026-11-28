@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { api, type CreateRunnerResponse, type Runner, type RunnerStatus } from "../api";
 import { errorMessage } from "../api/client";
+import { useTableFilter } from "../components/filter";
 import { ConfirmButton, CopyBlock, ErrorBanner, Loading, PageHeader } from "../components/ui";
 import { formatDateTime, parseTime, timeAgo } from "../lib/time";
 import { useLoad } from "../lib/useLoad";
@@ -362,6 +363,25 @@ export function Runners() {
 
   const reveal = revealState?.org === org.slug ? revealState.reveal : undefined;
   const list = runners.data?.runners ?? [];
+  const filter = useTableFilter(list, {
+    noun: "runners",
+    text: (r) => [r.name, r.hostname, r.version, ...(r.labels ?? []), ...(r.harnesses ?? [])],
+    facets: [
+      {
+        key: "status",
+        label: "Status",
+        options: Object.entries(STATUS).map(([value, s]) => ({ value, label: s.label, test: (r) => r.status === value })),
+      },
+      {
+        key: "version",
+        label: "Version",
+        options: [
+          { value: "current", label: "Up to date", test: (r) => !r.upgradeAvailable },
+          { value: "behind", label: "Behind", test: (r) => !!r.upgradeAvailable },
+        ],
+      },
+    ],
+  });
   const outdated = list.filter((r) => r.upgradeAvailable);
   // Help is shown only to someone who has the problem it is about.
   const offline = list.some((r) => r.status === "STATUS_OFFLINE");
@@ -457,85 +477,92 @@ export function Runners() {
         )
       ) : (
         list.length > 0 && (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Hostname</th>
-                  <th scope="col">Harnesses</th>
-                  <th scope="col">Labels</th>
-                  <th scope="col">Review</th>
-                  <th scope="col" className="num">
-                    Max parallel
-                  </th>
-                  <th scope="col">Last seen</th>
-                  <th scope="col">Version</th>
-                  {canManage && (
-                    <th scope="col">
-                      <span className="visually-hidden">Actions</span>
-                    </th>
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {list.map((r) => (
-                  <tr key={r.id}>
-                    <th scope="row">{r.name}</th>
-                    <td>
-                      <StatusBadge status={r.status} />
-                      {r.status === "STATUS_OFFLINE" && (
-                        <button type="button" className="btn-link" onClick={showHelp}>
-                          Why?
-                        </button>
+          <>
+            {filter.bar}
+            {filter.rows.length === 0 ? (
+              filter.none
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">Name</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Hostname</th>
+                      <th scope="col">Harnesses</th>
+                      <th scope="col">Labels</th>
+                      <th scope="col">Review</th>
+                      <th scope="col" className="num">
+                        Max parallel
+                      </th>
+                      <th scope="col">Last seen</th>
+                      <th scope="col">Version</th>
+                      {canManage && (
+                        <th scope="col">
+                          <span className="visually-hidden">Actions</span>
+                        </th>
                       )}
-                    </td>
-                    <td>{r.hostname || <span className="muted">—</span>}</td>
-                    <td>
-                      <Chips values={r.harnesses} />
-                    </td>
-                    <td>
-                      <Chips values={r.labels} />
-                    </td>
-                    <td>{r.deepDive ? "Deep dive" : <span className="muted">Reads only</span>}</td>
-                    <td className="num">{r.maxParallel ?? 1}</td>
-                    <td title={formatDateTime(r.lastSeenAt, "")}>
-                      {r.status === "STATUS_ONLINE" ? "now" : timeAgo(r.lastSeenAt)}
-                    </td>
-                    <td>
-                      {r.version ? <code>{r.version}</code> : <span className="muted">—</span>}
-                      {r.upgradeAvailable && (
-                        <button type="button" className="btn-link" onClick={showUpgrade}>
-                          Upgrade
-                        </button>
-                      )}
-                    </td>
-                    {canManage && (
-                      <td className="row-actions">
-                        {r.status === "STATUS_PENDING" && (
-                          <button type="button" className="btn btn-small" disabled={busyId === r.id} onClick={() => void regenerate(r)}>
-                            {busyId === r.id ? "Working…" : "Regenerate token"}
-                          </button>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filter.rows.map((r) => (
+                      <tr key={r.id}>
+                        <th scope="row">{r.name}</th>
+                        <td>
+                          <StatusBadge status={r.status} />
+                          {r.status === "STATUS_OFFLINE" && (
+                            <button type="button" className="btn-link" onClick={showHelp}>
+                              Why?
+                            </button>
+                          )}
+                        </td>
+                        <td>{r.hostname || <span className="muted">—</span>}</td>
+                        <td>
+                          <Chips values={r.harnesses} />
+                        </td>
+                        <td>
+                          <Chips values={r.labels} />
+                        </td>
+                        <td>{r.deepDive ? "Deep dive" : <span className="muted">Reads only</span>}</td>
+                        <td className="num">{r.maxParallel ?? 1}</td>
+                        <td title={formatDateTime(r.lastSeenAt, "")}>
+                          {r.status === "STATUS_ONLINE" ? "now" : timeAgo(r.lastSeenAt)}
+                        </td>
+                        <td>
+                          {r.version ? <code>{r.version}</code> : <span className="muted">—</span>}
+                          {r.upgradeAvailable && (
+                            <button type="button" className="btn-link" onClick={showUpgrade}>
+                              Upgrade
+                            </button>
+                          )}
+                        </td>
+                        {canManage && (
+                          <td className="row-actions">
+                            {r.status === "STATUS_PENDING" && (
+                              <button type="button" className="btn btn-small" disabled={busyId === r.id} onClick={() => void regenerate(r)}>
+                                {busyId === r.id ? "Working…" : "Regenerate token"}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="btn btn-small"
+                              onClick={() => {
+                                setCreating(undefined);
+                                setEditState({ org: org.slug, id: r.id ?? "" });
+                              }}
+                            >
+                              Edit
+                            </button>
+                            <ConfirmButton label="Delete" confirmLabel={`Delete ${r.name}`} onConfirm={() => remove(r)} />
+                          </td>
                         )}
-                        <button
-                          type="button"
-                          className="btn btn-small"
-                          onClick={() => {
-                            setCreating(undefined);
-                            setEditState({ org: org.slug, id: r.id ?? "" });
-                          }}
-                        >
-                          Edit
-                        </button>
-                        <ConfirmButton label="Delete" confirmLabel={`Delete ${r.name}`} onConfirm={() => remove(r)} />
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
         )
       )}
 

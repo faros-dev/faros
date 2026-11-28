@@ -212,8 +212,9 @@ export const api = {
 
   listRepositories: async (org: string): Promise<V1Repository[]> =>
     (await request<V1ListRepositoriesResponse>("GET", `/api/v1/orgs/${seg(org)}/repositories`)).repositories ?? [],
-  updateRepository: (org: string, id: string, enabled: boolean) =>
-    request<V1Repository>("PATCH", `/api/v1/orgs/${seg(org)}/repositories/${seg(id)}`, { enabled }),
+  /** Only the settings given are changed. */
+  updateRepository: (org: string, id: string, change: { enabled?: boolean; autoReview?: boolean }) =>
+    request<V1Repository>("PATCH", `/api/v1/orgs/${seg(org)}/repositories/${seg(id)}`, change),
 
   /** Adds a repository by hand to a GitHub account connection. `repository` is owner/name or a GitHub URL. */
   importRepository: (org: string, connectionId: string, repository: string) =>
@@ -234,8 +235,9 @@ export const api = {
         `/api/v1/orgs/${seg(org)}/runs/${seg(id)}/log?afterSeq=${afterSeq}`,
       )
     ).entries ?? [],
-  createRun: (org: string, repositoryId: string, pullRequestNumber: number) =>
-    request<V1Run>("POST", `/api/v1/orgs/${seg(org)}/runs`, { repositoryId, pullRequestNumber }),
+  /** `runnerIds` limits the review to those runners; empty means any runner. */
+  createRun: (org: string, repositoryId: string, pullRequestNumber: number, runnerIds: string[] = []) =>
+    request<V1Run>("POST", `/api/v1/orgs/${seg(org)}/runs`, { repositoryId, pullRequestNumber, runnerIds }),
   cancelRun: (org: string, id: string) => request<V1Run>("POST", `/api/v1/orgs/${seg(org)}/runs/${seg(id)}:cancel`),
   deleteRun: (org: string, id: string) => request<object>("DELETE", `/api/v1/orgs/${seg(org)}/runs/${seg(id)}`),
   retryRun: (org: string, id: string) => request<V1Run>("POST", `/api/v1/orgs/${seg(org)}/runs/${seg(id)}:retry`),

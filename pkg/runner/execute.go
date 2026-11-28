@@ -415,8 +415,14 @@ func validateModel(m *reagentv1.ModelAccess) error {
 	if m.GetSecret() == "" {
 		return errors.New("the job's model credential has no secret")
 	}
-	if m.GetAuthScheme() != "api_key" && m.GetAuthScheme() != "bearer" {
-		return fmt.Errorf("unknown model auth scheme %q", m.GetAuthScheme())
+	switch m.GetAuthScheme() {
+	case "api_key", "bearer":
+	case "oauth_token":
+		if m.GetBaseUrl() != "" {
+			return errors.New("a Claude subscription token cannot be used with a base URL")
+		}
+	default:
+		return fmt.Errorf("unknown model auth scheme %q; this runner may be older than the server", m.GetAuthScheme())
 	}
 	if b := m.GetBaseUrl(); b != "" {
 		u, err := url.Parse(b)

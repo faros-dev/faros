@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -204,7 +205,12 @@ func newRun(t *store.RepositoryTarget, pr *gh.PullRequest, cfg *runConfig, trigg
 // queueRun queues a review of a pull request at its current head and retires
 // any earlier review of the same pull request.
 func (s *Server) queueRun(ctx context.Context, t *store.RepositoryTarget, pr *gh.PullRequest, cfg *runConfig, trigger string) (*store.Run, bool, error) {
-	run, created, superseded, err := s.store.QueueRun(ctx, newRun(t, pr, cfg, trigger))
+	return s.queue(ctx, t, newRun(t, pr, cfg, trigger))
+}
+
+// queue is queueRun for a review that is already put together.
+func (s *Server) queue(ctx context.Context, t *store.RepositoryTarget, n store.NewRun) (*store.Run, bool, error) {
+	run, created, superseded, err := s.store.QueueRun(ctx, n)
 	if err != nil {
 		return nil, false, err
 	}
@@ -581,6 +587,7 @@ func runPB(r *store.Run) *reagentv1.Run {
 		PromptVersion:     r.PromptVersion,
 		SkillNames:        r.SkillNames,
 		RunnerLabels:      r.RunnerLabels,
+		PickedRunnerNames: r.PickedRunnerNames,
 
 		ModelCredentialName: r.ModelCredentialName,
 		Kind:                runKindPB[r.Kind],
@@ -686,7 +693,7 @@ func (s *Server) loadPullRequest(ctx context.Context, org *store.Org, repository
 // queueFromGitHub reads the pull request's current state and queues a run. A
 // person asked for this review, so a rule that would skip the pull request
 // and its draft state do not stop it; the rest of the configuration applies.
-func (r *runService) queueFromGitHub(ctx context.Context, org *store.Org, repositoryID string, number int32, trigger string) (*reagentv1.Run, error) {
+func (r *runService) queueFromGitHub(ctx context.Context, org *store.Org, repositoryID string, number int32, trigger string, picked []*store.Runner) (*reagentv1.Run, error) {
 	t, pr, err := r.s.loadPullRequest(ctx, org, repositoryID, number)
 	if err != nil {
 		return nil, err
@@ -698,11 +705,49 @@ func (r *runService) queueFromGitHub(ctx context.Context, org *store.Org, reposi
 	if err != nil {
 		return nil, githubError(err)
 	}
-	run, _, err := r.s.queueRun(ctx, t, pr, cfg, trigger)
+	n := newRun(t, pr, cfg, trigger)
+	for _, runner := range picked {
+		n.PickedRunnerIDs = append(n.PickedRunnerIDs, runner.ID)
+		n.PickedRunnerNames = append(n.PickedRunnerNames, runner.Name)
+	}
+	run, _, err := r.s.queue(ctx, t, n)
 	if err != nil {
 		return nil, err
 	}
 	return runPB(run), nil
+}
+
+// maxPickedRunners bounds how many runners one run can be limited to.
+const maxPickedRunners = 50
+
+// pickedRunners are the org's runners with the given IDs, by name. A runner
+// the org does not have is an error: a run limited to it would wait for ever.
+func (r *runService) pickedRunners(ctx context.Context, org *store.Org, ids []string) ([]*store.Runner, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if len(ids) > maxPickedRunners {
+		return nil, status.Errorf(codes.InvalidArgument, "pick at most %d runners", maxPickedRunners)
+	}
+	all, err := r.s.store.ListRunners(ctx, org.ID)
+	if err != nil {
+		return nil, err
+	}
+	want := map[string]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	var picked []*store.Runner
+	for _, runner := range all {
+		if want[runner.ID] {
+			picked = append(picked, runner)
+			delete(want, runner.ID)
+		}
+	}
+	if len(want) > 0 {
+		return nil, status.Error(codes.InvalidArgument, "a picked runner does not exist in this organization")
+	}
+	return picked, nil
 }
 
 func (r *runService) CreateRun(ctx context.Context, req *reagentv1.CreateRunRequest) (*reagentv1.Run, error) {
@@ -710,7 +755,11 @@ func (r *runService) CreateRun(ctx context.Context, req *reagentv1.CreateRunRequ
 	if err != nil {
 		return nil, err
 	}
-	return r.queueFromGitHub(ctx, org, req.GetRepositoryId(), req.GetPullRequestNumber(), store.TriggerManual)
+	picked, err := r.pickedRunners(ctx, org, req.GetRunnerIds())
+	if err != nil {
+		return nil, err
+	}
+	return r.queueFromGitHub(ctx, org, req.GetRepositoryId(), req.GetPullRequestNumber(), store.TriggerManual, picked)
 }
 
 func (r *runService) RetryRun(ctx context.Context, req *reagentv1.RetryRunRequest) (*reagentv1.Run, error) {
@@ -727,7 +776,24 @@ func (r *runService) RetryRun(ctx context.Context, req *reagentv1.RetryRunReques
 		// is being asked now.
 		return nil, status.Error(codes.FailedPrecondition, "only a review can be retried; comment on the pull request again")
 	}
-	return r.queueFromGitHub(ctx, org, run.RepositoryID, run.PRNumber, store.TriggerRetry)
+	// A retry stays on the runners the run was started for, as far as they
+	// still exist.
+	var picked []*store.Runner
+	if len(run.PickedRunnerIDs) > 0 {
+		all, err := r.s.store.ListRunners(ctx, org.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, runner := range all {
+			if slices.Contains(run.PickedRunnerIDs, runner.ID) {
+				picked = append(picked, runner)
+			}
+		}
+		if len(picked) == 0 {
+			return nil, status.Error(codes.FailedPrecondition, "the runners picked for this run no longer exist; start a new review")
+		}
+	}
+	return r.queueFromGitHub(ctx, org, run.RepositoryID, run.PRNumber, store.TriggerRetry, picked)
 }
 
 func (r *runService) CancelRun(ctx context.Context, req *reagentv1.CancelRunRequest) (*reagentv1.Run, error) {
@@ -796,6 +862,8 @@ func (s *Server) queueFromWebhook(ctx context.Context, inst *store.Installation,
 		return store.DeliveryIgnored, label + ": reviews are off for this repository", nil
 	case event.Action != "opened" && event.Action != "synchronize" && event.Action != "reopened" && event.Action != "ready_for_review":
 		return store.DeliveryIgnored, label + ": this action does not trigger a review", nil
+	case !repo.AutoReview:
+		return store.DeliveryIgnored, label + ": automatic reviews are off for this repository; comment " + reviewCommand + " to ask for one", nil
 	case pr.FromFork():
 		// Code from outside the repository only runs on a runner when a
 		// member asks for it.

@@ -139,12 +139,15 @@ export type OwnedPullRequestPhase =
 /**
  *  - AUTH_SCHEME_API_KEY: Sent as an API key (x-api-key). What api.anthropic.com expects.
  *  - AUTH_SCHEME_BEARER: Sent as "Authorization: Bearer". What most gateways expect.
+ *  - AUTH_SCHEME_OAUTH_TOKEN: A Claude subscription token, as printed by "claude setup-token". Claude
+ * Code signs in with it against the public API, so base_url must be empty.
  * @default "AUTH_SCHEME_UNSPECIFIED"
  */
 export type ModelCredentialAuthScheme =
   | "AUTH_SCHEME_UNSPECIFIED"
   | "AUTH_SCHEME_API_KEY"
-  | "AUTH_SCHEME_BEARER";
+  | "AUTH_SCHEME_BEARER"
+  | "AUTH_SCHEME_OAUTH_TOKEN";
 
 /** @default "SEVERITY_UNSPECIFIED" */
 export type FindingSeverity =
@@ -258,8 +261,11 @@ export interface CodeProviderServiceUpdateGitHubUserBody {
   pollIntervalSeconds?: number;
 }
 
+/** A field that is not set is left as it is. */
 export interface CodeProviderServiceUpdateRepositoryBody {
   enabled?: boolean;
+  /** Cannot be turned on for a repository added by hand. */
+  autoReview?: boolean;
 }
 
 export interface ConfigServiceCreatePromptBody {
@@ -327,6 +333,8 @@ export interface HarnessProviderServiceCreateModelCredentialBody {
   /**
    *  - AUTH_SCHEME_API_KEY: Sent as an API key (x-api-key). What api.anthropic.com expects.
    *  - AUTH_SCHEME_BEARER: Sent as "Authorization: Bearer". What most gateways expect.
+   *  - AUTH_SCHEME_OAUTH_TOKEN: A Claude subscription token, as printed by "claude setup-token". Claude
+   * Code signs in with it against the public API, so base_url must be empty.
    */
   authScheme?: ModelCredentialAuthScheme;
   model?: string;
@@ -354,6 +362,8 @@ export interface HarnessProviderServiceUpdateModelCredentialBody {
   /**
    *  - AUTH_SCHEME_API_KEY: Sent as an API key (x-api-key). What api.anthropic.com expects.
    *  - AUTH_SCHEME_BEARER: Sent as "Authorization: Bearer". What most gateways expect.
+   *  - AUTH_SCHEME_OAUTH_TOKEN: A Claude subscription token, as printed by "claude setup-token". Claude
+   * Code signs in with it against the public API, so base_url must be empty.
    */
   authScheme?: ModelCredentialAuthScheme;
   model?: string;
@@ -401,6 +411,11 @@ export interface RunServiceCreateRunBody {
   repositoryId?: string;
   /** @format int32 */
   pullRequestNumber?: number;
+  /**
+   * Runners that may take the run. Empty means any runner. The labels of the
+   * rule that matches the pull request still apply.
+   */
+  runnerIds?: string[];
 }
 
 export type RunServiceReleaseOwnedPullRequestBody = object;
@@ -812,6 +827,8 @@ export interface V1ModelCredential {
   /**
    *  - AUTH_SCHEME_API_KEY: Sent as an API key (x-api-key). What api.anthropic.com expects.
    *  - AUTH_SCHEME_BEARER: Sent as "Authorization: Bearer". What most gateways expect.
+   *  - AUTH_SCHEME_OAUTH_TOKEN: A Claude subscription token, as printed by "claude setup-token". Claude
+   * Code signs in with it against the public API, so base_url must be empty.
    */
   authScheme?: ModelCredentialAuthScheme;
   /** Model the harness should use. Empty leaves the harness's default. */
@@ -1015,6 +1032,13 @@ export interface V1Repository {
   polledAt?: string;
   /** Why the last poll failed. Empty when it worked. */
   pollError?: string;
+  /**
+   * Whether a pull request is reviewed on its own when it is opened or
+   * updated. Off means only when asked: a review command in a comment, or a
+   * review started by hand. Always false for a repository added by hand, which
+   * has no webhooks to hear about pull requests.
+   */
+  autoReview?: boolean;
 }
 
 export interface V1Rule {
@@ -1146,6 +1170,11 @@ export interface V1Run {
   kind?: V1RunKind;
   /** The pull request of the reviewer's own this run opened or worked on. */
   ownedPullRequestId?: string;
+  /**
+   * Names of the runners picked for this run when it was started by hand.
+   * Empty means any runner may take it.
+   */
+  pickedRunnerNames?: string[];
 }
 
 export interface V1RunFinding {

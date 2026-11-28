@@ -552,7 +552,7 @@ type ModelAccess struct {
 	// Empty means the provider's public API.
 	BaseUrl string `protobuf:"bytes,2,opt,name=base_url,json=baseUrl,proto3" json:"base_url,omitempty"`
 	Secret  string `protobuf:"bytes,3,opt,name=secret,proto3" json:"secret,omitempty"`
-	// api_key | bearer
+	// api_key | bearer | oauth_token
 	AuthScheme string `protobuf:"bytes,4,opt,name=auth_scheme,json=authScheme,proto3" json:"auth_scheme,omitempty"`
 	// Empty leaves the harness's default.
 	Model         string `protobuf:"bytes,5,opt,name=model,proto3" json:"model,omitempty"`
