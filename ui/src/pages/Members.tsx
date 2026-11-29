@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { api, type Member, type Role } from "../api";
 import { errorMessage } from "../api/client";
 import { Avatar, ConfirmButton, ErrorBanner, Loading, PageHeader } from "../components/ui";
+import { useTableFilter } from "../components/filter";
 import { roleLabel, useSession } from "../lib/session";
 import { formatDate } from "../lib/time";
 import { useLoad } from "../lib/useLoad";
@@ -108,6 +109,17 @@ export function Members() {
   }
 
   const list = members.data ?? [];
+  const filter = useTableFilter(list, {
+    noun: "members",
+    text: (m) => [m.user?.login, m.user?.name],
+    facets: [
+      {
+        key: "role",
+        label: "Role",
+        options: ROLES.map((r) => ({ value: r, label: roleLabel(r), test: (m) => m.role === r })),
+      },
+    ],
+  });
 
   return (
     <>
@@ -128,66 +140,73 @@ export function Members() {
       ) : members.error && !members.data ? (
         <ErrorBanner message={members.error} onRetry={() => void members.reload()} />
       ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Member</th>
-                <th scope="col">Role</th>
-                <th scope="col">Joined</th>
-                {canManage && (
-                  <th scope="col">
-                    <span className="visually-hidden">Actions</span>
-                  </th>
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((m) => (
-                <tr key={m.user?.id}>
-                  <th scope="row">
-                    <span className="member">
-                      <Avatar url={m.user?.avatarUrl} login={m.user?.login} />
-                      <span>
-                        {m.user?.login}
-                        {m.user?.id === user.id && <span className="muted"> (you)</span>}
-                        {m.user?.name && <span className="member-name muted">{m.user.name}</span>}
-                      </span>
-                    </span>
-                  </th>
-                  <td>
-                    {canManage ? (
-                      <select
-                        aria-label={`Role of ${m.user?.login}`}
-                        value={m.role}
-                        disabled={busyId === m.user?.id}
-                        onChange={(e) => void changeRole(m, e.target.value as Role)}
-                      >
-                        {ROLES.map((r) => (
-                          <option key={r} value={r}>
-                            {roleLabel(r)}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      roleLabel(m.role)
+        <>
+          {filter.bar}
+          {filter.rows.length === 0 ? (
+            filter.none
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Member</th>
+                    <th scope="col">Role</th>
+                    <th scope="col">Joined</th>
+                    {canManage && (
+                      <th scope="col">
+                        <span className="visually-hidden">Actions</span>
+                      </th>
                     )}
-                  </td>
-                  <td>{formatDate(m.joinedAt)}</td>
-                  {canManage && (
-                    <td className="row-actions">
-                      <ConfirmButton
-                        label={m.user?.id === user.id ? "Leave" : "Remove"}
-                        confirmLabel={m.user?.id === user.id ? "Leave organization" : `Remove ${m.user?.login}`}
-                        onConfirm={() => remove(m)}
-                      />
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filter.rows.map((m) => (
+                    <tr key={m.user?.id}>
+                      <th scope="row">
+                        <span className="member">
+                          <Avatar url={m.user?.avatarUrl} login={m.user?.login} />
+                          <span>
+                            {m.user?.login}
+                            {m.user?.id === user.id && <span className="muted"> (you)</span>}
+                            {m.user?.name && <span className="member-name muted">{m.user.name}</span>}
+                          </span>
+                        </span>
+                      </th>
+                      <td>
+                        {canManage ? (
+                          <select
+                            aria-label={`Role of ${m.user?.login}`}
+                            value={m.role}
+                            disabled={busyId === m.user?.id}
+                            onChange={(e) => void changeRole(m, e.target.value as Role)}
+                          >
+                            {ROLES.map((r) => (
+                              <option key={r} value={r}>
+                                {roleLabel(r)}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          roleLabel(m.role)
+                        )}
+                      </td>
+                      <td>{formatDate(m.joinedAt)}</td>
+                      {canManage && (
+                        <td className="row-actions">
+                          <ConfirmButton
+                            label={m.user?.id === user.id ? "Leave" : "Remove"}
+                            confirmLabel={m.user?.id === user.id ? "Leave organization" : `Remove ${m.user?.login}`}
+                            onConfirm={() => remove(m)}
+                          />
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
       )}
     </>
   );

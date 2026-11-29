@@ -11,6 +11,9 @@ const STATUS: Record<string, { label: string; className: string }> = {
   STATUS_SUPERSEDED: { label: "Superseded", className: "badge-offline badge-plain" },
 };
 
+/** The statuses a list of runs can be narrowed to. */
+export const RUN_STATUSES = Object.entries(STATUS).map(([value, s]) => ({ value, label: s.label }));
+
 export function RunStatusBadge({ status }: { status: RunStatus | undefined }) {
   const s = (status && STATUS[status]) || { label: "Unknown", className: "badge-offline badge-plain" };
   return <span className={`badge ${s.className}`}>{s.label}</span>;
@@ -40,6 +43,13 @@ const KIND: Record<string, string> = {
   KIND_FOLLOW_UP: "Follow-up",
   KIND_ITERATION: "Iteration on its own pull request",
 };
+
+/** The kinds a list of runs can be narrowed to. */
+export const RUN_KINDS = [
+  { value: "KIND_REVIEW", label: "Review" },
+  { value: "KIND_FOLLOW_UP", label: "Follow-up" },
+  { value: "KIND_ITERATION", label: "Iteration" },
+];
 
 export function kindLabel(run: Run): string {
   return (run.kind && KIND[run.kind]) || "Review";

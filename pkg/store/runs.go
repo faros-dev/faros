@@ -94,7 +94,11 @@ type Run struct {
 	PromptVersion int32
 	SkillNames    []string
 	RunnerLabels  []string
-	Skills        []SkillSnapshot
+	// PickedRunnerIDs limits the run to these runners; empty means any.
+	// PickedRunnerNames are their names when the run was queued.
+	PickedRunnerIDs   []string
+	PickedRunnerNames []string
+	Skills            []SkillSnapshot
 	// ModelCredentialID is nil when the run uses the runner's own login, and
 	// also when the credential it was queued with has since been deleted, in
 	// which case ModelCredentialName is still set.
@@ -114,7 +118,7 @@ const runCols = `u.id, u.org_id, u.repository_id, p.full_name, u.pr_number, u.pr
 	(SELECT count(*) FROM findings f WHERE f.run_id=u.id), u.rule_name, u.prompt_name, u.prompt_version,
 	u.skill_names, u.runner_labels, u.skills, u.model_credential_id, u.model_credential_name,
 	u.created_at, u.started_at, u.finished_at, u.kind, u.thread_comment_id, u.reply_comment_id,
-	u.conversation, u.owned_pr_id, u.asked_by`
+	u.conversation, u.owned_pr_id, u.asked_by, u.picked_runner_ids::text[], u.picked_runner_names`
 
 const runFrom = ` FROM runs u JOIN repositories p ON p.id=u.repository_id `
 
@@ -126,7 +130,7 @@ func scanRun(row pgx.Row) (*Run, error) {
 		&r.PromptName, &r.PromptVersion, &r.SkillNames, &r.RunnerLabels, &r.Skills, &r.ModelCredentialID,
 		&r.ModelCredentialName, &r.CreatedAt,
 		&r.StartedAt, &r.FinishedAt, &r.Kind, &r.ThreadCommentID, &r.ReplyCommentID,
-		&r.Conversation, &r.OwnedPRID, &r.AskedBy); err != nil {
+		&r.Conversation, &r.OwnedPRID, &r.AskedBy, &r.PickedRunnerIDs, &r.PickedRunnerNames); err != nil {
 		return nil, mapErr(err)
 	}
 	return &r, nil
@@ -166,7 +170,10 @@ type NewRun struct {
 	PromptName    string
 	PromptVersion int32
 	RunnerLabels  []string
-	Skills        []SkillSnapshot
+	// See Run.
+	PickedRunnerIDs   []string
+	PickedRunnerNames []string
+	Skills            []SkillSnapshot
 	// ModelCredentialID is nil for the runner's own login.
 	ModelCredentialID   *string
 	ModelCredentialName string
@@ -226,13 +233,14 @@ func (s *Store) QueueRun(ctx context.Context, n NewRun) (run *Run, created bool,
 			INSERT INTO runs (org_id, repository_id, pr_number, pr_title, pr_url, head_sha, base_sha, head_ref, base_ref,
 				trigger, harness, prompt, status_detail, rule_name, prompt_name, prompt_version, skill_names,
 				runner_labels, skills, model_credential_id, model_credential_name, kind, thread_comment_id,
-				reply_comment_id, conversation, owned_pr_id, asked_by)
+				reply_comment_id, conversation, owned_pr_id, asked_by, picked_runner_ids, picked_runner_names)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'waiting for a runner',$13,$14,$15,$16,$17,$18,$19,$20,
-				$21,$22,$23,$24,$25,$26) RETURNING id`,
+				$21,$22,$23,$24,$25,$26,$27::uuid[],$28) RETURNING id`,
 			n.OrgID, n.RepositoryID, n.PRNumber, n.PRTitle, n.PRURL, n.HeadSHA, n.BaseSHA, n.HeadRef, n.BaseRef,
 			n.Trigger, n.Harness, n.Prompt, n.RuleName, n.PromptName, n.PromptVersion, skillNames(n.Skills),
 			nonNil(n.RunnerLabels), nonNilSkills(n.Skills), n.ModelCredentialID, n.ModelCredentialName,
-			n.Kind, n.ThreadCommentID, n.ReplyCommentID, n.Conversation, n.OwnedPRID, n.AskedBy).Scan(&id); err != nil {
+			n.Kind, n.ThreadCommentID, n.ReplyCommentID, n.Conversation, n.OwnedPRID, n.AskedBy,
+			nonNil(n.PickedRunnerIDs), nonNil(n.PickedRunnerNames)).Scan(&id); err != nil {
 			return mapErr(err)
 		}
 		created = true
@@ -249,18 +257,19 @@ func (s *Store) QueueRun(ctx context.Context, n NewRun) (run *Run, created bool,
 func (s *Store) ClaimRun(ctx context.Context, connectedRunnerIDs []string) (*Run, error) {
 	var claimed *Run
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, org_id, harness, status_detail, runner_labels FROM runs
+		rows, err := tx.Query(ctx, `SELECT id, org_id, harness, status_detail, runner_labels,
+				picked_runner_ids::text[], picked_runner_names FROM runs
 			WHERE status='queued' ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 50`)
 		if err != nil {
 			return err
 		}
 		type queued struct {
-			id, orgID, harness, detail string
-			labels                     []string
+			id, orgID, harness, detail  string
+			labels, picked, pickedNames []string
 		}
 		waiting, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (queued, error) {
 			var q queued
-			err := row.Scan(&q.id, &q.orgID, &q.harness, &q.detail, &q.labels)
+			err := row.Scan(&q.id, &q.orgID, &q.harness, &q.detail, &q.labels, &q.picked, &q.pickedNames)
 			return q, err
 		})
 		if err != nil {
@@ -268,23 +277,27 @@ func (s *Store) ClaimRun(ctx context.Context, connectedRunnerIDs []string) (*Run
 		}
 		for _, q := range waiting {
 			var runnerID, runnerName *string
-			var online, capable, labelled, orgRunning, orgLimit int
+			var online, picked, capable, labelled, orgRunning, orgLimit int
 			// One query answers both "which runner" and "if none, why".
 			err := tx.QueryRow(ctx, `
-				WITH mine AS (
+				WITH online AS (
 					SELECT r.id, r.name, r.max_parallel, $3 = ANY(r.harnesses) AS capable,
 						r.labels @> $4::text[] AS labelled,
 						(SELECT count(*) FROM runs x WHERE x.runner_id=r.id AND x.status='running') AS busy
 					FROM runners r WHERE r.org_id=$1 AND r.id = ANY($2::uuid[])
+				), mine AS (
+					-- A run started for particular runners sees only those.
+					SELECT * FROM online WHERE cardinality($5::uuid[]) = 0 OR id = ANY($5::uuid[])
 				), pick AS (
 					SELECT id, name FROM mine WHERE capable AND labelled AND busy < max_parallel ORDER BY busy, name LIMIT 1
 				)
-				SELECT (SELECT id FROM pick), (SELECT name FROM pick),
+				SELECT (SELECT id FROM pick), (SELECT name FROM pick), (SELECT count(*) FROM online),
 					(SELECT count(*) FROM mine), (SELECT count(*) FROM mine WHERE capable),
 					(SELECT count(*) FROM mine WHERE capable AND labelled),
 					(SELECT count(*) FROM runs x WHERE x.org_id=$1 AND x.status='running'),
 					(SELECT max_concurrent_runs FROM orgs WHERE id=$1)`,
-				q.orgID, connectedRunnerIDs, q.harness, nonNil(q.labels)).Scan(&runnerID, &runnerName, &online, &capable, &labelled, &orgRunning, &orgLimit)
+				q.orgID, connectedRunnerIDs, q.harness, nonNil(q.labels), nonNil(q.picked)).Scan(
+				&runnerID, &runnerName, &online, &picked, &capable, &labelled, &orgRunning, &orgLimit)
 			if err != nil {
 				return err
 			}
@@ -292,10 +305,14 @@ func (s *Store) ClaimRun(ctx context.Context, connectedRunnerIDs []string) (*Run
 			switch {
 			case online == 0:
 				reason = "no runner online"
+			case picked == 0:
+				reason = "none of the runners picked for this run is online: " + strings.Join(q.pickedNames, ", ")
 			case capable == 0:
 				reason = "no online runner has the " + q.harness + " harness"
 			case labelled == 0:
 				reason = "no online runner has the labels " + strings.Join(q.labels, ", ")
+			case runnerID == nil && len(q.picked) > 0 && orgRunning < orgLimit:
+				reason = "the runners picked for this run are busy"
 			case orgRunning >= orgLimit:
 				reason = "organization concurrency limit reached"
 			case runnerID == nil:

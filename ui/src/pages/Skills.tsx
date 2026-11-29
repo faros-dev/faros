@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { api, type Skill } from "../api";
 import { errorMessage } from "../api/client";
+import { useTableFilter } from "../components/filter";
 import { ConfirmButton, ErrorBanner, Loading, PageHeader } from "../components/ui";
 import { formatDateTime, timeAgo } from "../lib/time";
 import { useLoad } from "../lib/useLoad";
@@ -227,6 +228,20 @@ export function Skills() {
   const skills = [...(load.data ?? [])].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
   const target = editing?.org === org.slug ? editing.target : undefined;
   const formOpen = target !== undefined;
+  const filter = useTableFilter(skills, {
+    noun: "skills",
+    text: (s) => [s.name, s.description],
+    facets: [
+      {
+        key: "used",
+        label: "Rules",
+        options: [
+          { value: "yes", label: "Used by a rule", test: (s) => (s.ruleCount ?? 0) > 0 },
+          { value: "no", label: "Unused", test: (s) => (s.ruleCount ?? 0) === 0 },
+        ],
+      },
+    ],
+  });
 
   async function saved() {
     await load.reload();
@@ -284,59 +299,66 @@ export function Skills() {
           </div>
         )
       ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Description</th>
-                <th scope="col" className="num">
-                  Files
-                </th>
-                <th scope="col" className="num">
-                  Size
-                </th>
-                <th scope="col">Version</th>
-                <th scope="col">Rules</th>
-                {canManage && (
-                  <th scope="col">
-                    <span className="visually-hidden">Actions</span>
-                  </th>
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {skills.map((s) => (
-                <tr key={s.id}>
-                  <th scope="row">{s.name}</th>
-                  <td>{s.description || <span className="muted">—</span>}</td>
-                  <td className="num">{s.fileCount ?? 0}</td>
-                  <td className="num">{formatBytes(s.totalBytes ?? 0)}</td>
-                  <td title={formatDateTime(s.updatedAt, "")}>
-                    v{s.version ?? 1} <span className="muted">· {timeAgo(s.updatedAt, "—")}</span>
-                  </td>
-                  <td className="muted">{usedBy(s.ruleCount)}</td>
-                  {canManage && (
-                    <td className="row-actions">
-                      <button
-                        type="button"
-                        className="btn btn-small"
-                        onClick={() => s.id && setEditing({ org: org.slug, target: s.id })}
-                      >
-                        Edit
-                      </button>
-                      <ConfirmButton
-                        label="Delete"
-                        confirmLabel={(s.ruleCount ?? 0) > 0 ? "Delete and detach from its rules" : "Delete skill"}
-                        onConfirm={() => remove(s)}
-                      />
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <>
+          {filter.bar}
+          {filter.rows.length === 0 ? (
+            filter.none
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Description</th>
+                    <th scope="col" className="num">
+                      Files
+                    </th>
+                    <th scope="col" className="num">
+                      Size
+                    </th>
+                    <th scope="col">Version</th>
+                    <th scope="col">Rules</th>
+                    {canManage && (
+                      <th scope="col">
+                        <span className="visually-hidden">Actions</span>
+                      </th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {filter.rows.map((s) => (
+                    <tr key={s.id}>
+                      <th scope="row">{s.name}</th>
+                      <td>{s.description || <span className="muted">—</span>}</td>
+                      <td className="num">{s.fileCount ?? 0}</td>
+                      <td className="num">{formatBytes(s.totalBytes ?? 0)}</td>
+                      <td title={formatDateTime(s.updatedAt, "")}>
+                        v{s.version ?? 1} <span className="muted">· {timeAgo(s.updatedAt, "—")}</span>
+                      </td>
+                      <td className="muted">{usedBy(s.ruleCount)}</td>
+                      {canManage && (
+                        <td className="row-actions">
+                          <button
+                            type="button"
+                            className="btn btn-small"
+                            onClick={() => s.id && setEditing({ org: org.slug, target: s.id })}
+                          >
+                            Edit
+                          </button>
+                          <ConfirmButton
+                            label="Delete"
+                            confirmLabel={(s.ruleCount ?? 0) > 0 ? "Delete and detach from its rules" : "Delete skill"}
+                            onConfirm={() => remove(s)}
+                          />
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
       )}
     </>
   );

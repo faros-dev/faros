@@ -12,6 +12,8 @@ const (
 	ModelKindAnthropic = "anthropic"
 	AuthAPIKey         = "api_key"
 	AuthBearer         = "bearer"
+	// AuthOAuthToken is a Claude subscription token from "claude setup-token".
+	AuthOAuthToken = "oauth_token"
 )
 
 // ModelCredential is a model endpoint and its sealed secret.

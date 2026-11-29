@@ -2710,8 +2710,13 @@
       "properties": {
         "enabled": {
           "type": "boolean"
+        },
+        "autoReview": {
+          "type": "boolean",
+          "description": "Cannot be turned on for a repository added by hand."
         }
-      }
+      },
+      "description": "A field that is not set is left as it is."
     },
     "ConfigServiceCreatePromptBody": {
       "type": "object",
@@ -2940,10 +2945,11 @@
       "enum": [
         "AUTH_SCHEME_UNSPECIFIED",
         "AUTH_SCHEME_API_KEY",
-        "AUTH_SCHEME_BEARER"
+        "AUTH_SCHEME_BEARER",
+        "AUTH_SCHEME_OAUTH_TOKEN"
       ],
       "default": "AUTH_SCHEME_UNSPECIFIED",
-      "description": " - AUTH_SCHEME_API_KEY: Sent as an API key (x-api-key). What api.anthropic.com expects.\n - AUTH_SCHEME_BEARER: Sent as \"Authorization: Bearer\". What most gateways expect."
+      "description": " - AUTH_SCHEME_API_KEY: Sent as an API key (x-api-key). What api.anthropic.com expects.\n - AUTH_SCHEME_BEARER: Sent as \"Authorization: Bearer\". What most gateways expect.\n - AUTH_SCHEME_OAUTH_TOKEN: A Claude subscription token, as printed by \"claude setup-token\". Claude\nCode signs in with it against the public API, so base_url must be empty."
     },
     "OrgServiceAddMemberBody": {
       "type": "object",
@@ -3007,6 +3013,13 @@
         "pullRequestNumber": {
           "type": "integer",
           "format": "int32"
+        },
+        "runnerIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Runners that may take the run. Empty means any runner. The labels of the\nrule that matches the pull request still apply."
         }
       }
     },
@@ -4125,6 +4138,10 @@
         "pollError": {
           "type": "string",
           "description": "Why the last poll failed. Empty when it worked."
+        },
+        "autoReview": {
+          "type": "boolean",
+          "description": "Whether a pull request is reviewed on its own when it is opened or\nupdated. Off means only when asked: a review command in a comment, or a\nreview started by hand. Always false for a repository added by hand, which\nhas no webhooks to hear about pull requests."
         }
       }
     },
@@ -4346,6 +4363,13 @@
         "ownedPullRequestId": {
           "type": "string",
           "description": "The pull request of the reviewer's own this run opened or worked on."
+        },
+        "pickedRunnerNames": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Names of the runners picked for this run when it was started by hand.\nEmpty means any runner may take it."
         }
       }
     },

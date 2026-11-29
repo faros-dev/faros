@@ -424,6 +424,11 @@ message Repository {
   google.protobuf.Timestamp polled_at = 11;
   // Why the last poll failed. Empty when it worked.
   string poll_error = 12;
+  // Whether a pull request is reviewed on its own when it is opened or
+  // updated. Off means only when asked: a review command in a comment, or a
+  // review started by hand. Always false for a repository added by hand, which
+  // has no webhooks to hear about pull requests.
+  bool auto_review = 13;
 }
 
 message ListRepositoriesRequest {
@@ -433,10 +438,13 @@ message ListRepositoriesResponse {
   repeated Repository repositories = 1;
 }
 
+// A field that is not set is left as it is.
 message UpdateRepositoryRequest {
   string org = 1;
   string id = 2;
-  bool enabled = 3;
+  optional bool enabled = 3;
+  // Cannot be turned on for a repository added by hand.
+  optional bool auto_review = 4;
 }
 
 message ImportRepositoryRequest {

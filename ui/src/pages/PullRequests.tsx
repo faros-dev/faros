@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type OwnedPullRequest } from "../api";
 import { errorMessage } from "../api/client";
+import { useTableFilter } from "../components/filter";
 import { ErrorBanner, Loading, PageHeader } from "../components/ui";
 import { shortSha } from "../lib/runs";
 import { formatDateTime, timeAgo } from "../lib/time";
@@ -28,6 +29,17 @@ export function PullRequests() {
   const [busy, setBusy] = useState<string>();
   const [actionError, setActionError] = useState<string>();
   const list = pulls.data ?? [];
+  const filter = useTableFilter(list, {
+    noun: "pull requests",
+    text: (p) => [p.repository, `#${p.number}`, p.title, p.branch, p.baseBranch, p.requestedBy, p.phaseDetail],
+    facets: [
+      {
+        key: "status",
+        label: "Status",
+        options: Object.entries(PHASE).map(([value, ph]) => ({ value, label: ph.label, test: (p) => p.phase === value })),
+      },
+    ],
+  });
 
   async function release(p: OwnedPullRequest) {
     if (!p.id) return;
@@ -65,81 +77,88 @@ export function PullRequests() {
           </div>
         )
       ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Status</th>
-                <th scope="col">Pull request</th>
-                <th scope="col">Asked for</th>
-                <th scope="col">Commit</th>
-                <th scope="col" className="num">
-                  Attempts
-                </th>
-                <th scope="col">Updated</th>
-                <th scope="col">
-                  <span className="visually-hidden">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((p) => (
-                <tr key={p.id}>
-                  <td>
-                    <span className="status-cell">
-                      <PhaseBadge phase={p.phase} />
-                      {p.phaseDetail && (
-                        <span className={`status-detail${p.phase === "PHASE_STOPPED" ? " status-detail-failed" : ""}`}>
-                          {p.phaseDetail}
+        <>
+          {filter.bar}
+          {filter.rows.length === 0 ? (
+            filter.none
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Status</th>
+                    <th scope="col">Pull request</th>
+                    <th scope="col">Asked for</th>
+                    <th scope="col">Commit</th>
+                    <th scope="col" className="num">
+                      Attempts
+                    </th>
+                    <th scope="col">Updated</th>
+                    <th scope="col">
+                      <span className="visually-hidden">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filter.rows.map((p) => (
+                    <tr key={p.id}>
+                      <td>
+                        <span className="status-cell">
+                          <PhaseBadge phase={p.phase} />
+                          {p.phaseDetail && (
+                            <span className={`status-detail${p.phase === "PHASE_STOPPED" ? " status-detail-failed" : ""}`}>
+                              {p.phaseDetail}
+                            </span>
+                          )}
                         </span>
-                      )}
-                    </span>
-                  </td>
-                  <th scope="row">
-                    <a className="run-title" href={p.url} target="_blank" rel="noreferrer">
-                      <span>
-                        {p.repository} #{p.number}
-                      </span>
-                      {p.title && (
-                        <span className="run-title-text" title={p.title}>
-                          {p.title}
+                      </td>
+                      <th scope="row">
+                        <a className="run-title" href={p.url} target="_blank" rel="noreferrer">
+                          <span>
+                            {p.repository} #{p.number}
+                          </span>
+                          {p.title && (
+                            <span className="run-title-text" title={p.title}>
+                              {p.title}
+                            </span>
+                          )}
+                        </a>
+                        <span className="muted">
+                          <code>{p.branch}</code> into <code>{p.baseBranch}</code>
                         </span>
-                      )}
-                    </a>
-                    <span className="muted">
-                      <code>{p.branch}</code> into <code>{p.baseBranch}</code>
-                    </span>
-                  </th>
-                  <td>
-                    on #{p.sourcePullRequestNumber}
-                    {p.requestedBy ? ` by ${p.requestedBy}` : ""}
-                  </td>
-                  <td>{p.headSha ? <code title={p.headSha}>{shortSha(p.headSha)}</code> : <span className="muted">—</span>}</td>
-                  <td className="num">
-                    {p.attempts ?? 0} of {p.maxAttempts ?? 0}
-                  </td>
-                  <td title={formatDateTime(p.updatedAt, "")}>{timeAgo(p.updatedAt, "—")}</td>
-                  <td>
-                    <span className="row-actions">
-                      {p.lastRunId && <Link to={`${orgPath}/runs/${encodeURIComponent(p.lastRunId)}`}>Last run</Link>}
-                      {canManage && (
-                        <button
-                          type="button"
-                          className="btn"
-                          disabled={busy !== undefined}
-                          title="Stop looking after this pull request. It stays open on GitHub."
-                          onClick={() => void release(p)}
-                        >
-                          {busy === p.id ? "Releasing…" : "Release"}
-                        </button>
-                      )}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                      </th>
+                      <td>
+                        on #{p.sourcePullRequestNumber}
+                        {p.requestedBy ? ` by ${p.requestedBy}` : ""}
+                      </td>
+                      <td>{p.headSha ? <code title={p.headSha}>{shortSha(p.headSha)}</code> : <span className="muted">—</span>}</td>
+                      <td className="num">
+                        {p.attempts ?? 0} of {p.maxAttempts ?? 0}
+                      </td>
+                      <td title={formatDateTime(p.updatedAt, "")}>{timeAgo(p.updatedAt, "—")}</td>
+                      <td>
+                        <span className="row-actions">
+                          {p.lastRunId && <Link to={`${orgPath}/runs/${encodeURIComponent(p.lastRunId)}`}>Last run</Link>}
+                          {canManage && (
+                            <button
+                              type="button"
+                              className="btn"
+                              disabled={busy !== undefined}
+                              title="Stop looking after this pull request. It stays open on GitHub."
+                              onClick={() => void release(p)}
+                            >
+                              {busy === p.id ? "Releasing…" : "Release"}
+                            </button>
+                          )}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
       )}
     </>
   );

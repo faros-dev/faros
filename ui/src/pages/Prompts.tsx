@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api, type Prompt } from "../api";
 import { errorMessage } from "../api/client";
+import { useTableFilter } from "../components/filter";
 import { ConfirmButton, ErrorBanner, Loading, PageHeader } from "../components/ui";
 import { formatDateTime, timeAgo } from "../lib/time";
 import { useLoad } from "../lib/useLoad";
@@ -126,6 +127,20 @@ export function Prompts() {
   const [actionError, setActionError] = useState<string>();
 
   const prompts = [...(load.data?.prompts ?? [])].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
+  const filter = useTableFilter(prompts, {
+    noun: "prompts",
+    text: (p) => [p.name],
+    facets: [
+      {
+        key: "used",
+        label: "Rules",
+        options: [
+          { value: "yes", label: "Used by a rule", test: (p) => (p.ruleCount ?? 0) > 0 },
+          { value: "no", label: "Unused", test: (p) => (p.ruleCount ?? 0) === 0 },
+        ],
+      },
+    ],
+  });
   const defaultInstructions = load.data?.defaultInstructions ?? "";
   const target = editing?.org === org.slug ? editing.target : undefined;
   const editedPrompt = target && target !== "new" ? prompts.find((p) => p.id === target) : undefined;
@@ -191,53 +206,60 @@ export function Prompts() {
           </div>
         )
       ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Version</th>
-                <th scope="col">Updated</th>
-                <th scope="col">Rules</th>
-                {canManage && (
-                  <th scope="col">
-                    <span className="visually-hidden">Actions</span>
-                  </th>
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {prompts.map((p) => (
-                <tr key={p.id}>
-                  <th scope="row">{p.name}</th>
-                  <td>v{p.version ?? 1}</td>
-                  <td title={formatDateTime(p.updatedAt, "")}>{timeAgo(p.updatedAt, "—")}</td>
-                  <td className="muted">{usedBy(p.ruleCount)}</td>
-                  {canManage && (
-                    <td className="row-actions">
-                      <button
-                        type="button"
-                        className="btn btn-small"
-                        onClick={() => p.id && setEditing({ org: org.slug, target: p.id })}
-                      >
-                        Edit
-                      </button>
-                      <ConfirmButton
-                        label="Delete"
-                        confirmLabel={
-                          (p.ruleCount ?? 0) > 0
-                            ? "Delete (its rules use the built-in instructions)"
-                            : "Delete prompt"
-                        }
-                        onConfirm={() => remove(p)}
-                      />
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <>
+          {filter.bar}
+          {filter.rows.length === 0 ? (
+            filter.none
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Version</th>
+                    <th scope="col">Updated</th>
+                    <th scope="col">Rules</th>
+                    {canManage && (
+                      <th scope="col">
+                        <span className="visually-hidden">Actions</span>
+                      </th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {filter.rows.map((p) => (
+                    <tr key={p.id}>
+                      <th scope="row">{p.name}</th>
+                      <td>v{p.version ?? 1}</td>
+                      <td title={formatDateTime(p.updatedAt, "")}>{timeAgo(p.updatedAt, "—")}</td>
+                      <td className="muted">{usedBy(p.ruleCount)}</td>
+                      {canManage && (
+                        <td className="row-actions">
+                          <button
+                            type="button"
+                            className="btn btn-small"
+                            onClick={() => p.id && setEditing({ org: org.slug, target: p.id })}
+                          >
+                            Edit
+                          </button>
+                          <ConfirmButton
+                            label="Delete"
+                            confirmLabel={
+                              (p.ruleCount ?? 0) > 0
+                                ? "Delete (its rules use the built-in instructions)"
+                                : "Delete prompt"
+                            }
+                            onConfirm={() => remove(p)}
+                          />
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
       )}
 
       {defaultInstructions && (

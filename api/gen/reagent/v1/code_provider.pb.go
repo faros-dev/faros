@@ -2187,7 +2187,12 @@ type Repository struct {
 	// When a repository added by hand was last polled. Unset before the first time.
 	PolledAt *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=polled_at,json=polledAt,proto3" json:"polled_at,omitempty"`
 	// Why the last poll failed. Empty when it worked.
-	PollError     string `protobuf:"bytes,12,opt,name=poll_error,json=pollError,proto3" json:"poll_error,omitempty"`
+	PollError string `protobuf:"bytes,12,opt,name=poll_error,json=pollError,proto3" json:"poll_error,omitempty"`
+	// Whether a pull request is reviewed on its own when it is opened or
+	// updated. Off means only when asked: a review command in a comment, or a
+	// review started by hand. Always false for a repository added by hand, which
+	// has no webhooks to hear about pull requests.
+	AutoReview    bool `protobuf:"varint,13,opt,name=auto_review,json=autoReview,proto3" json:"auto_review,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2306,6 +2311,13 @@ func (x *Repository) GetPollError() string {
 	return ""
 }
 
+func (x *Repository) GetAutoReview() bool {
+	if x != nil {
+		return x.AutoReview
+	}
+	return false
+}
+
 type ListRepositoriesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Org           string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
@@ -2394,11 +2406,14 @@ func (x *ListRepositoriesResponse) GetRepositories() []*Repository {
 	return nil
 }
 
+// A field that is not set is left as it is.
 type UpdateRepositoryRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Org           string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
-	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
-	Enabled       bool                   `protobuf:"varint,3,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Org     string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
+	Id      string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	Enabled *bool                  `protobuf:"varint,3,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
+	// Cannot be turned on for a repository added by hand.
+	AutoReview    *bool `protobuf:"varint,4,opt,name=auto_review,json=autoReview,proto3,oneof" json:"auto_review,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2448,8 +2463,15 @@ func (x *UpdateRepositoryRequest) GetId() string {
 }
 
 func (x *UpdateRepositoryRequest) GetEnabled() bool {
-	if x != nil {
-		return x.Enabled
+	if x != nil && x.Enabled != nil {
+		return *x.Enabled
+	}
+	return false
+}
+
+func (x *UpdateRepositoryRequest) GetAutoReview() bool {
+	if x != nil && x.AutoReview != nil {
+		return *x.AutoReview
 	}
 	return false
 }
@@ -2969,7 +2991,7 @@ const file_reagent_v1_code_provider_proto_rawDesc = "" +
 	"\x19DeleteInstallationRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"\x1c\n" +
-	"\x1aDeleteInstallationResponse\"\x9b\x03\n" +
+	"\x1aDeleteInstallationResponse\"\xbc\x03\n" +
 	"\n" +
 	"Repository\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12'\n" +
@@ -2986,15 +3008,22 @@ const file_reagent_v1_code_provider_proto_rawDesc = "" +
 	" \x01(\bR\x06manual\x127\n" +
 	"\tpolled_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\bpolledAt\x12\x1d\n" +
 	"\n" +
-	"poll_error\x18\f \x01(\tR\tpollError\"+\n" +
+	"poll_error\x18\f \x01(\tR\tpollError\x12\x1f\n" +
+	"\vauto_review\x18\r \x01(\bR\n" +
+	"autoReview\"+\n" +
 	"\x17ListRepositoriesRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\"V\n" +
 	"\x18ListRepositoriesResponse\x12:\n" +
-	"\frepositories\x18\x01 \x03(\v2\x16.reagent.v1.RepositoryR\frepositories\"U\n" +
+	"\frepositories\x18\x01 \x03(\v2\x16.reagent.v1.RepositoryR\frepositories\"\x9c\x01\n" +
 	"\x17UpdateRepositoryRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id\x12\x18\n" +
-	"\aenabled\x18\x03 \x01(\bR\aenabled\"p\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x12\x1d\n" +
+	"\aenabled\x18\x03 \x01(\bH\x00R\aenabled\x88\x01\x01\x12$\n" +
+	"\vauto_review\x18\x04 \x01(\bH\x01R\n" +
+	"autoReview\x88\x01\x01B\n" +
+	"\n" +
+	"\b_enabledB\x0e\n" +
+	"\f_auto_review\"p\n" +
 	"\x17ImportRepositoryRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12#\n" +
 	"\rconnection_id\x18\x02 \x01(\tR\fconnectionId\x12\x1e\n" +
@@ -3190,6 +3219,7 @@ func file_reagent_v1_code_provider_proto_init() {
 		(*Connection_Github)(nil),
 		(*Connection_GithubUser)(nil),
 	}
+	file_reagent_v1_code_provider_proto_msgTypes[30].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

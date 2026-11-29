@@ -360,6 +360,9 @@ type Repository struct {
 	Private        bool
 	HTMLURL        string
 	Enabled        bool
+	// AutoReview says pull requests are reviewed when opened or updated,
+	// without being asked. It is false for a repository added by hand.
+	AutoReview bool
 	// PolledAt and PollError describe the last poll of a repository added by
 	// hand. PolledAt is nil before the first one and for an app's repository.
 	PolledAt  *time.Time
@@ -371,7 +374,7 @@ type Repository struct {
 func (r *Repository) Manual() bool { return r.Kind == KindGitHubUser }
 
 const repositoryCols = `r.id, r.org_id, r.installation_id, c.kind, r.external_id, r.full_name, r.default_branch,
-	r.private, r.html_url, r.enabled, r.polled_at, r.poll_error`
+	r.private, r.html_url, r.enabled, r.polled_at, r.poll_error, r.auto_review AND c.kind <> 'github_user'`
 
 const repositoryFrom = ` FROM repositories r JOIN installations i ON i.id=r.installation_id
 	JOIN code_provider_connections c ON c.id=i.connection_id `
@@ -379,7 +382,7 @@ const repositoryFrom = ` FROM repositories r JOIN installations i ON i.id=r.inst
 func scanRepository(row pgx.Row) (*Repository, error) {
 	var r Repository
 	if err := row.Scan(&r.ID, &r.OrgID, &r.InstallationID, &r.Kind, &r.ExternalID, &r.FullName, &r.DefaultBranch,
-		&r.Private, &r.HTMLURL, &r.Enabled, &r.PolledAt, &r.PollError); err != nil {
+		&r.Private, &r.HTMLURL, &r.Enabled, &r.PolledAt, &r.PollError, &r.AutoReview); err != nil {
 		return nil, mapErr(err)
 	}
 	return &r, nil
@@ -442,6 +445,24 @@ func (s *Store) SetRepositoryEnabled(ctx context.Context, orgID, id string, enab
 		return nil, ErrNotFound
 	}
 	return scanRepository(s.pool.QueryRow(ctx, `SELECT `+repositoryCols+repositoryFrom+`WHERE r.org_id=$1 AND r.id=$2`, orgID, id))
+}
+
+// GetRepository returns one repository of an org.
+func (s *Store) GetRepository(ctx context.Context, orgID, id string) (*Repository, error) {
+	return scanRepository(s.pool.QueryRow(ctx, `SELECT `+repositoryCols+repositoryFrom+`WHERE r.org_id=$1 AND r.id=$2`, orgID, id))
+}
+
+// SetRepositoryAutoReview says whether pull requests of a repository are
+// reviewed without being asked.
+func (s *Store) SetRepositoryAutoReview(ctx context.Context, orgID, id string, auto bool) (*Repository, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE repositories SET auto_review=$3 WHERE org_id=$1 AND id=$2`, orgID, id, auto)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetRepository(ctx, orgID, id)
 }
 
 // ImportRepository adds one repository by hand to an installation whose

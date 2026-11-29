@@ -191,6 +191,9 @@ message Run {
   Kind kind = 27;
   // The pull request of the reviewer's own this run opened or worked on.
   string owned_pull_request_id = 28;
+  // Names of the runners picked for this run when it was started by hand.
+  // Empty means any runner may take it.
+  repeated string picked_runner_names = 29;
 }
 
 message RunFinding {
@@ -244,6 +247,9 @@ message CreateRunRequest {
   string org = 1;
   string repository_id = 2;
   int32 pull_request_number = 3;
+  // Runners that may take the run. Empty means any runner. The labels of the
+  // rule that matches the pull request still apply.
+  repeated string runner_ids = 4;
 }
 
 message CancelRunRequest {

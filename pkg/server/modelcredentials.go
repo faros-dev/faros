@@ -24,18 +24,26 @@ var modelNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$`
 func modelSecretLabel(id string) string { return "model_credential/" + id + "/secret" }
 
 var authSchemePB = map[string]reagentv1.ModelCredential_AuthScheme{
-	store.AuthAPIKey: reagentv1.ModelCredential_AUTH_SCHEME_API_KEY,
-	store.AuthBearer: reagentv1.ModelCredential_AUTH_SCHEME_BEARER,
+	store.AuthAPIKey:     reagentv1.ModelCredential_AUTH_SCHEME_API_KEY,
+	store.AuthBearer:     reagentv1.ModelCredential_AUTH_SCHEME_BEARER,
+	store.AuthOAuthToken: reagentv1.ModelCredential_AUTH_SCHEME_OAUTH_TOKEN,
 }
 
-func authSchemeFromPB(a reagentv1.ModelCredential_AuthScheme) (string, error) {
+// authSchemeFromPB also checks the scheme against the endpoint: a subscription
+// token signs in to Anthropic itself, so it cannot be paired with a gateway.
+func authSchemeFromPB(a reagentv1.ModelCredential_AuthScheme, baseURL string) (string, error) {
 	switch a {
 	case reagentv1.ModelCredential_AUTH_SCHEME_API_KEY, reagentv1.ModelCredential_AUTH_SCHEME_UNSPECIFIED:
 		return store.AuthAPIKey, nil
 	case reagentv1.ModelCredential_AUTH_SCHEME_BEARER:
 		return store.AuthBearer, nil
+	case reagentv1.ModelCredential_AUTH_SCHEME_OAUTH_TOKEN:
+		if baseURL != "" {
+			return "", status.Error(codes.InvalidArgument, "a Claude subscription token works only with the Anthropic API: leave the base URL empty")
+		}
+		return store.AuthOAuthToken, nil
 	}
-	return "", status.Error(codes.InvalidArgument, "auth_scheme must be AUTH_SCHEME_API_KEY or AUTH_SCHEME_BEARER")
+	return "", status.Error(codes.InvalidArgument, "auth_scheme must be AUTH_SCHEME_API_KEY, AUTH_SCHEME_BEARER or AUTH_SCHEME_OAUTH_TOKEN")
 }
 
 // modelCredentialPB never includes the secret: there is no field for it.
@@ -125,7 +133,7 @@ func (p *providerService) CreateModelCredential(ctx context.Context, req *reagen
 	if err != nil {
 		return nil, err
 	}
-	scheme, err := authSchemeFromPB(req.GetAuthScheme())
+	scheme, err := authSchemeFromPB(req.GetAuthScheme(), baseURL)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +176,7 @@ func (p *providerService) UpdateModelCredential(ctx context.Context, req *reagen
 	if err != nil {
 		return nil, err
 	}
-	scheme, err := authSchemeFromPB(req.GetAuthScheme())
+	scheme, err := authSchemeFromPB(req.GetAuthScheme(), baseURL)
 	if err != nil {
 		return nil, err
 	}

@@ -10,6 +10,7 @@ import {
   type Skill,
 } from "../api";
 import { errorMessage } from "../api/client";
+import { useTableFilter } from "../components/filter";
 import { ConfirmButton, ErrorBanner, Loading, PageHeader } from "../components/ui";
 import { useLoad } from "../lib/useLoad";
 import { useOrg } from "../lib/useOrg";
@@ -537,6 +538,35 @@ export function Rules() {
   const target = editing?.org === org.slug ? editing.target : undefined;
   const editedRule = target && target !== "new" ? rules.find((r) => r.id === target) : undefined;
   const formOpen = target === "new" || editedRule !== undefined;
+  const filter = useTableFilter(rules, {
+    noun: "rules",
+    text: (r) => [
+      r.name,
+      matchSummary(r),
+      r.action?.skip ? "skip" : (prompts.find((p) => p.id === r.action?.promptId)?.name ?? BUILT_IN),
+      credentials.find((c) => c.id === r.action?.modelCredentialId)?.name,
+      ...(r.action?.skillIds ?? []).map((id) => skills.find((s) => s.id === id)?.name),
+      ...(r.action?.runnerLabels ?? []),
+    ],
+    facets: [
+      {
+        key: "state",
+        label: "State",
+        options: [
+          { value: "enabled", label: "Enabled", test: (r) => !!r.enabled },
+          { value: "disabled", label: "Disabled", test: (r) => !r.enabled },
+        ],
+      },
+      {
+        key: "action",
+        label: "Action",
+        options: [
+          { value: "review", label: "Review", test: (r) => !r.action?.skip },
+          { value: "skip", label: "Skip", test: (r) => !!r.action?.skip },
+        ],
+      },
+    ],
+  });
   // The form needs the prompt, skill and credential lists to offer choices.
   const choicesReady = !promptsLoad.loading && !skillsLoad.loading && !credentialsLoad.loading;
 
@@ -621,95 +651,103 @@ export function Rules() {
         <Loading label="Loading rules" />
       ) : (
         !(rulesLoad.error && rules.length === 0) && (
-          <ol className="rule-list">
-            {rules.map((rule, i) => {
-              const id = rule.id ?? "";
-              const busy = busyId !== undefined;
-              return (
-                <li key={id} className={`rule-row${rule.enabled ? "" : " rule-row-off"}`}>
-                  <span className="rule-position" aria-hidden="true">
-                    {i + 1}
-                  </span>
-                  <div className="rule-main">
-                    <div className="card-title">
-                      <strong>{rule.name}</strong>
-                      {!rule.enabled && <span className="chip chip-plain">disabled</span>}
+          <>
+            {filter.bar}
+            {filter.active && filter.rows.length === 0 && filter.none}
+            <ol className="rule-list">
+              {filter.rows.map((rule) => {
+                const id = rule.id ?? "";
+                // The place among all rules: that is what decides, filtered or not.
+                const i = rules.indexOf(rule);
+                const busy = busyId !== undefined;
+                return (
+                  <li key={id} className={`rule-row${rule.enabled ? "" : " rule-row-off"}`}>
+                    <span className="rule-position" aria-hidden="true">
+                      {i + 1}
+                    </span>
+                    <div className="rule-main">
+                      <div className="card-title">
+                        <strong>{rule.name}</strong>
+                        {!rule.enabled && <span className="chip chip-plain">disabled</span>}
+                      </div>
+                      <div className="rule-line">
+                        <span className="rule-key">When</span>
+                        <span className="rule-value">{matchSummary(rule)}</span>
+                      </div>
+                      <div className="rule-line">
+                        <span className="rule-key">Then</span>
+                        <ActionSummary rule={rule} prompts={prompts} skills={skills} credentials={credentials} />
+                      </div>
                     </div>
-                    <div className="rule-line">
-                      <span className="rule-key">When</span>
-                      <span className="rule-value">{matchSummary(rule)}</span>
+                    <div className="card-actions">
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        className="switch"
+                        checked={!!rule.enabled}
+                        disabled={!canManage || busy}
+                        aria-label={`Rule ${rule.name} enabled`}
+                        title={canManage ? undefined : "Admins only"}
+                        onChange={(e) => setEnabled(rule, e.target.checked)}
+                      />
+                      {canManage && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-small"
+                            disabled={busy || filter.active || i === 0}
+                            title={filter.active ? "Clear the filter to reorder" : undefined}
+                            aria-label={`Move ${rule.name} up`}
+                            onClick={() => move(i, -1)}
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-small"
+                            disabled={busy || filter.active || i === rules.length - 1}
+                            title={filter.active ? "Clear the filter to reorder" : undefined}
+                            aria-label={`Move ${rule.name} down`}
+                            onClick={() => move(i, 1)}
+                          >
+                            ↓
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-small"
+                            disabled={busy}
+                            onClick={() => setEditing({ org: org.slug, target: id })}
+                          >
+                            Edit
+                          </button>
+                          <ConfirmButton
+                            label="Delete"
+                            confirmLabel="Delete rule"
+                            disabled={busy}
+                            onConfirm={() => act(id, `delete ${rule.name}`, () => api.deleteRule(org.slug, id))}
+                          />
+                        </>
+                      )}
                     </div>
-                    <div className="rule-line">
-                      <span className="rule-key">Then</span>
-                      <ActionSummary rule={rule} prompts={prompts} skills={skills} credentials={credentials} />
-                    </div>
+                  </li>
+                );
+              })}
+              <li className="rule-row rule-row-fallback">
+                <span className="rule-position" aria-hidden="true">
+                  …
+                </span>
+                <div className="rule-main">
+                  <div className="rule-line">
+                    <span className="rule-key">Otherwise</span>
+                    <span className="rule-value">
+                      Review with the built-in instructions
+                      {rules.length === 0 ? ", for every pull request" : ""}
+                    </span>
                   </div>
-                  <div className="card-actions">
-                    <input
-                      type="checkbox"
-                      role="switch"
-                      className="switch"
-                      checked={!!rule.enabled}
-                      disabled={!canManage || busy}
-                      aria-label={`Rule ${rule.name} enabled`}
-                      title={canManage ? undefined : "Admins only"}
-                      onChange={(e) => setEnabled(rule, e.target.checked)}
-                    />
-                    {canManage && (
-                      <>
-                        <button
-                          type="button"
-                          className="btn btn-small"
-                          disabled={busy || i === 0}
-                          aria-label={`Move ${rule.name} up`}
-                          onClick={() => move(i, -1)}
-                        >
-                          ↑
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-small"
-                          disabled={busy || i === rules.length - 1}
-                          aria-label={`Move ${rule.name} down`}
-                          onClick={() => move(i, 1)}
-                        >
-                          ↓
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-small"
-                          disabled={busy}
-                          onClick={() => setEditing({ org: org.slug, target: id })}
-                        >
-                          Edit
-                        </button>
-                        <ConfirmButton
-                          label="Delete"
-                          confirmLabel="Delete rule"
-                          disabled={busy}
-                          onConfirm={() => act(id, `delete ${rule.name}`, () => api.deleteRule(org.slug, id))}
-                        />
-                      </>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-            <li className="rule-row rule-row-fallback">
-              <span className="rule-position" aria-hidden="true">
-                …
-              </span>
-              <div className="rule-main">
-                <div className="rule-line">
-                  <span className="rule-key">Otherwise</span>
-                  <span className="rule-value">
-                    Review with the built-in instructions
-                    {rules.length === 0 ? ", for every pull request" : ""}
-                  </span>
                 </div>
-              </div>
-            </li>
-          </ol>
+              </li>
+            </ol>
+          </>
         )
       )}
 

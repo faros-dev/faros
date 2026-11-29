@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -440,6 +441,37 @@ func TestExecuteWithoutCredentialKeepsMachineLogin(t *testing.T) {
 	}
 }
 
+// Each kind of secret reaches Claude Code in the one variable it reads it
+// from, and whatever the machine had set for itself is gone.
+func TestClaudeEnv(t *testing.T) {
+	base := []string{
+		"PATH=/bin", "ANTHROPIC_API_KEY=own", "ANTHROPIC_AUTH_TOKEN=own", "CLAUDE_CODE_OAUTH_TOKEN=own",
+		"ANTHROPIC_BASE_URL=https://own.example.com",
+	}
+	cases := map[string]struct {
+		model *reagentv1.ModelAccess
+		want  []string
+	}{
+		"api key": {
+			&reagentv1.ModelAccess{Secret: "s3cret", AuthScheme: "api_key"},
+			[]string{"PATH=/bin", "ANTHROPIC_API_KEY=s3cret"},
+		},
+		"bearer": {
+			&reagentv1.ModelAccess{Secret: "s3cret", AuthScheme: "bearer", BaseUrl: "https://gw.example.com"},
+			[]string{"PATH=/bin", "ANTHROPIC_AUTH_TOKEN=s3cret", "ANTHROPIC_BASE_URL=https://gw.example.com"},
+		},
+		"subscription token": {
+			&reagentv1.ModelAccess{Secret: "s3cret", AuthScheme: "oauth_token"},
+			[]string{"PATH=/bin", "CLAUDE_CODE_OAUTH_TOKEN=s3cret"},
+		},
+	}
+	for name, c := range cases {
+		if got := claudeEnv(base, c.model); !slices.Equal(got, c.want) {
+			t.Errorf("%s: environment is %q, want %q", name, got, c.want)
+		}
+	}
+}
+
 func TestExecuteRejectsBadModelAccess(t *testing.T) {
 	origin, base, head := gitRepo(t)
 	fakeClaude(t, goodStream)
@@ -448,6 +480,7 @@ func TestExecuteRejectsBadModelAccess(t *testing.T) {
 		"no secret":       {Kind: "anthropic", AuthScheme: "api_key"},
 		"unknown scheme":  {Kind: "anthropic", Secret: "12345678", AuthScheme: "basic"},
 		"file URL":        {Kind: "anthropic", Secret: "12345678", AuthScheme: "api_key", BaseUrl: "file:///etc"},
+		"token to a URL":  {Kind: "anthropic", Secret: "12345678", AuthScheme: "oauth_token", BaseUrl: "https://gateway.example.com"},
 		"option as model": {Kind: "anthropic", Secret: "12345678", AuthScheme: "api_key", Model: "--dangerously-skip-permissions"},
 		"spaces in model": {Kind: "anthropic", Secret: "12345678", AuthScheme: "api_key", Model: "a --bare"},
 	}

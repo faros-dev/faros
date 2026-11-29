@@ -406,6 +406,51 @@ func TestClaimRun(t *testing.T) {
 	}
 }
 
+// A run started for particular runners waits for them, even when another
+// runner is free, and says which ones it waits for.
+func TestClaimRunHonoursPickedRunners(t *testing.T) {
+	s := testStore(t)
+	ctx := AsSystem(context.Background())
+	f := newFixture(t, s, "alice")
+	other := f.onlineRunner(t, "other", 8)
+	wanted := f.onlineRunner(t, "wanted", 1)
+
+	queue := func(pr int32) *Run {
+		t.Helper()
+		run, _, _, err := s.QueueRun(ctx, NewRun{
+			OrgID: f.org.ID, RepositoryID: f.repo.ID, PRNumber: pr, HeadSHA: "a", BaseSHA: "base",
+			Trigger: TriggerManual, Harness: "claude-code", Prompt: "p",
+			PickedRunnerIDs: []string{wanted.ID}, PickedRunnerNames: []string{"wanted"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run
+	}
+	first := queue(1)
+	if got, _ := s.GetRun(ctx, f.org.ID, first.ID); len(got.PickedRunnerIDs) != 1 || got.PickedRunnerIDs[0] != wanted.ID || got.PickedRunnerNames[0] != "wanted" {
+		t.Fatalf("picked runners read back as %v %v", got.PickedRunnerIDs, got.PickedRunnerNames)
+	}
+	if r, _ := s.ClaimRun(ctx, []string{other.ID}); r != nil {
+		t.Fatal("a run picked for one runner went to another")
+	}
+	if _, detail := f.status(t, first.ID); detail != "none of the runners picked for this run is online: wanted" {
+		t.Errorf("queue reason = %q", detail)
+	}
+	if r, _ := s.ClaimRun(ctx, []string{other.ID, wanted.ID}); r == nil || r.RunnerName != "wanted" {
+		t.Fatalf("claim = %+v", r)
+	}
+	// The picked runner takes one run at a time; the next one waits for it
+	// instead of moving to the free runner.
+	second := queue(2)
+	if r, _ := s.ClaimRun(ctx, []string{other.ID, wanted.ID}); r != nil {
+		t.Fatal("a run picked for a busy runner went to another")
+	}
+	if _, detail := f.status(t, second.ID); detail != "the runners picked for this run are busy" {
+		t.Errorf("queue reason = %q", detail)
+	}
+}
+
 func TestClaimRunHonoursLabelsAndOrgLimit(t *testing.T) {
 	s := testStore(t)
 	ctx := AsSystem(context.Background())
@@ -603,6 +648,15 @@ func TestSyncRepositoriesKeepsChoices(t *testing.T) {
 	insts, _ := s.ListInstallations(ctx, f.org.ID)
 	inst := insts[0]
 
+	// An app's repository is reviewed without being asked until that is
+	// turned off, and a sync leaves the choice alone.
+	if !f.repo.AutoReview {
+		t.Error("automatic reviews are off for a new repository of an app")
+	}
+	if got, err := s.SetRepositoryAutoReview(ctx, f.org.ID, f.repo.ID, false); err != nil || got.AutoReview || !got.Enabled {
+		t.Fatalf("turning automatic reviews off = %+v, %v", got, err)
+	}
+
 	if _, err := s.SetRepositoryEnabled(ctx, f.org.ID, f.repo.ID, false); err != nil {
 		t.Fatal(err)
 	}
@@ -622,6 +676,9 @@ func TestSyncRepositoriesKeepsChoices(t *testing.T) {
 	}
 	if len(got) != 2 || got["alice/renamed"] != false || got["alice/new"] != true {
 		t.Errorf("after sync: %v", got)
+	}
+	if kept, err := s.GetRepository(ctx, f.org.ID, f.repo.ID); err != nil || kept.AutoReview {
+		t.Errorf("after a sync, automatic reviews = %+v, %v", kept, err)
 	}
 	if err := s.SyncRepositories(ctx, inst, nil, true); err != nil {
 		t.Fatal(err)
@@ -698,6 +755,20 @@ func TestRulesOrderAndReferences(t *testing.T) {
 	for _, r := range rules {
 		if r.PromptID != nil {
 			t.Errorf("rule %s still points at the deleted prompt", r.Name)
+		}
+	}
+}
+
+func TestModelCredentialAuthSchemes(t *testing.T) {
+	s := testStore(t)
+	ctx := AsSystem(context.Background())
+	_, org := signIn(t, s, "alice")
+	for _, scheme := range []string{AuthAPIKey, AuthBearer, AuthOAuthToken, "basic"} {
+		id, _ := s.NewID(ctx)
+		_, err := s.InsertModelCredential(ctx, &ModelCredential{ID: id, OrgID: org.ID, Name: scheme, Kind: ModelKindAnthropic,
+			AuthScheme: scheme, EncSecret: []byte("sealed"), SecretHint: "hint"})
+		if (err == nil) != (scheme != "basic") {
+			t.Errorf("storing a credential with scheme %q: %v", scheme, err)
 		}
 	}
 }
@@ -807,6 +878,14 @@ func TestManualRepositoriesAndPolling(t *testing.T) {
 	}
 	if !repo.Enabled || !repo.Manual() || repo.PolledAt != nil {
 		t.Errorf("imported repository = %+v", repo)
+	}
+	// Nothing reports a pull request of a repository added by hand, so it is
+	// never reviewed without being asked, whatever is stored.
+	if repo.AutoReview {
+		t.Error("a repository added by hand reports automatic reviews")
+	}
+	if got, err := s.SetRepositoryAutoReview(ctx, f.org.ID, repo.ID, true); err != nil || got.AutoReview {
+		t.Errorf("automatic reviews on a repository added by hand = %+v, %v", got, err)
 	}
 	if f.repo.Manual() {
 		t.Error("an app's repository reports as added by hand")

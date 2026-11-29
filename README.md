@@ -128,6 +128,10 @@ the running pod. `make kind-down` deletes the cluster.
    deliveries** on the GitHub Apps page, and a run appears under **Runs** with
    a live log. When it finishes, the review is on the pull request.
 
+To review only when asked, turn **Auto review** off for the repository. Pull
+requests are then reviewed when someone with write access comments `/review`,
+or from **Review a pull request** on **Runs**.
+
 A review needs an online runner in the same organization, on a machine where
 `claude` works. The harness may read the checkout and run read-only git
 commands; it runs the project's code only where deep dive is on (below). Draft pull requests
@@ -211,7 +215,8 @@ connecting an app; it seals the app's private key in the database.
   one, each runner uses whatever its machine is logged in to. With one, the
   organization supplies the endpoint and key, and its runners use that for the
   duration of a review. A rule can name a credential; otherwise the
-  organization's default applies.
+  organization's default applies. The key is an Anthropic API key, a gateway's
+  bearer token, or a Claude subscription token from `claude setup-token`.
 - **Settings** hold the organization's name, how many reviews run at once and
   how long a review may wait for a runner.
 
