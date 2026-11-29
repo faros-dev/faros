@@ -32,6 +32,7 @@ const GROUPS = [
 ];
 const SECTIONS = GROUPS.flatMap((g) => g.sections);
 const NEW_ORG = "__new__";
+const RAIL_POLL_MS = 10000;
 
 export function AppShell() {
   const params = useParams();
@@ -50,6 +51,17 @@ export function AppShell() {
   useEffect(() => {
     if (urlOrg && currentOrg?.slug) rememberOrg(currentOrg.slug);
   }, [urlOrg, currentOrg?.slug]);
+
+  // What the rail says next to Runners. A failed load only leaves the count
+  // out, so its error is not shown.
+  const activeSlug = currentOrg?.slug ?? "";
+  const runnersLoad = useLoad(
+    `rail-runners:${activeSlug}`,
+    async () => (activeSlug ? ((await api.listRunnersInfo(activeSlug)).runners ?? []) : []),
+    RAIL_POLL_MS,
+  );
+  const registered = (runnersLoad.data ?? []).filter((r) => r.status !== "STATUS_PENDING");
+  const online = registered.filter((r) => r.status === "STATUS_ONLINE").length;
 
   if (me.loading || orgsLoad.loading) {
     return (
@@ -102,27 +114,55 @@ export function AppShell() {
   return (
     <SessionContext.Provider value={{ user, orgs, reloadOrgs: orgsLoad.reload }}>
       <div className="shell">
-        <header className="topbar">
-          <Link to="/" className="brand">
-            reagent
-          </Link>
-          <label className="org-switcher">
-            <span className="visually-hidden">Organization</span>
-            <select
-              value={location.pathname === "/orgs/new" ? NEW_ORG : (currentOrg?.slug ?? "")}
-              onChange={(e) => switchOrg(e.target.value)}
-            >
-              {!currentOrg && location.pathname !== "/orgs/new" && <option value="">Select organization</option>}
-              {orgs.map((o) => (
-                <option key={o.id} value={o.slug}>
-                  {o.name || o.slug}
-                  {o.personal ? " (personal)" : ""}
-                </option>
-              ))}
-              <option value={NEW_ORG}>New organization…</option>
-            </select>
-          </label>
-          <span className="topbar-spacer" />
+        <aside className="rail">
+          <div className="rail-top">
+            <Link to="/" className="brand">
+              reagent
+            </Link>
+            <label className="org-switcher">
+              <span className="visually-hidden">Organization</span>
+              <select
+                value={location.pathname === "/orgs/new" ? NEW_ORG : (currentOrg?.slug ?? "")}
+                onChange={(e) => switchOrg(e.target.value)}
+              >
+                {!currentOrg && location.pathname !== "/orgs/new" && <option value="">Select organization</option>}
+                {orgs.map((o) => (
+                  <option key={o.id} value={o.slug}>
+                    {o.name || o.slug}
+                    {o.personal ? " (personal)" : ""}
+                  </option>
+                ))}
+                <option value={NEW_ORG}>New organization…</option>
+              </select>
+            </label>
+          </div>
+
+          <nav className="nav" aria-label="Organization">
+            {GROUPS.map((group) => (
+              <div key={group.label} className="nav-group" role="group" aria-label={group.label}>
+                <span className="nav-group-label" aria-hidden="true">
+                  {group.label}
+                </span>
+                {group.sections.map((s) =>
+                  orgPath ? (
+                    <NavLink key={s.path} to={`${orgPath}/${s.path}`}>
+                      {s.label}
+                      {s.path === "runners" && registered.length > 0 && (
+                        <span className="nav-count">
+                          {online} of {registered.length} online
+                        </span>
+                      )}
+                    </NavLink>
+                  ) : (
+                    <span key={s.path} className="nav-disabled">
+                      {s.label}
+                    </span>
+                  ),
+                )}
+              </div>
+            ))}
+          </nav>
+
           <details className="user-menu" key={location.key}>
             <summary>
               <Avatar url={user.avatarUrl} login={user.login} />
@@ -135,47 +175,24 @@ export function AppShell() {
               </button>
             </div>
           </details>
-        </header>
+        </aside>
 
-        <div className="body">
-          <nav className="sidebar" aria-label="Organization">
-            {GROUPS.map((group) => (
-              <div key={group.label} className="nav-group" role="group" aria-label={group.label}>
-                <span className="nav-group-label" aria-hidden="true">
-                  {group.label}
-                </span>
-                {group.sections.map((s) =>
-                  orgPath ? (
-                    <NavLink key={s.path} to={`${orgPath}/${s.path}`}>
-                      {s.label}
-                    </NavLink>
-                  ) : (
-                    <span key={s.path} className="nav-disabled">
-                      {s.label}
-                    </span>
-                  ),
-                )}
-              </div>
-            ))}
-          </nav>
-
-          <main className="content">
-            {signOutError && <ErrorBanner message={signOutError} />}
-            {urlOrg && !currentOrg ? (
-              <div className="empty">
-                <h1>Organization not found</h1>
-                <p className="muted">
-                  There is no organization <code>{urlOrg}</code>, or you are not a member of it.
-                </p>
-                <Link className="btn" to="/">
-                  Go to your organizations
-                </Link>
-              </div>
-            ) : (
-              <Outlet />
-            )}
-          </main>
-        </div>
+        <main className="content">
+          {signOutError && <ErrorBanner message={signOutError} />}
+          {urlOrg && !currentOrg ? (
+            <div className="empty">
+              <h1>Organization not found</h1>
+              <p className="muted">
+                There is no organization <code>{urlOrg}</code>, or you are not a member of it.
+              </p>
+              <Link className="btn" to="/">
+                Go to your organizations
+              </Link>
+            </div>
+          ) : (
+            <Outlet />
+          )}
+        </main>
       </div>
     </SessionContext.Provider>
   );
