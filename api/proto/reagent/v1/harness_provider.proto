@@ -85,7 +85,7 @@ message ModelCredential {
   string model = 6;
   // Last four characters of the secret, to tell credentials apart.
   string secret_hint = 7;
-  // The default is used by every review whose rule does not name a credential.
+  // The default is used by every review whose rule and runner name no credential.
   bool is_default = 8;
   google.protobuf.Timestamp created_at = 9;
   google.protobuf.Timestamp updated_at = 10;
@@ -93,6 +93,8 @@ message ModelCredential {
   google.protobuf.Timestamp last_used_at = 11;
   // Number of rules that name this credential.
   int32 rule_count = 12;
+  // Number of runners that name this credential.
+  int32 runner_count = 13;
 }
 
 message ListModelCredentialsRequest {
@@ -166,6 +168,10 @@ message Runner {
   // Off means the reviewer only reads the code. This runs the pull request's
   // code on the runner's machine.
   bool deep_dive = 14;
+  // The model credential this runner's reviews run on, unless the rule that
+  // decides a review names another. Empty means the organization's default,
+  // or the runner's own login when there is none.
+  string model_credential_id = 15;
 }
 
 message ListRunnersRequest {
@@ -189,6 +195,7 @@ message CreateRunnerRequest {
   int32 max_parallel = 4;
   reserved 5;
   bool deep_dive = 6;
+  string model_credential_id = 7;
 }
 
 message CreateRunnerResponse {
@@ -218,6 +225,8 @@ message UpdateRunnerRequest {
   reserved 6;
   // Replaces the runner's setting, like the other fields.
   bool deep_dive = 7;
+  // Empty clears it.
+  string model_credential_id = 8;
 }
 
 message GetRunnerRequest {

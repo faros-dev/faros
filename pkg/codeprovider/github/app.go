@@ -48,10 +48,62 @@ func init() {
 		if defaultPermissions[r.Name] != r.Level {
 			panic("github: RequiredPermissions and the manifest disagree on " + r.Name)
 		}
+		if permissionLabels[r.Name] == "" {
+			panic("github: no settings-page label for the permission " + r.Name)
+		}
 	}
 	if len(RequiredPermissions()) != len(defaultPermissions) || len(RequiredEvents()) != len(defaultEvents) {
 		panic("github: requirements and the manifest list different things")
 	}
+}
+
+// permissionLabels are the names GitHub's settings pages give the permissions,
+// which is what a person has to find there.
+var permissionLabels = map[string]string{
+	"metadata":      "Metadata",
+	"contents":      "Contents",
+	"actions":       "Actions",
+	"statuses":      "Commit statuses",
+	"pull_requests": "Pull requests",
+	"checks":        "Checks",
+	"issues":        "Issues",
+}
+
+// PermissionLabel is a permission's name on GitHub's settings pages.
+func PermissionLabel(name string) string {
+	if l, ok := permissionLabels[name]; ok {
+		return l
+	}
+	return name
+}
+
+// EventLabel is a webhook event's name on GitHub's settings pages.
+func EventLabel(name string) string {
+	switch name {
+	case "pull_request":
+		return "Pull request"
+	case "issue_comment":
+		return "Issue comment"
+	case "pull_request_review_comment":
+		return "Pull request review comment"
+	}
+	return name
+}
+
+// LevelLabel is an access level as GitHub's settings pages word it. An empty
+// level is no access.
+func LevelLabel(level string) string {
+	switch level {
+	case "":
+		return "No access"
+	case "read":
+		return "Read-only"
+	case "write":
+		return "Read and write"
+	case "admin":
+		return "Admin"
+	}
+	return level
 }
 
 var levels = map[string]int{"read": 1, "write": 2, "admin": 3}

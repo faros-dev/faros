@@ -113,6 +113,7 @@ func runnerPB(r *store.Runner) *reagentv1.Runner {
 		Harnesses:             r.Harnesses,
 		Version:               r.Version,
 		DeepDive:              r.DeepDive,
+		ModelCredentialId:     deref(r.ModelCredentialID),
 		LastSeenAt:            tsPtr(r.LastSeenAt),
 		CreatedAt:             ts(r.CreatedAt),
 		RegistrationExpiresAt: tsPtr(r.RegistrationExpiresAt),
@@ -504,7 +505,11 @@ func (p *providerService) CreateRunner(ctx context.Context, req *reagentv1.Creat
 	if err != nil {
 		return nil, err
 	}
-	r, token, err := p.s.store.CreateRunner(ctx, org.ID, name, labels, maxParallel, req.GetDeepDive(), registrationTokenTTL)
+	cred, err := p.runnerModelCredential(ctx, org.ID, req.GetModelCredentialId())
+	if err != nil {
+		return nil, err
+	}
+	r, token, err := p.s.store.CreateRunner(ctx, org.ID, name, labels, maxParallel, req.GetDeepDive(), cred, registrationTokenTTL)
 	if errors.Is(err, store.ErrConflict) {
 		return nil, status.Errorf(codes.AlreadyExists, "a runner named %q already exists in %s", name, org.Slug)
 	}
@@ -512,6 +517,20 @@ func (p *providerService) CreateRunner(ctx context.Context, req *reagentv1.Creat
 		return nil, err
 	}
 	return &reagentv1.CreateRunnerResponse{Runner: runnerPB(r), RegistrationToken: token, StartCommand: p.startCommand(token), AgentInstallCommand: p.agentInstallCommand(token), ServiceInstallCommand: p.serviceInstallCommand(token), InstallCommand: p.s.cliInstallCommand()}, nil
+}
+
+// runnerModelCredential checks the credential named for a runner. Empty means
+// none, which leaves the runner on the organization's default.
+func (p *providerService) runnerModelCredential(ctx context.Context, orgID, id string) (*string, error) {
+	if id == "" {
+		return nil, nil
+	}
+	if _, err := p.s.store.GetModelCredential(ctx, orgID, id); errors.Is(err, store.ErrNotFound) {
+		return nil, status.Error(codes.InvalidArgument, "the selected model credential does not exist")
+	} else if err != nil {
+		return nil, err
+	}
+	return &id, nil
 }
 
 // runnerSettings validates what a user may set on a runner.
@@ -554,7 +573,11 @@ func (p *providerService) UpdateRunner(ctx context.Context, req *reagentv1.Updat
 	if err != nil {
 		return nil, err
 	}
-	r, err := p.s.store.UpdateRunner(ctx, org.ID, req.GetId(), name, labels, maxParallel, req.GetDeepDive())
+	cred, err := p.runnerModelCredential(ctx, org.ID, req.GetModelCredentialId())
+	if err != nil {
+		return nil, err
+	}
+	r, err := p.s.store.UpdateRunner(ctx, org.ID, req.GetId(), name, labels, maxParallel, req.GetDeepDive(), cred)
 	if errors.Is(err, store.ErrConflict) {
 		return nil, status.Errorf(codes.AlreadyExists, "a runner named %q already exists in %s", name, org.Slug)
 	}

@@ -214,8 +214,9 @@ connecting an app; it seals the app's private key in the database.
 - **Model credentials** decide which model account reviews run on. Without
   one, each runner uses whatever its machine is logged in to. With one, the
   organization supplies the endpoint and key, and its runners use that for the
-  duration of a review. A rule can name a credential; otherwise the
-  organization's default applies. The key is an Anthropic API key, a gateway's
+  duration of a review. The organization's default applies unless the runner
+  that takes the review names a credential, and a rule's credential beats
+  both. The key is an Anthropic API key, a gateway's
   bearer token, or a Claude subscription token from `claude setup-token`.
 - **Settings** hold the organization's name, how many reviews run at once and
   how long a review may wait for a runner.

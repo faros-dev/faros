@@ -104,9 +104,12 @@ type Run struct {
 	// which case ModelCredentialName is still set.
 	ModelCredentialID   *string
 	ModelCredentialName string
-	CreatedAt           time.Time
-	StartedAt           *time.Time
-	FinishedAt          *time.Time
+	// ModelCredentialSource says where the credential came from; see the
+	// Credential* constants.
+	ModelCredentialSource string
+	CreatedAt             time.Time
+	StartedAt             *time.Time
+	FinishedAt            *time.Time
 }
 
 // Active reports whether the run is still waiting or in progress.
@@ -118,7 +121,8 @@ const runCols = `u.id, u.org_id, u.repository_id, p.full_name, u.pr_number, u.pr
 	(SELECT count(*) FROM findings f WHERE f.run_id=u.id), u.rule_name, u.prompt_name, u.prompt_version,
 	u.skill_names, u.runner_labels, u.skills, u.model_credential_id, u.model_credential_name,
 	u.created_at, u.started_at, u.finished_at, u.kind, u.thread_comment_id, u.reply_comment_id,
-	u.conversation, u.owned_pr_id, u.asked_by, u.picked_runner_ids::text[], u.picked_runner_names`
+	u.conversation, u.owned_pr_id, u.asked_by, u.picked_runner_ids::text[], u.picked_runner_names,
+	u.model_credential_source`
 
 const runFrom = ` FROM runs u JOIN repositories p ON p.id=u.repository_id `
 
@@ -130,7 +134,8 @@ func scanRun(row pgx.Row) (*Run, error) {
 		&r.PromptName, &r.PromptVersion, &r.SkillNames, &r.RunnerLabels, &r.Skills, &r.ModelCredentialID,
 		&r.ModelCredentialName, &r.CreatedAt,
 		&r.StartedAt, &r.FinishedAt, &r.Kind, &r.ThreadCommentID, &r.ReplyCommentID,
-		&r.Conversation, &r.OwnedPRID, &r.AskedBy, &r.PickedRunnerIDs, &r.PickedRunnerNames); err != nil {
+		&r.Conversation, &r.OwnedPRID, &r.AskedBy, &r.PickedRunnerIDs, &r.PickedRunnerNames,
+		&r.ModelCredentialSource); err != nil {
 		return nil, mapErr(err)
 	}
 	return &r, nil
@@ -177,6 +182,8 @@ type NewRun struct {
 	// ModelCredentialID is nil for the runner's own login.
 	ModelCredentialID   *string
 	ModelCredentialName string
+	// CredentialRule or CredentialDefault, or empty without a credential.
+	ModelCredentialSource string
 }
 
 // QueueRun queues a review and retires whatever was still active for the same
@@ -233,14 +240,15 @@ func (s *Store) QueueRun(ctx context.Context, n NewRun) (run *Run, created bool,
 			INSERT INTO runs (org_id, repository_id, pr_number, pr_title, pr_url, head_sha, base_sha, head_ref, base_ref,
 				trigger, harness, prompt, status_detail, rule_name, prompt_name, prompt_version, skill_names,
 				runner_labels, skills, model_credential_id, model_credential_name, kind, thread_comment_id,
-				reply_comment_id, conversation, owned_pr_id, asked_by, picked_runner_ids, picked_runner_names)
+				reply_comment_id, conversation, owned_pr_id, asked_by, picked_runner_ids, picked_runner_names,
+				model_credential_source)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'waiting for a runner',$13,$14,$15,$16,$17,$18,$19,$20,
-				$21,$22,$23,$24,$25,$26,$27::uuid[],$28) RETURNING id`,
+				$21,$22,$23,$24,$25,$26,$27::uuid[],$28,$29) RETURNING id`,
 			n.OrgID, n.RepositoryID, n.PRNumber, n.PRTitle, n.PRURL, n.HeadSHA, n.BaseSHA, n.HeadRef, n.BaseRef,
 			n.Trigger, n.Harness, n.Prompt, n.RuleName, n.PromptName, n.PromptVersion, skillNames(n.Skills),
 			nonNil(n.RunnerLabels), nonNilSkills(n.Skills), n.ModelCredentialID, n.ModelCredentialName,
 			n.Kind, n.ThreadCommentID, n.ReplyCommentID, n.Conversation, n.OwnedPRID, n.AskedBy,
-			nonNil(n.PickedRunnerIDs), nonNil(n.PickedRunnerNames)).Scan(&id); err != nil {
+			nonNil(n.PickedRunnerIDs), nonNil(n.PickedRunnerNames), n.ModelCredentialSource).Scan(&id); err != nil {
 			return mapErr(err)
 		}
 		created = true
@@ -354,6 +362,23 @@ func (s *Store) RequeueRun(ctx context.Context, id, reason string) (string, erro
 		return "", nil
 	}
 	return status, mapErr(err)
+}
+
+// Where a run's model credential came from. A rule's credential stays with
+// the run; the other two give way to the credential of the runner that takes
+// the run.
+const (
+	CredentialRule    = "rule"
+	CredentialDefault = "default"
+	CredentialRunner  = "runner"
+)
+
+// SetRunModelCredential records the credential a run uses on the runner that
+// took it. A nil id with an empty name means the runner's own login.
+func (s *Store) SetRunModelCredential(ctx context.Context, runID string, id *string, name, source string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE runs SET model_credential_id=$2, model_credential_name=$3,
+		model_credential_source=$4 WHERE id=$1`, runID, id, name, source)
+	return mapErr(err)
 }
 
 // RequeueOrphanedRuns requeues every running run. Called at startup: a run

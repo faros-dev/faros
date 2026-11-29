@@ -164,7 +164,7 @@ func (f *polledRepository) claim(t *testing.T, id string) *store.Run {
 		t.Fatal(err)
 	}
 	if len(runners) == 0 {
-		_, token, err := f.s.store.CreateRunner(ctx, f.org.ID, "runner", nil, 8, false, time.Hour)
+		_, token, err := f.s.store.CreateRunner(ctx, f.org.ID, "runner", nil, 8, false, nil, time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}

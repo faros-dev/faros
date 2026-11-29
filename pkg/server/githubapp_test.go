@@ -32,6 +32,24 @@ func TestPermissionChecks(t *testing.T) {
 	}
 }
 
+func TestPermissionProblem(t *testing.T) {
+	checks, _ := permissionChecks(map[string]string{"contents": "read"})
+	got := map[string]string{}
+	for _, c := range checks {
+		if !c.Ok {
+			got[c.Name] = permissionProblem(c)
+		}
+	}
+	for name, want := range map[string]string{
+		"contents": "Under **Repository permissions**, change **Contents** from **Read-only** to **Read and write**. Needed for ",
+		"statuses": "Under **Repository permissions**, change **Commit statuses** from **No access** to **Read-only**. Needed for ",
+	} {
+		if !strings.HasPrefix(got[name], want) {
+			t.Errorf("%s: %q", name, got[name])
+		}
+	}
+}
+
 func TestGitHubBaseURL(t *testing.T) {
 	s := &Server{log: slog.Default()}
 	for raw, want := range map[string]string{

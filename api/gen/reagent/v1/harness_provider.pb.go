@@ -199,14 +199,16 @@ type ModelCredential struct {
 	Model string `protobuf:"bytes,6,opt,name=model,proto3" json:"model,omitempty"`
 	// Last four characters of the secret, to tell credentials apart.
 	SecretHint string `protobuf:"bytes,7,opt,name=secret_hint,json=secretHint,proto3" json:"secret_hint,omitempty"`
-	// The default is used by every review whose rule does not name a credential.
+	// The default is used by every review whose rule and runner name no credential.
 	IsDefault bool                   `protobuf:"varint,8,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
 	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	UpdatedAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	// When a review last used it.
 	LastUsedAt *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=last_used_at,json=lastUsedAt,proto3" json:"last_used_at,omitempty"`
 	// Number of rules that name this credential.
-	RuleCount     int32 `protobuf:"varint,12,opt,name=rule_count,json=ruleCount,proto3" json:"rule_count,omitempty"`
+	RuleCount int32 `protobuf:"varint,12,opt,name=rule_count,json=ruleCount,proto3" json:"rule_count,omitempty"`
+	// Number of runners that name this credential.
+	RunnerCount   int32 `protobuf:"varint,13,opt,name=runner_count,json=runnerCount,proto3" json:"runner_count,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -321,6 +323,13 @@ func (x *ModelCredential) GetLastUsedAt() *timestamppb.Timestamp {
 func (x *ModelCredential) GetRuleCount() int32 {
 	if x != nil {
 		return x.RuleCount
+	}
+	return 0
+}
+
+func (x *ModelCredential) GetRunnerCount() int32 {
+	if x != nil {
+		return x.RunnerCount
 	}
 	return 0
 }
@@ -726,9 +735,13 @@ type Runner struct {
 	// the project, run its tests, write throwaway tests to confirm a suspicion.
 	// Off means the reviewer only reads the code. This runs the pull request's
 	// code on the runner's machine.
-	DeepDive      bool `protobuf:"varint,14,opt,name=deep_dive,json=deepDive,proto3" json:"deep_dive,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	DeepDive bool `protobuf:"varint,14,opt,name=deep_dive,json=deepDive,proto3" json:"deep_dive,omitempty"`
+	// The model credential this runner's reviews run on, unless the rule that
+	// decides a review names another. Empty means the organization's default,
+	// or the runner's own login when there is none.
+	ModelCredentialId string `protobuf:"bytes,15,opt,name=model_credential_id,json=modelCredentialId,proto3" json:"model_credential_id,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Runner) Reset() {
@@ -852,6 +865,13 @@ func (x *Runner) GetDeepDive() bool {
 	return false
 }
 
+func (x *Runner) GetModelCredentialId() string {
+	if x != nil {
+		return x.ModelCredentialId
+	}
+	return ""
+}
+
 type ListRunnersRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Org           string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
@@ -966,10 +986,11 @@ type CreateRunnerRequest struct {
 	Name   string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	Labels []string               `protobuf:"bytes,3,rep,name=labels,proto3" json:"labels,omitempty"`
 	// Defaults to 1.
-	MaxParallel   int32 `protobuf:"varint,4,opt,name=max_parallel,json=maxParallel,proto3" json:"max_parallel,omitempty"`
-	DeepDive      bool  `protobuf:"varint,6,opt,name=deep_dive,json=deepDive,proto3" json:"deep_dive,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	MaxParallel       int32  `protobuf:"varint,4,opt,name=max_parallel,json=maxParallel,proto3" json:"max_parallel,omitempty"`
+	DeepDive          bool   `protobuf:"varint,6,opt,name=deep_dive,json=deepDive,proto3" json:"deep_dive,omitempty"`
+	ModelCredentialId string `protobuf:"bytes,7,opt,name=model_credential_id,json=modelCredentialId,proto3" json:"model_credential_id,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *CreateRunnerRequest) Reset() {
@@ -1035,6 +1056,13 @@ func (x *CreateRunnerRequest) GetDeepDive() bool {
 		return x.DeepDive
 	}
 	return false
+}
+
+func (x *CreateRunnerRequest) GetModelCredentialId() string {
+	if x != nil {
+		return x.ModelCredentialId
+	}
+	return ""
 }
 
 type CreateRunnerResponse struct {
@@ -1138,9 +1166,11 @@ type UpdateRunnerRequest struct {
 	Labels      []string               `protobuf:"bytes,4,rep,name=labels,proto3" json:"labels,omitempty"`
 	MaxParallel int32                  `protobuf:"varint,5,opt,name=max_parallel,json=maxParallel,proto3" json:"max_parallel,omitempty"`
 	// Replaces the runner's setting, like the other fields.
-	DeepDive      bool `protobuf:"varint,7,opt,name=deep_dive,json=deepDive,proto3" json:"deep_dive,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	DeepDive bool `protobuf:"varint,7,opt,name=deep_dive,json=deepDive,proto3" json:"deep_dive,omitempty"`
+	// Empty clears it.
+	ModelCredentialId string `protobuf:"bytes,8,opt,name=model_credential_id,json=modelCredentialId,proto3" json:"model_credential_id,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *UpdateRunnerRequest) Reset() {
@@ -1213,6 +1243,13 @@ func (x *UpdateRunnerRequest) GetDeepDive() bool {
 		return x.DeepDive
 	}
 	return false
+}
+
+func (x *UpdateRunnerRequest) GetModelCredentialId() string {
+	if x != nil {
+		return x.ModelCredentialId
+	}
+	return ""
 }
 
 type GetRunnerRequest struct {
@@ -1412,7 +1449,7 @@ var File_reagent_v1_harness_provider_proto protoreflect.FileDescriptor
 const file_reagent_v1_harness_provider_proto_rawDesc = "" +
 	"\n" +
 	"!reagent/v1/harness_provider.proto\x12\n" +
-	"reagent.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa3\x05\n" +
+	"reagent.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc6\x05\n" +
 	"\x0fModelCredential\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x124\n" +
@@ -1433,7 +1470,8 @@ const file_reagent_v1_harness_provider_proto_rawDesc = "" +
 	"\flast_used_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"lastUsedAt\x12\x1d\n" +
 	"\n" +
-	"rule_count\x18\f \x01(\x05R\truleCount\"0\n" +
+	"rule_count\x18\f \x01(\x05R\truleCount\x12!\n" +
+	"\frunner_count\x18\r \x01(\x05R\vrunnerCount\"0\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eKIND_ANTHROPIC\x10\x01\"w\n" +
@@ -1472,7 +1510,7 @@ const file_reagent_v1_harness_provider_proto_rawDesc = "" +
 	"\x1cDeleteModelCredentialRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"\x1f\n" +
-	"\x1dDeleteModelCredentialResponse\"\xe8\x04\n" +
+	"\x1dDeleteModelCredentialResponse\"\x98\x05\n" +
 	"\x06Runner\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
@@ -1489,7 +1527,8 @@ const file_reagent_v1_harness_provider_proto_rawDesc = "" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12R\n" +
 	"\x17registration_expires_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\x15registrationExpiresAt\x12+\n" +
 	"\x11upgrade_available\x18\r \x01(\bR\x10upgradeAvailable\x12\x1b\n" +
-	"\tdeep_dive\x18\x0e \x01(\bR\bdeepDive\"[\n" +
+	"\tdeep_dive\x18\x0e \x01(\bR\bdeepDive\x12.\n" +
+	"\x13model_credential_id\x18\x0f \x01(\tR\x11modelCredentialId\"[\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eSTATUS_PENDING\x10\x01\x12\x11\n" +
@@ -1500,27 +1539,29 @@ const file_reagent_v1_harness_provider_proto_rawDesc = "" +
 	"\x13ListRunnersResponse\x12,\n" +
 	"\arunners\x18\x01 \x03(\v2\x12.reagent.v1.RunnerR\arunners\x12%\n" +
 	"\x0eserver_version\x18\x02 \x01(\tR\rserverVersion\x12'\n" +
-	"\x0fupgrade_command\x18\x03 \x01(\tR\x0eupgradeCommand\"\x99\x01\n" +
+	"\x0fupgrade_command\x18\x03 \x01(\tR\x0eupgradeCommand\"\xc9\x01\n" +
 	"\x13CreateRunnerRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
 	"\x06labels\x18\x03 \x03(\tR\x06labels\x12!\n" +
 	"\fmax_parallel\x18\x04 \x01(\x05R\vmaxParallel\x12\x1b\n" +
-	"\tdeep_dive\x18\x06 \x01(\bR\bdeepDiveJ\x04\b\x05\x10\x06\"\xab\x02\n" +
+	"\tdeep_dive\x18\x06 \x01(\bR\bdeepDive\x12.\n" +
+	"\x13model_credential_id\x18\a \x01(\tR\x11modelCredentialIdJ\x04\b\x05\x10\x06\"\xab\x02\n" +
 	"\x14CreateRunnerResponse\x12*\n" +
 	"\x06runner\x18\x01 \x01(\v2\x12.reagent.v1.RunnerR\x06runner\x12-\n" +
 	"\x12registration_token\x18\x02 \x01(\tR\x11registrationToken\x12#\n" +
 	"\rstart_command\x18\x03 \x01(\tR\fstartCommand\x122\n" +
 	"\x15agent_install_command\x18\x04 \x01(\tR\x13agentInstallCommand\x126\n" +
 	"\x17service_install_command\x18\x05 \x01(\tR\x15serviceInstallCommand\x12'\n" +
-	"\x0finstall_command\x18\x06 \x01(\tR\x0einstallCommand\"\xa9\x01\n" +
+	"\x0finstall_command\x18\x06 \x01(\tR\x0einstallCommand\"\xd9\x01\n" +
 	"\x13UpdateRunnerRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x16\n" +
 	"\x06labels\x18\x04 \x03(\tR\x06labels\x12!\n" +
 	"\fmax_parallel\x18\x05 \x01(\x05R\vmaxParallel\x12\x1b\n" +
-	"\tdeep_dive\x18\a \x01(\bR\bdeepDiveJ\x04\b\x06\x10\a\"4\n" +
+	"\tdeep_dive\x18\a \x01(\bR\bdeepDive\x12.\n" +
+	"\x13model_credential_id\x18\b \x01(\tR\x11modelCredentialIdJ\x04\b\x06\x10\a\"4\n" +
 	"\x10GetRunnerRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"@\n" +

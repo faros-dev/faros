@@ -60,6 +60,8 @@ type runConfig struct {
 	// ModelCredentialID is nil for the runner's own login.
 	ModelCredentialID   *string
 	ModelCredentialName string
+	// ModelCredentialSource is store.CredentialRule or store.CredentialDefault.
+	ModelCredentialSource string
 }
 
 func defaultRunConfig() *runConfig {
@@ -185,20 +187,23 @@ func (s *Server) resolveConfig(ctx context.Context, t *store.RepositoryTarget, p
 		}
 	}
 	// Model: the rule's credential, else the org's default, else whatever the
-	// runner is logged in to.
+	// runner is logged in to. A credential set on the runner that takes the
+	// run replaces the default, not the rule's; see runnerCredential.
 	var cred *store.ModelCredential
+	source := store.CredentialRule
 	if matched != nil && !matched.Skip && matched.ModelCredentialID != nil {
 		if cred, err = s.store.GetModelCredential(ctx, t.Repository.OrgID, *matched.ModelCredentialID); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return nil, "", err
 		}
 	}
 	if cred == nil {
+		source = store.CredentialDefault
 		if cred, err = s.store.DefaultModelCredential(ctx, t.Repository.OrgID); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return nil, "", err
 		}
 	}
 	if cred != nil {
-		cfg.ModelCredentialID, cfg.ModelCredentialName = &cred.ID, cred.Name
+		cfg.ModelCredentialID, cfg.ModelCredentialName, cfg.ModelCredentialSource = &cred.ID, cred.Name, source
 	}
 
 	if skip == "" && pr.Draft && !reviewDrafts {

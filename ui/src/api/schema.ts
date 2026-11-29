@@ -352,6 +352,7 @@ export interface HarnessProviderServiceCreateRunnerBody {
    */
   maxParallel?: number;
   deepDive?: boolean;
+  modelCredentialId?: string;
 }
 
 export type HarnessProviderServiceRegenerateRunnerTokenBody = object;
@@ -379,6 +380,8 @@ export interface HarnessProviderServiceUpdateRunnerBody {
   maxParallel?: number;
   /** Replaces the runner's setting, like the other fields. */
   deepDive?: boolean;
+  /** Empty clears it. */
+  modelCredentialId?: string;
 }
 
 export interface OrgServiceAddMemberBody {
@@ -835,7 +838,7 @@ export interface V1ModelCredential {
   model?: string;
   /** Last four characters of the secret, to tell credentials apart. */
   secretHint?: string;
-  /** The default is used by every review whose rule does not name a credential. */
+  /** The default is used by every review whose rule and runner name no credential. */
   isDefault?: boolean;
   /** @format date-time */
   createdAt?: string;
@@ -851,6 +854,11 @@ export interface V1ModelCredential {
    * @format int32
    */
   ruleCount?: number;
+  /**
+   * Number of runners that name this credential.
+   * @format int32
+   */
+  runnerCount?: number;
 }
 
 export interface V1Org {
@@ -1242,6 +1250,12 @@ export interface V1Runner {
    * code on the runner's machine.
    */
   deepDive?: boolean;
+  /**
+   * The model credential this runner's reviews run on, unless the rule that
+   * decides a review names another. Empty means the organization's default,
+   * or the runner's own login when there is none.
+   */
+  modelCredentialId?: string;
 }
 
 /**

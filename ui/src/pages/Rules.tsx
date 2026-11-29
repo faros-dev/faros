@@ -306,8 +306,8 @@ function RuleForm({
               <select value={credentialMissing ? "" : credentialId} onChange={(e) => setCredentialId(e.target.value)}>
                 <option value="">
                   {defaultCredential
-                    ? `Organization default (${defaultCredential.name})`
-                    : "Organization default / runner's own login"}
+                    ? `The runner's, else the organization default (${defaultCredential.name})`
+                    : "The runner's credential or its own login"}
                 </option>
                 {credentials.map((c) => (
                   <option key={c.id} value={c.id}>

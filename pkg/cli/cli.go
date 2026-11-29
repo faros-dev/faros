@@ -910,7 +910,7 @@ Whether the server sees the runner as online is on the Runners page.`,
 					continue
 				}
 				// The API replaces every field, so start from what is there.
-				req := &reagentv1.UpdateRunnerRequest{Org: org, Id: r.GetId(), Name: r.GetName(), Labels: r.GetLabels(), MaxParallel: r.GetMaxParallel(), DeepDive: r.GetDeepDive()}
+				req := &reagentv1.UpdateRunnerRequest{Org: org, Id: r.GetId(), Name: r.GetName(), Labels: r.GetLabels(), MaxParallel: r.GetMaxParallel(), DeepDive: r.GetDeepDive(), ModelCredentialId: r.GetModelCredentialId()}
 				if flags.Changed("name") {
 					req.Name = newName
 				}

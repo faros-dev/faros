@@ -2888,6 +2888,9 @@
         },
         "deepDive": {
           "type": "boolean"
+        },
+        "modelCredentialId": {
+          "type": "string"
         }
       }
     },
@@ -2937,6 +2940,10 @@
         "deepDive": {
           "type": "boolean",
           "description": "Replaces the runner's setting, like the other fields."
+        },
+        "modelCredentialId": {
+          "type": "string",
+          "description": "Empty clears it."
         }
       }
     },
@@ -3809,7 +3816,7 @@
         },
         "isDefault": {
           "type": "boolean",
-          "description": "The default is used by every review whose rule does not name a credential."
+          "description": "The default is used by every review whose rule and runner name no credential."
         },
         "createdAt": {
           "type": "string",
@@ -3828,6 +3835,11 @@
           "type": "integer",
           "format": "int32",
           "description": "Number of rules that name this credential."
+        },
+        "runnerCount": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Number of runners that name this credential."
         }
       },
       "description": "Where a harness gets its model from when the organization does not want to\nrely on whatever each runner machine is logged in to: an API endpoint and a\nsecret. The secret is write-only: it can be set and replaced, never read.\n\nA credential is sent to the organization's own runners for the duration of a\nreview. It is not used by the server itself."
@@ -4504,6 +4516,10 @@
         "deepDive": {
           "type": "boolean",
           "description": "Lets the reviewer run commands in the checkout, inside a sandbox: build\nthe project, run its tests, write throwaway tests to confirm a suspicion.\nOff means the reviewer only reads the code. This runs the pull request's\ncode on the runner's machine."
+        },
+        "modelCredentialId": {
+          "type": "string",
+          "description": "The model credential this runner's reviews run on, unless the rule that\ndecides a review names another. Empty means the organization's default,\nor the runner's own login when there is none."
         }
       }
     },

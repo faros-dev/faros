@@ -261,6 +261,14 @@ func permissionChecks(granted map[string]string) (checks []*reagentv1.Permission
 	return checks, missing
 }
 
+// permissionProblem says what to change on GitHub for a permission the app
+// lacks, in the words of GitHub's settings page. What is between ** is what
+// the reader has to find or pick there, and the UI sets it in bold.
+func permissionProblem(p *reagentv1.PermissionCheck) string {
+	return fmt.Sprintf("Under **Repository permissions**, change **%s** from **%s** to **%s**. Needed for %s.",
+		gh.PermissionLabel(p.Name), gh.LevelLabel(p.Granted), gh.LevelLabel(p.Required), p.Purpose)
+}
+
 // githubRequirements is what an existing app has to be set to before its
 // credentials are pasted here.
 func (s *Server) githubRequirements() *reagentv1.GitHubAppRequirements {
@@ -308,12 +316,8 @@ func (c *codeProviderService) CheckConnection(ctx context.Context, req *reagentv
 	var missing []string
 	check.Permissions, missing = permissionChecks(info.Permissions)
 	for _, p := range check.Permissions {
-		switch {
-		case p.Ok:
-		case p.Granted == "":
-			problem("The app does not have the %s permission (%s), needed for %s.", p.Name, p.Required, p.Purpose)
-		default:
-			problem("The app has %s: %s but needs %s, for %s.", p.Name, p.Granted, p.Required, p.Purpose)
+		if !p.Ok {
+			check.Problems = append(check.Problems, permissionProblem(p))
 		}
 	}
 
@@ -339,7 +343,7 @@ func (c *codeProviderService) CheckConnection(ctx context.Context, req *reagentv
 		}
 		for _, e := range check.Events {
 			if !e.Subscribed {
-				problem("The app is not subscribed to the %s event, needed for %s.", e.Name, e.Purpose)
+				problem("Under **Subscribe to events**, tick **%s**. Needed for %s.", gh.EventLabel(e.Name), e.Purpose)
 			}
 		}
 	}
@@ -369,11 +373,22 @@ func (c *codeProviderService) CheckConnection(ctx context.Context, req *reagentv
 		var lacking []string
 		ic.Permissions, lacking = permissionChecks(remote.Permissions)
 		ic.Ok = len(lacking) == 0
-		// Only what the app itself has can be accepted; anything else is
-		// already reported against the app.
-		if !ic.Ok && len(missing) == 0 {
-			problem("%s has not accepted the app's current permissions (missing %s). An owner of that account has to approve them on GitHub.",
-				inst.AccountName, strings.Join(lacking, ", "))
+		switch {
+		case ic.Ok:
+		case len(missing) > 0:
+			// Only what the app itself has can be accepted, so this comes
+			// second: say so, or the step is a surprise after the first.
+			problem("After you save those, an owner of **%s** has to accept the new permissions on GitHub: use **Review permissions for %s** below. Until then nothing changes for that account.",
+				inst.AccountName, inst.AccountName)
+		default:
+			var want []string
+			for _, p := range ic.Permissions {
+				if !p.Ok {
+					want = append(want, fmt.Sprintf("**%s: %s**", gh.PermissionLabel(p.Name), gh.LevelLabel(p.Required)))
+				}
+			}
+			problem("The app asks for %s, but **%s** has not accepted that yet. An owner of that account has to accept it on GitHub: use **Review permissions for %s** below.",
+				strings.Join(want, ", "), inst.AccountName, inst.AccountName)
 		}
 	}
 	check.Ok = len(check.Problems) == 0

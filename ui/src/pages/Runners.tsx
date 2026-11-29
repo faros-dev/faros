@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from "react";
-import { api, type CreateRunnerResponse, type Runner, type RunnerStatus } from "../api";
+import { api, type CreateRunnerResponse, type ModelCredential, type Runner, type RunnerStatus } from "../api";
 import { errorMessage } from "../api/client";
 import { useTableFilter } from "../components/filter";
 import { ConfirmButton, CopyBlock, ErrorBanner, Loading, PageHeader } from "../components/ui";
@@ -247,12 +247,14 @@ function Troubleshooting() {
 function RunnerForm({
   org,
   runner,
+  credentials,
   onCreated,
   onSaved,
   onCancel,
 }: {
   org: string;
   runner?: Runner;
+  credentials: ModelCredential[];
   onCreated: (res: CreateRunnerResponse) => void;
   onSaved: () => void;
   onCancel: () => void;
@@ -261,6 +263,8 @@ function RunnerForm({
   const [labels, setLabels] = useState((runner?.labels ?? []).join(", "));
   const [maxParallel, setMaxParallel] = useState(runner?.maxParallel ?? 1);
   const [deepDive, setDeepDive] = useState(runner?.deepDive ?? false);
+  const [credentialId, setCredentialId] = useState(runner?.modelCredentialId ?? "");
+  const defaultCredential = credentials.find((c) => c.isDefault);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -270,7 +274,7 @@ function RunnerForm({
     setError(undefined);
     try {
       const parsed = [...new Set(labels.split(",").map((l) => l.trim()).filter(Boolean))];
-      const body = { name: name.trim(), labels: parsed, maxParallel, deepDive };
+      const body = { name: name.trim(), labels: parsed, maxParallel, deepDive, modelCredentialId: credentialId };
       if (runner?.id) {
         await api.updateRunner(org, runner.id, body);
         onSaved();
@@ -313,6 +317,22 @@ function RunnerForm({
         />
         <span className="field-hint">1 means one review at a time.</span>
       </label>
+      {(credentials.length > 0 || credentialId) && (
+        <label className="field">
+          <span className="field-label">Model credential</span>
+          <select value={credentialId} onChange={(e) => setCredentialId(e.target.value)}>
+            <option value="">
+              {defaultCredential ? `Organization default (${defaultCredential.name})` : "Runner's own login"}
+            </option>
+            {credentials.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <span className="field-hint">Used for reviews on this runner, unless the rule names a credential.</span>
+        </label>
+      )}
       <label className="deep-dive">
         <span>
           <span className="deep-dive-title">Deep dive</span>
@@ -338,6 +358,8 @@ export function Runners() {
   const org = useOrg();
   const canManage = org.role === "ROLE_OWNER" || org.role === "ROLE_ADMIN";
   const runners = useLoad(`runners:${org.slug}`, () => api.listRunnersInfo(org.slug), 3000);
+  const credentials = useLoad(`model-credentials:${org.slug}`, () => api.listModelCredentials(org.slug));
+  const credentialList = credentials.data ?? [];
 
   // Keyed by org so a token is never shown under a different organization.
   const [creating, setCreating] = useState<string>();
@@ -437,13 +459,14 @@ export function Runners() {
       {runners.error && <ErrorBanner message={runners.error} onRetry={() => void runners.reload()} />}
 
       {showForm && (
-        <RunnerForm org={org.slug} onCreated={showToken} onSaved={() => undefined} onCancel={() => setCreating(undefined)} />
+        <RunnerForm org={org.slug} credentials={credentialList} onCreated={showToken} onSaved={() => undefined} onCancel={() => setCreating(undefined)} />
       )}
       {editingRunner && (
         <RunnerForm
           key={editingRunner.id}
           org={org.slug}
           runner={editingRunner}
+          credentials={credentialList}
           onCreated={() => undefined}
           onSaved={() => {
             setEditState(undefined);
@@ -492,6 +515,7 @@ export function Runners() {
                       <th scope="col">Harnesses</th>
                       <th scope="col">Labels</th>
                       <th scope="col">Review</th>
+                      <th scope="col">Model</th>
                       <th scope="col" className="num">
                         Max parallel
                       </th>
@@ -524,6 +548,13 @@ export function Runners() {
                           <Chips values={r.labels} />
                         </td>
                         <td>{r.deepDive ? "Deep dive" : <span className="muted">Reads only</span>}</td>
+                        <td>
+                          {r.modelCredentialId ? (
+                            (credentialList.find((c) => c.id === r.modelCredentialId)?.name ?? "Its own credential")
+                          ) : (
+                            <span className="muted">Default</span>
+                          )}
+                        </td>
                         <td className="num">{r.maxParallel ?? 1}</td>
                         <td title={formatDateTime(r.lastSeenAt, "")}>
                           {r.status === "STATUS_ONLINE" ? "now" : timeAgo(r.lastSeenAt)}
