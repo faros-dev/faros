@@ -69,7 +69,7 @@ func isolation(t *testing.T, s *Store) {
 	alice, bob := newFixture(t, s, "alice"), newFixture(t, s, "bob")
 	asAlice, asBob := WithOrg(sys, alice.org.ID), WithOrg(sys, bob.org.ID)
 
-	runner, _, err := s.CreateRunner(asAlice, alice.org.ID, "laptop", nil, 1, false, time.Hour)
+	runner, _, err := s.CreateRunner(asAlice, alice.org.ID, "laptop", nil, 1, false, nil, time.Hour)
 	if err != nil {
 		t.Fatalf("create a runner in the organization's own scope: %v", err)
 	}
@@ -89,7 +89,7 @@ func isolation(t *testing.T, s *Store) {
 	if got, err := s.ListRunners(asBob, alice.org.ID); err != nil || len(got) != 0 {
 		t.Errorf("bob's scope listed alice's runners: %v, %v", got, err)
 	}
-	if _, err := s.UpdateRunner(asBob, alice.org.ID, runner.ID, "stolen", nil, 1, false); !errors.Is(err, ErrNotFound) {
+	if _, err := s.UpdateRunner(asBob, alice.org.ID, runner.ID, "stolen", nil, 1, false, nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("bob's scope renamed alice's runner: %v", err)
 	}
 	if err := s.DeleteRunner(asBob, alice.org.ID, runner.ID); !errors.Is(err, ErrNotFound) {
@@ -109,7 +109,7 @@ func isolation(t *testing.T, s *Store) {
 		t.Errorf("alice's scope cannot read her own run log: %v, %v", got, err)
 	}
 	// Writing a row for another organization is refused outright.
-	if _, _, err := s.CreateRunner(asBob, alice.org.ID, "planted", nil, 1, false, time.Hour); err == nil {
+	if _, _, err := s.CreateRunner(asBob, alice.org.ID, "planted", nil, 1, false, nil, time.Hour); err == nil {
 		t.Error("bob's scope created a runner in alice's organization")
 	}
 

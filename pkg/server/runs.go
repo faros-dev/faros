@@ -197,8 +197,9 @@ func newRun(t *store.RepositoryTarget, pr *gh.PullRequest, cfg *runConfig, trigg
 		RunnerLabels:  cfg.RunnerLabels,
 		Skills:        cfg.Skills,
 
-		ModelCredentialID:   cfg.ModelCredentialID,
-		ModelCredentialName: cfg.ModelCredentialName,
+		ModelCredentialID:     cfg.ModelCredentialID,
+		ModelCredentialName:   cfg.ModelCredentialName,
+		ModelCredentialSource: cfg.ModelCredentialSource,
 	}
 }
 
@@ -345,6 +346,17 @@ func (s *Server) executeRun(parent context.Context, run *store.Run) {
 		return
 	}
 
+	// Whether the reviewer may run code, and on which model account unless a
+	// rule said so, are the runner's own settings.
+	runner, err := s.store.GetRunner(bg, run.OrgID, deref(run.RunnerID))
+	if err != nil {
+		requeue("the runner was removed before the review started")
+		return
+	}
+	if err := s.runnerCredential(bg, run, runner); err != nil {
+		fail("the server could not work out which model credential to use", err)
+		return
+	}
 	model, err := s.modelAccess(bg, run)
 	if err != nil {
 		fail(err.Error(), err)
@@ -354,16 +366,16 @@ func (s *Server) executeRun(parent context.Context, run *store.Run) {
 	log.Info("run started")
 	logLine("phase", "Assigned to runner "+run.RunnerName)
 	if model != nil {
-		logLine("phase", "Using model credential "+run.ModelCredentialName)
+		from := ""
+		if run.ModelCredentialSource == store.CredentialRunner {
+			from = ", set on the runner"
+		}
+		logLine("phase", "Using model credential "+run.ModelCredentialName+from)
 	}
 	s.setCheck(bg, t, run, gh.CheckRun{Status: "in_progress", Title: "Review in progress",
 		Summary: "Running on " + run.RunnerName + "."})
 
-	// Whether the reviewer may run code is the runner's own setting.
-	deepDive := false
-	if r, err := s.store.GetRunner(bg, run.OrgID, deref(run.RunnerID)); err == nil {
-		deepDive = r.DeepDive
-	}
+	deepDive := runner.DeepDive
 
 	// A follow-up and an iteration are the same to a runner: something to
 	// answer, possibly by changing the code. What becomes of the change is

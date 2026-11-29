@@ -154,7 +154,7 @@ func TestTenantIsolation(t *testing.T) {
 	if _, err := s.OrgForUser(ctx, aliceOrg.Slug, bob.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("bob can load alice's org: %v", err)
 	}
-	r, _, err := s.CreateRunner(ctx, aliceOrg.ID, "laptop", nil, 1, false, time.Hour)
+	r, _, err := s.CreateRunner(ctx, aliceOrg.ID, "laptop", nil, 1, false, nil, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestRunnerRegistrationTokenIsSingleUse(t *testing.T) {
 	s := testStore(t)
 	ctx := AsSystem(context.Background())
 	_, org := signIn(t, s, "alice")
-	_, token, err := s.CreateRunner(ctx, org.ID, "laptop", nil, 1, false, time.Hour)
+	_, token, err := s.CreateRunner(ctx, org.ID, "laptop", nil, 1, false, nil, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestRunnerRegistrationTokenIsSingleUse(t *testing.T) {
 	}
 
 	// An expired token does not register.
-	_, expired, err := s.CreateRunner(ctx, org.ID, "late", nil, 1, false, -time.Minute)
+	_, expired, err := s.CreateRunner(ctx, org.ID, "late", nil, 1, false, nil, -time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +283,7 @@ func (f *fixture) queue(t *testing.T, pr int32, sha, trigger string, labels ...s
 func (f *fixture) onlineRunner(t *testing.T, name string, maxParallel int32, labels ...string) *Runner {
 	t.Helper()
 	ctx := AsSystem(context.Background())
-	_, token, err := f.s.CreateRunner(ctx, f.org.ID, name, labels, maxParallel, false, time.Hour)
+	_, token, err := f.s.CreateRunner(ctx, f.org.ID, name, labels, maxParallel, false, nil, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -588,14 +588,14 @@ func TestUpdateRunner(t *testing.T) {
 	ctx := AsSystem(context.Background())
 	_, org := signIn(t, s, "alice")
 	_, other := signIn(t, s, "bob")
-	r, _, err := s.CreateRunner(ctx, org.ID, "laptop", []string{"linux"}, 1, false, time.Hour)
+	r, _, err := s.CreateRunner(ctx, org.ID, "laptop", []string{"linux"}, 1, false, nil, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.CreateRunner(ctx, org.ID, "desktop", nil, 1, false, time.Hour); err != nil {
+	if _, _, err := s.CreateRunner(ctx, org.ID, "desktop", nil, 1, false, nil, time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.UpdateRunner(ctx, org.ID, r.ID, "workstation", []string{"gpu", "linux"}, 4, true)
+	got, err := s.UpdateRunner(ctx, org.ID, r.ID, "workstation", []string{"gpu", "linux"}, 4, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -603,14 +603,30 @@ func TestUpdateRunner(t *testing.T) {
 		t.Errorf("updated runner = %+v", got)
 	}
 	// Clearing labels stores an empty list, not NULL.
-	if got, err = s.UpdateRunner(ctx, org.ID, r.ID, "workstation", nil, 4, false); err != nil || got.Labels == nil || len(got.Labels) != 0 {
+	if got, err = s.UpdateRunner(ctx, org.ID, r.ID, "workstation", nil, 4, false, nil); err != nil || got.Labels == nil || len(got.Labels) != 0 {
 		t.Errorf("clearing labels: %+v, %v", got, err)
 	}
-	if _, err := s.UpdateRunner(ctx, org.ID, r.ID, "desktop", nil, 1, false); !errors.Is(err, ErrConflict) {
+	if _, err := s.UpdateRunner(ctx, org.ID, r.ID, "desktop", nil, 1, false, nil); !errors.Is(err, ErrConflict) {
 		t.Errorf("taking another runner's name: %v", err)
 	}
-	if _, err := s.UpdateRunner(ctx, other.ID, r.ID, "stolen", nil, 1, false); !errors.Is(err, ErrNotFound) {
+	if _, err := s.UpdateRunner(ctx, other.ID, r.ID, "stolen", nil, 1, false, nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("updating through another org: %v", err)
+	}
+	// A credential set on the runner is counted on the credential, and can be
+	// cleared again.
+	cid, _ := s.NewID(ctx)
+	if _, err := s.InsertModelCredential(ctx, &ModelCredential{ID: cid, OrgID: org.ID, Name: "team", Kind: ModelKindAnthropic,
+		AuthScheme: AuthAPIKey, EncSecret: []byte("sealed"), SecretHint: "hint"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = s.UpdateRunner(ctx, org.ID, r.ID, "workstation", nil, 4, false, &cid); err != nil || got.ModelCredentialID == nil || *got.ModelCredentialID != cid {
+		t.Fatalf("setting a credential: %+v, %v", got, err)
+	}
+	if c, err := s.GetModelCredential(ctx, org.ID, cid); err != nil || c.RunnerCount != 1 {
+		t.Errorf("credential's runner count: %+v, %v", c, err)
+	}
+	if got, err = s.UpdateRunner(ctx, org.ID, r.ID, "workstation", nil, 4, false, nil); err != nil || got.ModelCredentialID != nil {
+		t.Errorf("clearing the credential: %+v, %v", got, err)
 	}
 }
 
@@ -826,7 +842,7 @@ func TestDeleteOrg(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, _, _ := s.CreateRunner(ctx, org.ID, "r", nil, 1, false, time.Hour)
+	r, _, _ := s.CreateRunner(ctx, org.ID, "r", nil, 1, false, nil, time.Hour)
 	runners, runs, err := s.DeleteOrg(ctx, org.ID)
 	if err != nil || len(runners) != 1 || runners[0] != r.ID || len(runs) != 0 {
 		t.Fatalf("delete: runners=%v runs=%v err=%v", runners, runs, err)

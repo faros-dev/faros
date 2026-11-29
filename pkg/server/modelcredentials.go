@@ -49,18 +49,19 @@ func authSchemeFromPB(a reagentv1.ModelCredential_AuthScheme, baseURL string) (s
 // modelCredentialPB never includes the secret: there is no field for it.
 func modelCredentialPB(c *store.ModelCredential) *reagentv1.ModelCredential {
 	return &reagentv1.ModelCredential{
-		Id:         c.ID,
-		Name:       c.Name,
-		Kind:       reagentv1.ModelCredential_KIND_ANTHROPIC,
-		BaseUrl:    c.BaseURL,
-		AuthScheme: authSchemePB[c.AuthScheme],
-		Model:      c.Model,
-		SecretHint: c.SecretHint,
-		IsDefault:  c.IsDefault,
-		CreatedAt:  ts(c.CreatedAt),
-		UpdatedAt:  ts(c.UpdatedAt),
-		LastUsedAt: tsPtr(c.LastUsedAt),
-		RuleCount:  c.RuleCount,
+		Id:          c.ID,
+		Name:        c.Name,
+		Kind:        reagentv1.ModelCredential_KIND_ANTHROPIC,
+		BaseUrl:     c.BaseURL,
+		AuthScheme:  authSchemePB[c.AuthScheme],
+		Model:       c.Model,
+		SecretHint:  c.SecretHint,
+		IsDefault:   c.IsDefault,
+		CreatedAt:   ts(c.CreatedAt),
+		UpdatedAt:   ts(c.UpdatedAt),
+		LastUsedAt:  tsPtr(c.LastUsedAt),
+		RuleCount:   c.RuleCount,
+		RunnerCount: c.RunnerCount,
 	}
 }
 
@@ -218,6 +219,42 @@ func (p *providerService) DeleteModelCredential(ctx context.Context, req *reagen
 
 // modelAccess opens a run's model credential for handing to the runner. It
 // returns nil when the run uses the runner's own login.
+// runnerCredential settles which credential a run uses now that runner has
+// taken it: the rule's, else the runner's, else the org's default. It updates
+// run and its row when the answer differs from what the run was queued with.
+func (s *Server) runnerCredential(ctx context.Context, run *store.Run, runner *store.Runner) error {
+	if run.ModelCredentialSource == store.CredentialRule {
+		return nil
+	}
+	var id *string
+	name, source := "", ""
+	switch {
+	case runner.ModelCredentialID != nil:
+		c, err := s.store.GetModelCredential(ctx, run.OrgID, *runner.ModelCredentialID)
+		if err != nil {
+			return err
+		}
+		id, name, source = &c.ID, c.Name, store.CredentialRunner
+	case run.ModelCredentialSource == store.CredentialRunner:
+		// Left by a runner that had the run before and lost it: back to the
+		// org's default.
+		c, err := s.store.DefaultModelCredential(ctx, run.OrgID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		if c != nil {
+			id, name, source = &c.ID, c.Name, store.CredentialDefault
+		}
+	default:
+		return nil
+	}
+	if err := s.store.SetRunModelCredential(ctx, run.ID, id, name, source); err != nil {
+		return err
+	}
+	run.ModelCredentialID, run.ModelCredentialName, run.ModelCredentialSource = id, name, source
+	return nil
+}
+
 func (s *Server) modelAccess(ctx context.Context, run *store.Run) (*reagentv1.ModelAccess, error) {
 	if run.ModelCredentialID == nil {
 		if run.ModelCredentialName != "" {

@@ -19,10 +19,11 @@ function schemeOf(scheme: ModelCredentialAuthScheme | undefined): ModelCredentia
   return scheme === "AUTH_SCHEME_BEARER" || scheme === "AUTH_SCHEME_OAUTH_TOKEN" ? scheme : "AUTH_SCHEME_API_KEY";
 }
 
-function usedBy(count: number | undefined): string {
-  const n = count ?? 0;
-  if (n === 0) return "not used by any rule";
-  return `used by ${n} ${n === 1 ? "rule" : "rules"}`;
+function usedBy(rules: number | undefined, runners: number | undefined): string {
+  const parts: string[] = [];
+  if (rules) parts.push(`${rules} ${rules === 1 ? "rule" : "rules"}`);
+  if (runners) parts.push(`${runners} ${runners === 1 ? "runner" : "runners"}`);
+  return parts.length ? `used by ${parts.join(" and ")}` : "not used by any rule or runner";
 }
 
 /** The fields UpdateModelCredential replaces, with the secret left empty so the stored one is kept. */
@@ -218,10 +219,11 @@ export function ModelCredentials() {
     facets: [
       {
         key: "used",
-        label: "Rules",
+        label: "Use",
         options: [
           { value: "yes", label: "Used by a rule", test: (c) => (c.ruleCount ?? 0) > 0 },
-          { value: "no", label: "Unused", test: (c) => (c.ruleCount ?? 0) === 0 },
+          { value: "runner", label: "Used by a runner", test: (c) => (c.runnerCount ?? 0) > 0 },
+          { value: "no", label: "Unused", test: (c) => (c.ruleCount ?? 0) + (c.runnerCount ?? 0) === 0 },
         ],
       },
     ],
@@ -296,10 +298,10 @@ export function ModelCredentials() {
           <p>
             {defaultCredential ? (
               <>
-                Reviews use <strong>{defaultCredential.name}</strong> unless a rule names another credential.
+                Reviews use <strong>{defaultCredential.name}</strong> unless the rule or the runner names another credential. A rule's wins.
               </>
             ) : (
-              "No default: reviews use each runner's own login unless a rule names a credential."
+              "No default: reviews use each runner's own login unless the rule or the runner names a credential. A rule's wins."
             )}
           </p>
           {filter.bar}
@@ -314,7 +316,7 @@ export function ModelCredentials() {
                     <th scope="col">Endpoint</th>
                     <th scope="col">Model</th>
                     <th scope="col">Key</th>
-                    <th scope="col">Rules</th>
+                    <th scope="col">Used by</th>
                     <th scope="col">Last used</th>
                     {canManage && (
                       <th scope="col">
@@ -338,7 +340,7 @@ export function ModelCredentials() {
                         </td>
                         <td>{c.model || <span className="muted">harness default</span>}</td>
                         <td className="mono-small">••••{c.secretHint}</td>
-                        <td className="muted">{usedBy(c.ruleCount)}</td>
+                        <td className="muted">{usedBy(c.ruleCount, c.runnerCount)}</td>
                         <td title={formatDateTime(c.lastUsedAt, "")}>{timeAgo(c.lastUsedAt)}</td>
                         {canManage && (
                           <td className="row-actions">
@@ -368,8 +370,8 @@ export function ModelCredentials() {
                               label="Delete"
                               confirmLabel={
                                 defaultCredential && !c.isDefault
-                                  ? "Delete (its rules use the default)"
-                                  : "Delete (its rules use the runner's login)"
+                                  ? "Delete (its rules and runners use the default)"
+                                  : "Delete (its rules and runners use the runner's login)"
                               }
                               disabled={busy}
                               onConfirm={() => act(id, `delete ${c.name}`, () => api.deleteModelCredential(org.slug, id))}

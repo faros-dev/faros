@@ -34,16 +34,19 @@ type ModelCredential struct {
 	UpdatedAt  time.Time
 	LastUsedAt *time.Time
 	RuleCount  int32
+	// RunnerCount is how many runners name this credential.
+	RunnerCount int32
 }
 
 const modelCredentialCols = `c.id, c.org_id, c.name, c.kind, c.base_url, c.auth_scheme, c.model, c.enc_secret,
 	c.secret_hint, c.is_default, c.created_by, c.created_at, c.updated_at, c.last_used_at,
-	(SELECT count(*) FROM rules r WHERE r.model_credential_id=c.id)`
+	(SELECT count(*) FROM rules r WHERE r.model_credential_id=c.id),
+	(SELECT count(*) FROM runners n WHERE n.model_credential_id=c.id)`
 
 func scanModelCredential(row pgx.Row) (*ModelCredential, error) {
 	var c ModelCredential
 	if err := row.Scan(&c.ID, &c.OrgID, &c.Name, &c.Kind, &c.BaseURL, &c.AuthScheme, &c.Model, &c.EncSecret,
-		&c.SecretHint, &c.IsDefault, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt, &c.LastUsedAt, &c.RuleCount); err != nil {
+		&c.SecretHint, &c.IsDefault, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt, &c.LastUsedAt, &c.RuleCount, &c.RunnerCount); err != nil {
 		return nil, mapErr(err)
 	}
 	return &c, nil

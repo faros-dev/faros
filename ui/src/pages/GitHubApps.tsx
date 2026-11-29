@@ -310,6 +310,11 @@ function EditCredentialsForm({
   );
 }
 
+/** A sentence from the server, with what it put between ** set in bold. */
+function Emphasized({ text }: { text: string }) {
+  return <>{text.split("**").map((part, i) => (i % 2 === 1 ? <strong key={i}>{part}</strong> : part))}</>;
+}
+
 /** What GitHub says the app may do, against what reviews need. */
 function PermissionCheckPanel({ org, connection, version }: { org: string; connection: Connection; version: number }) {
   const id = connection.id ?? "";
@@ -353,9 +358,17 @@ function PermissionCheckPanel({ org, connection, version }: { org: string; conne
       ) : (
         <div className="banner banner-warn" role="alert">
           <strong>Fix on GitHub</strong>
+          {data.settingsUrl && (
+            <p>
+              Open <strong>App permissions on GitHub</strong> below, make these changes, and save. Then come back and
+              press <strong>Check again</strong>.
+            </p>
+          )}
           <ul>
             {problems.map((p) => (
-              <li key={p}>{p}</li>
+              <li key={p}>
+                <Emphasized text={p} />
+              </li>
             ))}
           </ul>
         </div>
