@@ -12,13 +12,13 @@ const RUN_POLL_MS = 2000;
 const LOG_POLL_MS = 1500;
 
 const SEVERITY: Record<string, { label: string; className: string; rank: number }> = {
-  SEVERITY_ERROR: { label: "Error", className: "badge-failed", rank: 0 },
-  SEVERITY_WARNING: { label: "Warning", className: "badge-warn", rank: 1 },
-  SEVERITY_INFO: { label: "Info", className: "badge-offline", rank: 2 },
+  SEVERITY_ERROR: { label: "Error", className: "finding-error", rank: 0 },
+  SEVERITY_WARNING: { label: "Warning", className: "finding-warning", rank: 1 },
+  SEVERITY_INFO: { label: "Info", className: "finding-info", rank: 2 },
 };
 
 function severity(s: FindingSeverity | undefined) {
-  return (s && SEVERITY[s]) || { label: "Note", className: "badge-offline", rank: 3 };
+  return (s && SEVERITY[s]) || { label: "Note", className: "finding-info", rank: 3 };
 }
 
 function sortFindings(findings: RunFinding[]): RunFinding[] {
@@ -38,13 +38,13 @@ function location(f: RunFinding): string {
 
 function Findings({ findings }: { findings: RunFinding[] }) {
   return (
-    <div className="stack">
+    <div className="findings">
       {sortFindings(findings).map((f, i) => {
         const sev = severity(f.severity);
         return (
-          <article key={i} className="panel">
-            <div className="card-title">
-              <span className={`badge badge-plain ${sev.className}`}>{sev.label}</span>
+          <article key={i} className={`finding ${sev.className}`}>
+            <div className="finding-head">
+              <span className="finding-severity">{sev.label}</span>
               <span className="finding-path">{location(f)}</span>
             </div>
             <p className="prose">{f.body}</p>
@@ -257,9 +257,11 @@ function RunView({ id }: { id: string }) {
 
   return (
     <>
-      <p>
-        <Link to={runsPath}>← Runs</Link>
-      </p>
+      <nav className="crumbs" aria-label="Breadcrumb">
+        <Link to={runsPath}>Runs</Link>
+        <span aria-hidden="true">/</span>
+        <span>{title}</span>
+      </nav>
       <header className="page-header">
         <div>
           <h1>

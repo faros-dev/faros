@@ -7,15 +7,15 @@ const STATUS: Record<string, { label: string; className: string }> = {
   STATUS_RUNNING: { label: "Running", className: "badge-running" },
   STATUS_SUCCEEDED: { label: "Succeeded", className: "badge-online" },
   STATUS_FAILED: { label: "Failed", className: "badge-failed" },
-  STATUS_CANCELLED: { label: "Cancelled", className: "badge-offline badge-plain" },
-  STATUS_SUPERSEDED: { label: "Superseded", className: "badge-offline badge-plain" },
+  STATUS_CANCELLED: { label: "Cancelled", className: "badge-struck" },
+  STATUS_SUPERSEDED: { label: "Superseded", className: "badge-struck" },
 };
 
 /** The statuses a list of runs can be narrowed to. */
 export const RUN_STATUSES = Object.entries(STATUS).map(([value, s]) => ({ value, label: s.label }));
 
 export function RunStatusBadge({ status }: { status: RunStatus | undefined }) {
-  const s = (status && STATUS[status]) || { label: "Unknown", className: "badge-offline badge-plain" };
+  const s = (status && STATUS[status]) || { label: "Unknown", className: "badge-struck" };
   return <span className={`badge ${s.className}`}>{s.label}</span>;
 }
 
