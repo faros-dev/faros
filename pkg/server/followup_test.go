@@ -485,11 +485,28 @@ func TestFollowUpFromWebhook(t *testing.T) {
 	if strings.Count(prompt, "**you:**") != 2 || strings.Count(prompt, "**@alice:**") != 1 || mine < 0 || asked < mine {
 		t.Errorf("the thread in the prompt:\n%s", prompt)
 	}
-	// A follow-up cannot be retried from the API.
+	// A follow-up still waiting for its answer cannot be rerun.
 	rs := &runService{s: s}
 	asOwner := context.WithValue(ctx, scopedOrgKey{}, &scopedOrg{requested: org.Slug, org: org})
 	_, err = rs.RetryRun(asOwner, &reagentv1.RetryRunRequest{Org: org.Slug, Id: runs[0].ID})
 	if status.Code(err) != codes.FailedPrecondition {
-		t.Errorf("retrying a follow-up: %v", err)
+		t.Errorf("rerunning a queued follow-up: %v", err)
+	}
+	// One that ended without an answer can: the same question, asked again.
+	if _, err := s.store.CancelRun(ctx, org.ID, runs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	again, err := rs.RetryRun(asOwner, &reagentv1.RetryRunRequest{Org: org.Slug, Id: runs[0].ID})
+	if err != nil {
+		t.Fatalf("rerunning a cancelled follow-up: %v", err)
+	}
+	rerun, err := s.store.GetRun(ctx, org.ID, again.GetId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rerun.ID == runs[0].ID || rerun.Status != store.RunQueued || rerun.Kind != store.KindFollowUp ||
+		rerun.Trigger != store.TriggerRetry || rerun.Prompt != prompt || rerun.HeadSHA != runs[0].HeadSHA ||
+		rerun.ThreadCommentID != 100 || rerun.ReplyCommentID != 106 || rerun.AskedBy != runs[0].AskedBy {
+		t.Errorf("the rerun: %+v", rerun)
 	}
 }

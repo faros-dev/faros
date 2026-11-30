@@ -33,7 +33,8 @@ service RunService {
     option (google.api.http) = {post: "/api/v1/orgs/{org}/runs/{id}:cancel" body: "*"};
   }
   // Queues a new review of the same pull request at its current head commit.
-  // A follow-up cannot be retried: reply in the thread again. Admins only.
+  // A follow-up that failed or was cancelled is queued again as it was asked,
+  // about the same commit. Admins only.
   rpc RetryRun(RetryRunRequest) returns (Run) {
     option (google.api.http) = {post: "/api/v1/orgs/{org}/runs/{id}:retry" body: "*"};
   }

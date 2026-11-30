@@ -49,7 +49,8 @@ type RunServiceClient interface {
 	// Stops a queued or running run. Admins only.
 	CancelRun(ctx context.Context, in *CancelRunRequest, opts ...grpc.CallOption) (*Run, error)
 	// Queues a new review of the same pull request at its current head commit.
-	// A follow-up cannot be retried: reply in the thread again. Admins only.
+	// A follow-up that failed or was cancelled is queued again as it was asked,
+	// about the same commit. Admins only.
 	RetryRun(ctx context.Context, in *RetryRunRequest, opts ...grpc.CallOption) (*Run, error)
 	// Removes a run with its log and findings, stopping it first if it is
 	// still queued or running. What it posted at the code provider stays.
@@ -181,7 +182,8 @@ type RunServiceServer interface {
 	// Stops a queued or running run. Admins only.
 	CancelRun(context.Context, *CancelRunRequest) (*Run, error)
 	// Queues a new review of the same pull request at its current head commit.
-	// A follow-up cannot be retried: reply in the thread again. Admins only.
+	// A follow-up that failed or was cancelled is queued again as it was asked,
+	// about the same commit. Admins only.
 	RetryRun(context.Context, *RetryRunRequest) (*Run, error)
 	// Removes a run with its log and findings, stopping it first if it is
 	// still queued or running. What it posted at the code provider stays.
