@@ -560,3 +560,38 @@ func TestExecuteAnswersAFollowUp(t *testing.T) {
 		t.Errorf("a review in place of a reply: %v", res)
 	}
 }
+
+func TestClaudeFailureSaysWhy(t *testing.T) {
+	for name, tc := range map[string]struct {
+		res    claudeResult
+		stderr string
+		want   []string
+	}{
+		"errors list": {
+			res:  claudeResult{Subtype: "error_during_execution", Errors: []string{"sandbox is unavailable", " "}},
+			want: []string{"(error_during_execution)", "sandbox is unavailable"},
+		},
+		"result text": {
+			res:  claudeResult{Subtype: "success", Result: "Invalid API key"},
+			want: []string{"Invalid API key"},
+		},
+		"stderr": {
+			res:    claudeResult{Subtype: "error_during_execution"},
+			stderr: "one\nbwrap: setting up uid map: Permission denied\n",
+			want:   []string{"Last output on stderr", "bwrap: setting up uid map"},
+		},
+		"nothing": {
+			res:  claudeResult{Subtype: "error_during_execution"},
+			want: []string{"gave no reason"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := claudeFailure(&tc.res, tc.stderr)
+			for _, w := range tc.want {
+				if !strings.Contains(got, w) {
+					t.Errorf("message %q does not contain %q", got, w)
+				}
+			}
+		})
+	}
+}
