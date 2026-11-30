@@ -4,7 +4,7 @@ import { api, type Run } from "../api";
 import { errorMessage } from "../api/client";
 import { useTableFilter } from "../components/filter";
 import { ConfirmButton, ErrorBanner, Loading, PageHeader } from "../components/ui";
-import { isActive, isFollowUp, kindLabel, RUN_KINDS, RUN_STATUSES, runDuration, RunStatusBadge, shortSha, triggerLabel, useNow } from "../lib/runs";
+import { isActive, isFollowUp, kindLabel, RUN_KINDS, RUN_STATUSES, runDuration, RunStatusBadge, shortDetail, shortSha, triggerLabel, useNow } from "../lib/runs";
 import { formatDateTime, timeAgo } from "../lib/time";
 import { useLoad } from "../lib/useLoad";
 import { useOrg } from "../lib/useOrg";
@@ -134,6 +134,15 @@ type RunGroup = {
   runs: Run[];
 };
 
+/**
+ * A pull request with something to look at: a run that failed, is running or
+ * is waiting for a runner. Its runs are shown without being asked for; the
+ * others start out folded to one line.
+ */
+function needsAttention(g: RunGroup): boolean {
+  return g.runs.some((r) => r.status === "STATUS_FAILED" || isActive(r.status));
+}
+
 /** How many runs of a pull request are shown before the rest is asked for. */
 const GROUP_PREVIEW = 3;
 
@@ -185,6 +194,13 @@ export function Runs() {
       if (!next.delete(key)) next.add(key);
       return next;
     });
+  }
+  // The pull requests opened or closed by hand. The others are open while
+  // there is something to look at (see needsAttention), and all of them
+  // while the table is narrowed by a filter or a search.
+  const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(new Map());
+  function setOpen(key: string, open: boolean) {
+    setOpened((prev) => new Map(prev).set(key, open));
   }
   const [removeError, setRemoveError] = useState<string>();
 
@@ -262,28 +278,47 @@ export function Runs() {
                   </tr>
                 </thead>
                 {groups.map((g) => {
-                  const open = expanded.has(g.key);
-                  const shown = open ? g.runs : g.runs.slice(0, GROUP_PREVIEW);
-                  const hidden = g.runs.length - shown.length;
+                  // What a filter or a search found is shown, not folded away.
+                  const open = opened.get(g.key) ?? (filter.active || needsAttention(g));
+                  const all = expanded.has(g.key);
+                  const shown = !open ? [] : all ? g.runs : g.runs.slice(0, GROUP_PREVIEW);
+                  const hidden = open ? g.runs.length - shown.length : 0;
                   const label = `${g.repository} #${g.number}`;
+                  const latest = g.runs[0];
                   return (
                     <tbody key={g.key}>
                       <tr className="group-row">
                         <th scope="rowgroup" colSpan={canManage ? 9 : 8}>
                           <span className="group-head">
-                            {g.url ? (
-                              <a href={g.url} target="_blank" rel="noreferrer">
-                                {label}
-                              </a>
-                            ) : (
-                              <span>{label}</span>
-                            )}
+                            <button
+                              type="button"
+                              className="group-toggle"
+                              aria-expanded={open}
+                              aria-label={`${open ? "Hide" : "Show"} the runs of ${label}`}
+                              onClick={() => setOpen(g.key, !open)}
+                            >
+                              <span className="group-chevron" aria-hidden="true" />
+                              {label}
+                            </button>
                             {g.title && (
                               <span className="group-title" title={g.title}>
                                 {g.title}
                               </span>
                             )}
-                            <span className="group-count">{g.runs.length === 1 ? "1 run" : `${g.runs.length} runs`}</span>
+                            <span className="group-summary">
+                              {!open && latest && (
+                                <>
+                                  <RunStatusBadge status={latest.status} />
+                                  <span title={formatDateTime(latest.createdAt, "")}>{timeAgo(latest.createdAt, "")}</span>
+                                </>
+                              )}
+                              <span>{g.runs.length === 1 ? "1 run" : `${g.runs.length} runs`}</span>
+                              {g.url && (
+                                <a href={g.url} target="_blank" rel="noreferrer">
+                                  On GitHub
+                                </a>
+                              )}
+                            </span>
                           </span>
                         </th>
                       </tr>
@@ -295,8 +330,11 @@ export function Runs() {
                               <span className="status-cell">
                                 <RunStatusBadge status={r.status} />
                                 {showDetail && (
-                                  <span className={`status-detail${r.status === "STATUS_FAILED" ? " status-detail-failed" : ""}`}>
-                                    {r.statusDetail}
+                                  <span
+                                    className={`status-detail${r.status === "STATUS_FAILED" ? " status-detail-failed" : ""}`}
+                                    title={r.statusDetail}
+                                  >
+                                    {shortDetail(r.statusDetail ?? "")}
                                   </span>
                                 )}
                               </span>
@@ -326,11 +364,11 @@ export function Runs() {
                           </tr>
                         );
                       })}
-                      {(hidden > 0 || (open && g.runs.length > GROUP_PREVIEW)) && (
+                      {open && g.runs.length > GROUP_PREVIEW && (
                         <tr className="group-more">
                           <td colSpan={canManage ? 9 : 8}>
-                            <button type="button" className="btn-link" aria-expanded={open} onClick={() => toggle(g.key)}>
-                              {open ? "Show fewer runs" : hidden === 1 ? "Show 1 older run" : `Show ${hidden} older runs`}
+                            <button type="button" className="btn-link" aria-expanded={all} onClick={() => toggle(g.key)}>
+                              {all ? "Show fewer runs" : hidden === 1 ? "Show 1 older run" : `Show ${hidden} older runs`}
                             </button>
                           </td>
                         </tr>

@@ -50,9 +50,12 @@ func gitRepo(t *testing.T) (dir, base, head string) {
 }
 
 // fakeClaude puts a `claude` on PATH that records how it was called and
-// prints the given stream-json lines.
+// prints the given stream-json lines. The sandbox's programs are put there
+// too, so that a test of a deep dive does not depend on what the machine it
+// runs on has installed.
 func fakeClaude(t *testing.T, script string) (recordDir string) {
 	t.Helper()
+	fakeSandboxTools(t)
 	bin := t.TempDir()
 	recordDir = t.TempDir()
 	body := "#!/bin/sh\n" +
@@ -566,6 +569,7 @@ func TestClaudeFailureSaysWhy(t *testing.T) {
 		res    claudeResult
 		stderr string
 		want   []string
+		not    string
 	}{
 		"errors list": {
 			res:  claudeResult{Subtype: "error_during_execution", Errors: []string{"sandbox is unavailable", " "}},
@@ -574,6 +578,12 @@ func TestClaudeFailureSaysWhy(t *testing.T) {
 		"result text": {
 			res:  claudeResult{Subtype: "success", Result: "Invalid API key"},
 			want: []string{"Invalid API key"},
+		},
+		"a reason is not repeated from stderr": {
+			res:    claudeResult{Subtype: "error_during_execution", Result: "Sandbox required but unavailable"},
+			stderr: "Error: sandbox required but unavailable\n",
+			want:   []string{"Sandbox required but unavailable"},
+			not:    "stderr",
 		},
 		"stderr": {
 			res:    claudeResult{Subtype: "error_during_execution"},
@@ -591,6 +601,9 @@ func TestClaudeFailureSaysWhy(t *testing.T) {
 				if !strings.Contains(got, w) {
 					t.Errorf("message %q does not contain %q", got, w)
 				}
+			}
+			if tc.not != "" && strings.Contains(got, tc.not) {
+				t.Errorf("message %q contains %q", got, tc.not)
 			}
 		})
 	}
