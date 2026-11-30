@@ -215,7 +215,7 @@ function RunView({ id }: { id: string }) {
       if (!next.id) throw new Error("The server did not return the new run.");
       navigate(`${runsPath}/${encodeURIComponent(next.id)}`);
     } catch (err) {
-      setActionError(`Could not retry the run: ${errorMessage(err)}`);
+      setActionError(`Could not rerun: ${errorMessage(err)}`);
       setBusy(undefined);
     }
   }
@@ -250,6 +250,13 @@ function RunView({ id }: { id: string }) {
   const duration = runDuration(data, now);
   const findings = data.findings ?? [];
   const followUp = isFollowUp(data);
+  // A review can always be run again. A follow-up only when it ended without
+  // an answer, and work on the reviewer's own pull request never: the server
+  // refuses the rest.
+  const canRerun =
+    !active &&
+    (!followUp ||
+      (data.kind === "KIND_FOLLOW_UP" && (data.status === "STATUS_FAILED" || data.status === "STATUS_CANCELLED")));
   // A follow-up that succeeded without posting says why: nothing was asked of the reviewer.
   const showDetail =
     data.statusDetail &&
@@ -286,9 +293,9 @@ function RunView({ id }: { id: string }) {
               {busy === "cancel" ? "Cancelling…" : "Cancel"}
             </button>
           )}
-          {canManage && !active && !followUp && (
+          {canManage && canRerun && (
             <button type="button" className="btn" disabled={busy !== undefined} onClick={() => void retry()}>
-              {busy === "retry" ? "Starting…" : "Retry"}
+              {busy === "retry" ? "Starting…" : "Rerun"}
             </button>
           )}
           {canManage && (

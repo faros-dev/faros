@@ -27,7 +27,7 @@ export function isActive(status: RunStatus | undefined): boolean {
 const TRIGGER: Record<string, string> = {
   TRIGGER_WEBHOOK: "Pull request",
   TRIGGER_MANUAL: "Manual",
-  TRIGGER_RETRY: "Retry",
+  TRIGGER_RETRY: "Rerun",
   TRIGGER_COMMENT: "Comment",
 };
 

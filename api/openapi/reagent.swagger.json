@@ -2346,7 +2346,7 @@
     },
     "/api/v1/orgs/{org}/runs/{id}:retry": {
       "post": {
-        "summary": "Queues a new review of the same pull request at its current head commit.\nA follow-up cannot be retried: reply in the thread again. Admins only.",
+        "summary": "Queues a new review of the same pull request at its current head commit.\nA follow-up that failed or was cancelled is queued again as it was asked,\nabout the same commit. Admins only.",
         "operationId": "RunService_RetryRun",
         "responses": {
           "200": {

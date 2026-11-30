@@ -783,10 +783,15 @@ func (r *runService) RetryRun(ctx context.Context, req *reagentv1.RetryRunReques
 	if err != nil {
 		return nil, err
 	}
-	if run.Kind != store.KindReview {
-		// What was said has moved on since, and only a new comment says what
-		// is being asked now.
-		return nil, status.Error(codes.FailedPrecondition, "only a review can be retried; comment on the pull request again")
+	if run.Kind == store.KindIteration {
+		// An iteration is started by what happens on the reviewer's own pull
+		// request, and the next one covers whatever this one missed.
+		return nil, status.Error(codes.FailedPrecondition, "work on the reviewer's own pull request cannot be rerun; comment on that pull request, mentioning the reviewer")
+	}
+	if run.Kind == store.KindFollowUp && run.Status != store.RunFailed && run.Status != store.RunCancelled {
+		// An answered question is not answered twice, and one still waiting
+		// needs no second run.
+		return nil, status.Error(codes.FailedPrecondition, "only a follow-up that failed or was cancelled can be rerun; reply in the thread to ask again")
 	}
 	// A retry stays on the runners the run was started for, as far as they
 	// still exist.
@@ -805,7 +810,68 @@ func (r *runService) RetryRun(ctx context.Context, req *reagentv1.RetryRunReques
 			return nil, status.Error(codes.FailedPrecondition, "the runners picked for this run no longer exist; start a new review")
 		}
 	}
+	if run.Kind == store.KindFollowUp {
+		return r.rerunFollowUp(ctx, run, picked)
+	}
 	return r.queueFromGitHub(ctx, org, run.RepositoryID, run.PRNumber, store.TriggerRetry, picked)
+}
+
+// rerunFollowUp queues a follow-up that ended without an answer once more,
+// as it was asked: the same question about the same commit, with the rule,
+// prompt and skills the run was queued with. Nothing is read from GitHub
+// again, so what was said in the thread since is not part of it; a new reply
+// there is how to ask about that.
+func (r *runService) rerunFollowUp(ctx context.Context, old *store.Run, picked []*store.Runner) (*reagentv1.Run, error) {
+	n := store.NewRun{
+		Kind:            store.KindFollowUp,
+		ThreadCommentID: old.ThreadCommentID,
+		ReplyCommentID:  old.ReplyCommentID,
+		Conversation:    old.Conversation,
+		AskedBy:         old.AskedBy,
+		OrgID:           old.OrgID,
+		RepositoryID:    old.RepositoryID,
+		PRNumber:        old.PRNumber,
+		PRTitle:         old.PRTitle,
+		PRURL:           old.PRURL,
+		HeadSHA:         old.HeadSHA,
+		BaseSHA:         old.BaseSHA,
+		HeadRef:         old.HeadRef,
+		BaseRef:         old.BaseRef,
+		Trigger:         store.TriggerRetry,
+		Harness:         old.Harness,
+		Prompt:          old.Prompt,
+		RuleName:        old.RuleName,
+		PromptName:      old.PromptName,
+		PromptVersion:   old.PromptVersion,
+		RunnerLabels:    old.RunnerLabels,
+		Skills:          old.Skills,
+	}
+	// A credential deleted since leaves only its name behind. The rerun then
+	// uses the runner's own login, and says so.
+	if old.ModelCredentialID != nil {
+		n.ModelCredentialID, n.ModelCredentialName, n.ModelCredentialSource = old.ModelCredentialID, old.ModelCredentialName, old.ModelCredentialSource
+	}
+	for _, runner := range picked {
+		n.PickedRunnerIDs = append(n.PickedRunnerIDs, runner.ID)
+		n.PickedRunnerNames = append(n.PickedRunnerNames, runner.Name)
+	}
+	run, _, superseded, err := r.s.store.QueueRun(ctx, n)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range superseded {
+		r.s.runs.stop(s.ID)
+	}
+	line := "Rerun"
+	if id := identityFrom(ctx); id != nil && id.user != nil {
+		line += " by @" + id.user.Login
+	}
+	if old.AskedBy != "" {
+		line += " of what " + old.AskedBy + " asked"
+	}
+	_ = r.s.store.AppendRunLog(ctx, run.ID, "phase", line)
+	r.s.wakeDispatcher()
+	return runPB(run), nil
 }
 
 func (r *runService) CancelRun(ctx context.Context, req *reagentv1.CancelRunRequest) (*reagentv1.Run, error) {
