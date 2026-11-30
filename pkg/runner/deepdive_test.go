@@ -195,3 +195,94 @@ func TestDeepDiveLive(t *testing.T) {
 		t.Error("the broken function was not reported")
 	}
 }
+
+// fakeGo puts a `go` on PATH that records each call: its directory, its
+// arguments and its environment.
+func fakeGo(t *testing.T, script string) (recordDir string) {
+	t.Helper()
+	bin := t.TempDir()
+	recordDir = t.TempDir()
+	body := "#!/bin/sh\n" +
+		"echo \"$(pwd -P)|$*\" >> '" + recordDir + "/calls'\n" +
+		"env > '" + recordDir + "/env'\n" +
+		script + "\n"
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return recordDir
+}
+
+func TestPrefetchDownloadsGoModulesOutsideTheSandbox(t *testing.T) {
+	repo, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"go.mod", "go.work", "tools/go.mod", "vendor/dep/go.mod", "pkg/testdata/go.mod", ".hidden/go.mod"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(repo, f)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(repo, f), []byte("module example.com/m\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A go.mod that is a link is not followed.
+	if err := os.Mkdir(filepath.Join(repo, "linked"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/etc/hosts", filepath.Join(repo, "linked", "go.mod")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ANTHROPIC_API_KEY", "sk-secret")
+	t.Setenv("GOPROXY", "https://proxy.internal.example,direct")
+	t.Setenv("GOPRIVATE", "example.com")
+	record := fakeGo(t, "")
+	box := &sandbox{cacheDir: filepath.Join(t.TempDir(), "cache")}
+
+	var events []string
+	prefetch(context.Background(), repo, box, func(kind, text string) { events = append(events, kind+": "+text) })
+
+	want := repo + "|mod download\n" + filepath.Join(repo, "tools") + "|mod download\n" + repo + "|version"
+	if got := read(t, filepath.Join(record, "calls")); got != want {
+		t.Errorf("go was called as:\n%s\nwant:\n%s", got, want)
+	}
+	env := "\n" + read(t, filepath.Join(record, "env")) + "\n"
+	for _, kv := range []string{
+		"GOMODCACHE=" + filepath.Join(box.cacheDir, "go-mod"), "GOPROXY=https://proxy.golang.org", "GOVCS=*:off",
+		"GOENV=off", "GOPRIVATE=", "GOSUMDB=sum.golang.org",
+	} {
+		if !strings.Contains(env, "\n"+kv+"\n") {
+			t.Errorf("the download's environment lacks %s", kv)
+		}
+	}
+	if strings.Contains(env, "sk-secret") || strings.Contains(env, "proxy.internal.example") {
+		t.Errorf("the download's environment carries this machine's own settings:\n%s", env)
+	}
+	if len(events) != 2 || !strings.Contains(events[0], "2 module(s)") || !strings.Contains(events[1], "downloaded") {
+		t.Errorf("events: %q", events)
+	}
+}
+
+func TestPrefetchFailureDoesNotStopTheReview(t *testing.T) {
+	repo := t.TempDir()
+	if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module example.com/m\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fakeGo(t, "echo 'go: example.com/x@v1.0.0: module lookup disabled' >&2; exit 1")
+	var events []string
+	prefetch(context.Background(), repo, &sandbox{cacheDir: t.TempDir()}, func(kind, text string) { events = append(events, kind+": "+text) })
+	if len(events) != 2 || !strings.HasPrefix(events[1], "log: Could not download the Go dependencies of go.mod") ||
+		!strings.Contains(events[1], "module lookup disabled") {
+		t.Errorf("events: %q", events)
+	}
+}
+
+func TestPrefetchWithoutGoModulesDoesNothing(t *testing.T) {
+	record := fakeGo(t, "")
+	prefetch(context.Background(), t.TempDir(), &sandbox{cacheDir: t.TempDir()}, func(kind, text string) {
+		t.Errorf("unexpected event %s: %s", kind, text)
+	})
+	if _, err := os.Stat(filepath.Join(record, "calls")); err == nil {
+		t.Error("go was run though the checkout has no go.mod")
+	}
+}
