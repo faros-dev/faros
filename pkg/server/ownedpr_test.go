@@ -122,6 +122,9 @@ type forge struct {
 	fork      bool
 	forkEmpty int
 	forked    int
+	// forkRefused makes GitHub refuse to fork, forkReadOnly to write to the
+	// fork.
+	forkRefused, forkReadOnly bool
 	// What was written.
 	blobs    int
 	trees    []string
@@ -156,6 +159,11 @@ func (f *forge) routes(mux *http.ServeMux) {
 		mux.HandleFunc("POST "+repo+"/git/blobs", func(w http.ResponseWriter, r *http.Request) {
 			f.mu.Lock()
 			defer f.mu.Unlock()
+			if tag != "" && f.forkReadOnly {
+				w.WriteHeader(http.StatusForbidden)
+				fmt.Fprint(w, `{"message":"Resource not accessible by personal access token"}`)
+				return
+			}
 			f.blobs++
 			w.WriteHeader(http.StatusCreated)
 			fmt.Fprintf(w, `{"sha":"blob%d"}`, f.blobs)
@@ -214,6 +222,11 @@ func (f *forge) routes(mux *http.ServeMux) {
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			f.forked++
+			if f.forkRefused {
+				w.WriteHeader(http.StatusForbidden)
+				fmt.Fprint(w, `{"message":"Forking is disabled for this repository."}`)
+				return
+			}
 			w.WriteHeader(http.StatusAccepted)
 			fmt.Fprint(w, `{"id":501,"full_name":"review-bot/project","fork":true}`)
 		})
@@ -627,5 +640,98 @@ func TestOwnedPullRequestFromAFork(t *testing.T) {
 	}
 	if done, _ := s.store.GetRun(ctx, f.org.ID, fix.ID); done.Status != store.RunSucceeded {
 		t.Errorf("the iteration: %+v", done)
+	}
+}
+
+// What the person who asked is told when the fork cannot be used.
+func TestOwnedPullRequestForkProblems(t *testing.T) {
+	wait, poll := forkWait, forkPoll
+	forkWait, forkPoll = 30*time.Millisecond, time.Millisecond
+	defer func() { forkWait, forkPoll = wait, poll }()
+
+	for name, tc := range map[string]struct {
+		forge *forge
+		want  string
+	}{
+		"forking refused": {
+			forge: &forge{fork: true, forkRefused: true},
+			want:  "the account review-bot may not push to this repository and could not fork it: Forking is disabled for this repository.",
+		},
+		"the fork stays empty": {
+			forge: &forge{fork: true, forkEmpty: 1 << 30},
+			want:  "the fork review-bot/project did not get the pull request's commit within 30ms; ask again in a moment",
+		},
+		"the fork cannot be written to": {
+			forge: &forge{fork: true, forkReadOnly: true},
+			want:  "the account review-bot could not write to its fork review-bot/project (Resource not accessible by personal access token)",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.forge.t = t
+			f := newPolledRepository(t, tc.forge.routes)
+			s, hub := f.s, f.gh
+			ctx := store.AsSystem(context.Background())
+			start := time.Now().Add(-time.Hour).Truncate(time.Second)
+			target, err := s.store.RepositoryTarget(ctx, f.org.ID, f.repo.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			hub.comments = "[" + comment(1, "alice", "pull", 9, start.Add(time.Minute), "@review-bot open a follow-up PR that handles nil in load()") + "]"
+			f.poll(t, store.RepositoryPoll{Cursor: start})
+			runs, err := s.store.ListRuns(ctx, f.org.ID, "", 50)
+			if err != nil || len(runs) != 1 {
+				t.Fatalf("runs after the request: %+v, %v", runs, err)
+			}
+			run := f.claim(t, runs[0].ID)
+			s.finishFollowUp(ctx, target, run, &reagentv1.RunResult{Reply: "Done.", Change: &reagentv1.Change{
+				CommitMessage: "Handle nil in load()", PullRequestTitle: "Handle nil in load()",
+				Files: []*reagentv1.FileChange{{Path: "load.go", Mode: "100644", Content: []byte("package load\n")}},
+			}}, func(string, string) {})
+
+			// Nothing was opened, nothing reached the repository itself, and
+			// the answer says why.
+			if len(tc.forge.opened) != 0 || len(tc.forge.refs) != 0 {
+				t.Errorf("opened %v, refs %v", tc.forge.opened, tc.forge.refs)
+			}
+			said := tc.forge.comments["9"]
+			if len(said) != 1 || !strings.Contains(said[0], "could not open a pull request for it: "+tc.want) {
+				t.Errorf("answer on pull request 9: %q\nwant it to say: %s", said, tc.want)
+			}
+			if done, _ := s.store.GetRun(ctx, f.org.ID, run.ID); done.Status != store.RunSucceeded {
+				t.Errorf("the follow-up: %+v", done)
+			}
+		})
+	}
+}
+
+// Only a GitHub user that is told it may not push uses a fork.
+func TestPushTargetWithoutAFork(t *testing.T) {
+	mux := http.NewServeMux()
+	asked := 0
+	mux.HandleFunc("GET /repos/upstream/project", func(w http.ResponseWriter, _ *http.Request) {
+		asked++
+		// An answer that does not say what the account may do.
+		fmt.Fprint(w, `{"id":500,"full_name":"upstream/project"}`)
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	api := &gh.API{APIURL: srv.URL, Token: "t"}
+	s := &Server{}
+	for _, kind := range []string{store.KindGitHub, store.KindGitHubUser} {
+		target := &store.RepositoryTarget{
+			Repository: store.Repository{FullName: "upstream/project"},
+			Connection: &store.Connection{Kind: kind, Slug: "review-bot"},
+		}
+		pushTo, headRepo, owner, err := s.pushTarget(context.Background(), target, api, "head9")
+		if err != nil || pushTo != "upstream/project" || headRepo != "" || owner != "" {
+			t.Errorf("%s: pushTarget = %q, %q, %q, %v", kind, pushTo, headRepo, owner, err)
+		}
+	}
+	// The app was not even asked: it has no account to fork into.
+	if asked != 1 {
+		t.Errorf("the repository was read %d time(s), want once, for the user", asked)
 	}
 }
