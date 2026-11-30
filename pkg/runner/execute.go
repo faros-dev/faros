@@ -298,6 +298,7 @@ func (s *service) review(ctx context.Context, job *reagentv1.JobAssignment, emit
 		} else {
 			prompt += deepDiveNote(job, left)
 		}
+		prefetch(ctx, repo, box, emit)
 		emit("phase", "Deep dive: the reviewer may build and test the pull request, in a sandbox")
 	} else if mayChange {
 		prompt += editOnlyNote
