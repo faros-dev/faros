@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api } from "../api";
+import { api, type Run } from "../api";
 import { errorMessage } from "../api/client";
 import { useTableFilter } from "../components/filter";
 import { ConfirmButton, ErrorBanner, Loading, PageHeader } from "../components/ui";
@@ -124,6 +124,19 @@ function ReviewForm({ org, orgPath, onCancel }: { org: string; orgPath: string; 
   );
 }
 
+/** The runs of one pull request, newest first. */
+type RunGroup = {
+  key: string;
+  repository: string;
+  number: number | undefined;
+  title: string | undefined;
+  url: string | undefined;
+  runs: Run[];
+};
+
+/** How many runs of a pull request are shown before the rest is asked for. */
+const GROUP_PREVIEW = 3;
+
 export function Runs() {
   const org = useOrg();
   const canManage = org.role === "ROLE_OWNER" || org.role === "ROLE_ADMIN";
@@ -150,6 +163,29 @@ export function Runs() {
       },
     ],
   });
+  // The list comes newest first, so a pull request sits where its latest run
+  // is, and its runs stay newest first under it.
+  const groups: RunGroup[] = [];
+  const byKey = new Map<string, RunGroup>();
+  for (const r of filter.rows) {
+    const key = `${r.repository ?? ""}#${r.pullRequestNumber ?? ""}`;
+    let g = byKey.get(key);
+    if (!g) {
+      g = { key, repository: r.repository ?? "", number: r.pullRequestNumber, title: r.pullRequestTitle, url: r.pullRequestUrl, runs: [] };
+      byKey.set(key, g);
+      groups.push(g);
+    }
+    g.runs.push(r);
+  }
+  // The pull requests whose older runs are shown too.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  function toggle(key: string) {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  }
   const [removeError, setRemoveError] = useState<string>();
 
   async function remove(id: string | undefined, label: string) {
@@ -174,7 +210,7 @@ export function Runs() {
     <>
       <PageHeader
         title="Runs"
-        description="Reviews, answers to comments, and work on the reviewer's own pull requests."
+        description="Reviews, answers to comments, and work on the reviewer's own pull requests, by pull request. The one with the latest run comes first."
         actions={list.length > 0 ? reviewButton : undefined}
       />
 
@@ -203,13 +239,13 @@ export function Runs() {
             filter.none
           ) : (
             <div className="table-wrap">
-              <table>
+              <table className="grouped">
                 <thead>
                   <tr>
                     <th scope="col">Status</th>
-                    <th scope="col">Pull request</th>
-                    <th scope="col">Commit</th>
+                    <th scope="col">Run</th>
                     <th scope="col">Trigger</th>
+                    <th scope="col">Commit</th>
                     <th scope="col">Runner</th>
                     <th scope="col" className="num">
                       Findings
@@ -225,59 +261,83 @@ export function Runs() {
                     )}
                   </tr>
                 </thead>
-                <tbody>
-                  {filter.rows.map((r) => {
-                    const showDetail = r.statusDetail && (r.status === "STATUS_QUEUED" || r.status === "STATUS_FAILED");
-                    return (
-                      <tr key={r.id}>
-                        <td>
-                          <span className="status-cell">
-                            <RunStatusBadge status={r.status} />
-                            {showDetail && (
-                              <span className={`status-detail${r.status === "STATUS_FAILED" ? " status-detail-failed" : ""}`}>
-                                {r.statusDetail}
+                {groups.map((g) => {
+                  const open = expanded.has(g.key);
+                  const shown = open ? g.runs : g.runs.slice(0, GROUP_PREVIEW);
+                  const hidden = g.runs.length - shown.length;
+                  const label = `${g.repository} #${g.number}`;
+                  return (
+                    <tbody key={g.key}>
+                      <tr className="group-row">
+                        <th scope="rowgroup" colSpan={canManage ? 9 : 8}>
+                          <span className="group-head">
+                            {g.url ? (
+                              <a href={g.url} target="_blank" rel="noreferrer">
+                                {label}
+                              </a>
+                            ) : (
+                              <span>{label}</span>
+                            )}
+                            {g.title && (
+                              <span className="group-title" title={g.title}>
+                                {g.title}
                               </span>
                             )}
+                            <span className="group-count">{g.runs.length === 1 ? "1 run" : `${g.runs.length} runs`}</span>
                           </span>
-                        </td>
-                        <th scope="row">
-                          <Link className="run-title" to={`${orgPath}/runs/${encodeURIComponent(r.id ?? "")}`}>
-                            <span>
-                              {r.repository} #{r.pullRequestNumber}
-                            </span>
-                            {r.pullRequestTitle && (
-                              <span className="run-title-text" title={r.pullRequestTitle}>
-                                {r.pullRequestTitle}
-                              </span>
-                            )}
-                          </Link>
                         </th>
-                        <td>{r.headSha ? <code title={r.headSha}>{shortSha(r.headSha)}</code> : <span className="muted">—</span>}</td>
-                        <td>
-                          {triggerLabel(r)}
-                          {isFollowUp(r) && <span className="muted"> · {kindLabel(r)}</span>}
-                        </td>
-                        <td>{r.runnerName || <span className="muted">—</span>}</td>
-                        <td className="num">
-                          {r.status === "STATUS_SUCCEEDED" && !isFollowUp(r) ? (r.findingCount ?? 0) : <span className="muted">—</span>}
-                        </td>
-                        <td title={formatDateTime(r.createdAt, "")}>{timeAgo(r.createdAt, "—")}</td>
-                        <td className="num">
-                          {runDuration(r, now) || <span className="muted">{isActive(r.status) ? "…" : "—"}</span>}
-                        </td>
-                        {canManage && (
-                          <td className="row-actions">
-                            <ConfirmButton
-                              label="Remove"
-                              confirmLabel={isActive(r.status) ? "Stop and remove" : "Remove"}
-                              onConfirm={() => remove(r.id, `${r.repository} #${r.pullRequestNumber}`)}
-                            />
-                          </td>
-                        )}
                       </tr>
-                    );
-                  })}
-                </tbody>
+                      {shown.map((r) => {
+                        const showDetail = r.statusDetail && (r.status === "STATUS_QUEUED" || r.status === "STATUS_FAILED");
+                        return (
+                          <tr key={r.id}>
+                            <td>
+                              <span className="status-cell">
+                                <RunStatusBadge status={r.status} />
+                                {showDetail && (
+                                  <span className={`status-detail${r.status === "STATUS_FAILED" ? " status-detail-failed" : ""}`}>
+                                    {r.statusDetail}
+                                  </span>
+                                )}
+                              </span>
+                            </td>
+                            <th scope="row">
+                              <Link to={`${orgPath}/runs/${encodeURIComponent(r.id ?? "")}`}>{kindLabel(r)}</Link>
+                            </th>
+                            <td>{triggerLabel(r)}</td>
+                            <td>{r.headSha ? <code title={r.headSha}>{shortSha(r.headSha)}</code> : <span className="muted">—</span>}</td>
+                            <td>{r.runnerName || <span className="muted">—</span>}</td>
+                            <td className="num">
+                              {r.status === "STATUS_SUCCEEDED" && !isFollowUp(r) ? (r.findingCount ?? 0) : <span className="muted">—</span>}
+                            </td>
+                            <td title={formatDateTime(r.createdAt, "")}>{timeAgo(r.createdAt, "—")}</td>
+                            <td className="num">
+                              {runDuration(r, now) || <span className="muted">{isActive(r.status) ? "…" : "—"}</span>}
+                            </td>
+                            {canManage && (
+                              <td className="row-actions">
+                                <ConfirmButton
+                                  label="Remove"
+                                  confirmLabel={isActive(r.status) ? "Stop and remove" : "Remove"}
+                                  onConfirm={() => remove(r.id, label)}
+                                />
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                      {(hidden > 0 || (open && g.runs.length > GROUP_PREVIEW)) && (
+                        <tr className="group-more">
+                          <td colSpan={canManage ? 9 : 8}>
+                            <button type="button" className="btn-link" aria-expanded={open} onClick={() => toggle(g.key)}>
+                              {open ? "Show fewer runs" : hidden === 1 ? "Show 1 older run" : `Show ${hidden} older runs`}
+                            </button>
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  );
+                })}
               </table>
             </div>
           )}
