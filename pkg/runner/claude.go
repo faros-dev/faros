@@ -217,16 +217,48 @@ func (claudeCode) Review(ctx context.Context, task harnessTask, emit func(kind, 
 		return nil, fmt.Errorf("Claude Code exited without a result: %s", detail)
 	}
 	if final.IsError {
-		return nil, fmt.Errorf("Claude Code reported an error: %s", truncate(firstNonEmptyStr(final.Result, final.Subtype), 2000))
+		return nil, errors.New(claudeFailure(final, stderr.String()))
 	}
 	return parseReview(final)
 }
 
 type claudeResult struct {
-	Subtype          string          `json:"subtype"`
-	IsError          bool            `json:"is_error"`
-	Result           string          `json:"result"`
+	Subtype string `json:"subtype"`
+	IsError bool   `json:"is_error"`
+	Result  string `json:"result"`
+	// Errors is where a failed run says why: Result is empty then.
+	Errors           []string        `json:"errors"`
 	StructuredOutput json.RawMessage `json:"structured_output"`
+}
+
+// claudeFailure is the message for a run Claude Code ended with an error. The
+// subtype alone ("error_during_execution") says nothing, so the message
+// carries whatever else there is: the result text, the list of errors, and the
+// end of stderr, where a sandbox that would not start explains itself.
+func claudeFailure(res *claudeResult, stderr string) string {
+	var why []string
+	if t := strings.TrimSpace(res.Result); t != "" {
+		why = append(why, t)
+	}
+	for _, e := range res.Errors {
+		if t := strings.TrimSpace(e); t != "" {
+			why = append(why, t)
+		}
+	}
+	msg := "Claude Code reported an error"
+	if res.Subtype != "" {
+		msg += " (" + res.Subtype + ")"
+	}
+	if len(why) > 0 {
+		msg += ": " + truncate(strings.Join(why, "\n"), 2000)
+	}
+	if tail := lastLines(strings.TrimSpace(stderr), 10); tail != "" {
+		msg += "\nLast output on stderr:\n" + truncate(tail, 2000)
+	}
+	if len(why) == 0 && strings.TrimSpace(stderr) == "" {
+		msg += ". It gave no reason. Run `claude --print hello` on the runner as the runner's user to see it fail there."
+	}
+	return msg
 }
 
 // handleClaudeLine turns one line of stream-json into progress events and
@@ -298,13 +330,4 @@ func parseReview(res *claudeResult) (*reviewOutput, error) {
 		}
 	}
 	return nil, errors.New("the harness did not return an answer in the expected JSON shape")
-}
-
-func firstNonEmptyStr(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }
