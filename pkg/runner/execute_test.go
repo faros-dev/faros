@@ -566,6 +566,7 @@ func TestClaudeFailureSaysWhy(t *testing.T) {
 		res    claudeResult
 		stderr string
 		want   []string
+		not    string
 	}{
 		"errors list": {
 			res:  claudeResult{Subtype: "error_during_execution", Errors: []string{"sandbox is unavailable", " "}},
@@ -574,6 +575,12 @@ func TestClaudeFailureSaysWhy(t *testing.T) {
 		"result text": {
 			res:  claudeResult{Subtype: "success", Result: "Invalid API key"},
 			want: []string{"Invalid API key"},
+		},
+		"a reason is not repeated from stderr": {
+			res:    claudeResult{Subtype: "error_during_execution", Result: "Sandbox required but unavailable"},
+			stderr: "Error: sandbox required but unavailable\n",
+			want:   []string{"Sandbox required but unavailable"},
+			not:    "stderr",
 		},
 		"stderr": {
 			res:    claudeResult{Subtype: "error_during_execution"},
@@ -591,6 +598,9 @@ func TestClaudeFailureSaysWhy(t *testing.T) {
 				if !strings.Contains(got, w) {
 					t.Errorf("message %q does not contain %q", got, w)
 				}
+			}
+			if tc.not != "" && strings.Contains(got, tc.not) {
+				t.Errorf("message %q contains %q", got, tc.not)
 			}
 		})
 	}

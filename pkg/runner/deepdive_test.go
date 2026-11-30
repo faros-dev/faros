@@ -12,9 +12,52 @@ import (
 	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
 )
 
+// fakeSandboxTools puts the sandbox's programs on PATH, for machines that do
+// not have them: a deep dive is refused without.
+func fakeSandboxTools(t *testing.T) {
+	t.Helper()
+	bin := t.TempDir()
+	for _, tools := range sandboxTools {
+		for _, tool := range tools {
+			if err := os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestMissingSandboxTools(t *testing.T) {
+	have := func(tools ...string) func(string) (string, error) {
+		return func(name string) (string, error) {
+			for _, tool := range tools {
+				if tool == name {
+					return "/usr/bin/" + name, nil
+				}
+			}
+			return "", exec.ErrNotFound
+		}
+	}
+	for _, tc := range []struct {
+		goos string
+		look func(string) (string, error)
+		want string
+	}{
+		{"linux", have("bwrap", "socat"), ""},
+		{"linux", have("bwrap"), "Deep dive needs socat on this runner. Install it (sudo apt install socat) or switch deep dive off for the runner."},
+		{"linux", have(), "Deep dive needs bwrap and socat on this runner. Install it (sudo apt install bubblewrap socat) or switch deep dive off for the runner."},
+		{"darwin", have(), ""},
+	} {
+		if got := missingSandboxTools(tc.goos, tc.look); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.goos, got, tc.want)
+		}
+	}
+}
+
 func TestDeepDiveRunsTheHarnessSandboxed(t *testing.T) {
 	origin, base, head := gitRepo(t)
 	record := fakeClaude(t, goodStream)
+	fakeSandboxTools(t)
 	state := t.TempDir()
 	if err := os.WriteFile(filepath.Join(state, "runner.json"), []byte("credential"), 0o600); err != nil {
 		t.Fatal(err)

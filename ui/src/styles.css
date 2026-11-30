@@ -693,12 +693,51 @@ table.grouped tbody:last-child tr:last-child td {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.group-count {
+.group-summary {
   flex: none;
   margin-left: auto;
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
   font-weight: 400;
   font-size: 12px;
   color: var(--muted);
+}
+.group-summary .badge {
+  font-size: 12px;
+  color: var(--text);
+}
+.group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: 0;
+  padding: 2px 0;
+  font: inherit;
+  font-weight: 650;
+  color: inherit;
+  cursor: pointer;
+}
+.group-toggle:hover {
+  color: var(--accent);
+}
+/* Points right while the runs are folded away, down while they show. */
+.group-chevron {
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.12s ease;
+}
+.group-toggle[aria-expanded="true"] .group-chevron {
+  transform: rotate(45deg) translate(-1px, -1px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .group-chevron {
+    transition: none;
+  }
 }
 .group-more td {
   padding-top: 6px;
@@ -1243,7 +1282,7 @@ fieldset.field {
   font-size: 12px;
   color: var(--muted);
   white-space: normal;
-  max-width: 30ch;
+  max-width: 44ch;
   overflow-wrap: anywhere;
 }
 .status-detail-failed {
@@ -1277,8 +1316,10 @@ fieldset.field {
   border-radius: 3px;
 }
 .run-status-line .status-detail {
-  max-width: none;
+  max-width: 100ch;
   font-size: 13px;
+  /* A failure can come in several lines; here they are kept. */
+  white-space: pre-wrap;
 }
 .facts {
   display: grid;

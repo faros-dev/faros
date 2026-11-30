@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -286,6 +287,9 @@ func (s *service) review(ctx context.Context, job *reagentv1.JobAssignment, emit
 	}
 	var box *sandbox
 	if job.GetDeepDive() {
+		if problem := missingSandboxTools(runtime.GOOS, exec.LookPath); problem != "" {
+			return nil, errors.New(problem)
+		}
 		if box, err = s.newSandbox(); err != nil {
 			return nil, err
 		}

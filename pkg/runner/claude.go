@@ -233,8 +233,8 @@ type claudeResult struct {
 
 // claudeFailure is the message for a run Claude Code ended with an error. The
 // subtype alone ("error_during_execution") says nothing, so the message
-// carries whatever else there is: the result text, the list of errors, and the
-// end of stderr, where a sandbox that would not start explains itself.
+// carries whatever else there is: the result text and the list of errors, or,
+// when there is neither, the end of stderr.
 func claudeFailure(res *claudeResult, stderr string) string {
 	var why []string
 	if t := strings.TrimSpace(res.Result); t != "" {
@@ -252,13 +252,14 @@ func claudeFailure(res *claudeResult, stderr string) string {
 	if len(why) > 0 {
 		msg += ": " + truncate(strings.Join(why, "\n"), 2000)
 	}
+	if len(why) > 0 {
+		// Stderr then says the same thing a second time.
+		return msg
+	}
 	if tail := lastLines(strings.TrimSpace(stderr), 10); tail != "" {
-		msg += "\nLast output on stderr:\n" + truncate(tail, 2000)
+		return msg + "\nLast output on stderr:\n" + truncate(tail, 2000)
 	}
-	if len(why) == 0 && strings.TrimSpace(stderr) == "" {
-		msg += ". It gave no reason. Run `claude --print hello` on the runner as the runner's user to see it fail there."
-	}
-	return msg
+	return msg + ". It gave no reason. Run `claude --print hello` on the runner as the runner's user to see it fail there."
 }
 
 // handleClaudeLine turns one line of stream-json into progress events and

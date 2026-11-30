@@ -158,6 +158,33 @@ var registries = []string{
 	"api.nuget.org",
 }
 
+// sandboxTools are the programs the harness's sandbox is made of, by
+// operating system. macOS has its own built in.
+var sandboxTools = map[string][]string{"linux": {"bwrap", "socat"}}
+
+// sandboxPackages is what the programs are called where they are installed
+// from.
+var sandboxPackages = map[string]string{"bwrap": "bubblewrap", "socat": "socat"}
+
+// missingSandboxTools says, in one sentence for the person who looks after
+// the runner, which of the sandbox's programs this machine lacks. It is empty
+// when there are none. The harness would refuse to start too, but at more
+// length and after the checkout.
+func missingSandboxTools(goos string, lookPath func(string) (string, error)) string {
+	var missing, packages []string
+	for _, tool := range sandboxTools[goos] {
+		if _, err := lookPath(tool); err != nil {
+			missing = append(missing, tool)
+			packages = append(packages, sandboxPackages[tool])
+		}
+	}
+	if len(missing) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("Deep dive needs %s on this runner. Install it (sudo apt install %s) or switch deep dive off for the runner.",
+		strings.Join(missing, " and "), strings.Join(packages, " "))
+}
+
 // newSandbox prepares the sandbox for runs of this service.
 func (s *service) newSandbox() (*sandbox, error) {
 	box := &sandbox{cacheDir: filepath.Join(s.workDir, "cache"), nested: s.pod}

@@ -19,6 +19,17 @@ export function RunStatusBadge({ status }: { status: RunStatus | undefined }) {
   return <span className={`badge ${s.className}`}>{s.label}</span>;
 }
 
+const SHORT_DETAIL = 90;
+
+/**
+ * Why a run is waiting or failed, short enough for a row of a table: its first
+ * line, cut where it gets long. The run's own page shows all of it.
+ */
+export function shortDetail(detail: string): string {
+  const line = detail.split("\n", 1)[0].trim();
+  return line.length > SHORT_DETAIL ? `${line.slice(0, SHORT_DETAIL).trimEnd()}…` : line;
+}
+
 /** A run that can still change: it is waiting for a runner or being reviewed. */
 export function isActive(status: RunStatus | undefined): boolean {
   return status === "STATUS_QUEUED" || status === "STATUS_RUNNING";
