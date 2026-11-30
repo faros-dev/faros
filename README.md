@@ -380,8 +380,11 @@ given the job's name and what Prow said about it, and has to find the failure
 from the code, which a runner with deep dive does by running what the job
 runs. Deck serves a log while the job's pod exists, about a day by default;
 the reviewer asks within a minute of the failure.
-- With a GitHub user, the account has to be able to push to the repository.
-  Pushing to a fork of it is not done.
+- A GitHub user that may not push to the repository pushes to its own fork
+  of it, which is made when there is none, and opens the pull request from
+  there. The repository has to allow forking, and the account's token has to
+  be able to fork and to write to its own repositories. A GitHub App has no
+  account to fork into, so it has to be able to push to the repository.
 
 ## CLI
 

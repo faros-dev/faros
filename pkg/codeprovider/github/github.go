@@ -352,6 +352,11 @@ type Repository struct {
 	DefaultBranch string `json:"default_branch"`
 	Private       bool   `json:"private"`
 	HTMLURL       string `json:"html_url"`
+	// Permissions is what the token's account may do in the repository. It
+	// is nil when GitHub does not say, as for an app's token.
+	Permissions *struct {
+		Push bool `json:"push"`
+	} `json:"permissions"`
 }
 
 // maxPages bounds every paginated read, at 100 items per page.

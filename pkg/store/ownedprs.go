@@ -44,7 +44,11 @@ type OwnedPullRequest struct {
 	// Branch is what the reviewer pushes to, BaseRef what it is merged into.
 	Branch  string
 	BaseRef string
-	HeadSHA string
+	// HeadRepository is the "owner/name" of the fork Branch is in, when the
+	// reviewer's account may not push to the repository itself. Empty when
+	// the branch is in the repository.
+	HeadRepository string
+	HeadSHA        string
 	// SourcePRNumber is the pull request it was asked for on, RequestedBy
 	// who asked, as "@login".
 	SourcePRNumber int32
@@ -67,9 +71,17 @@ type OwnedPullRequest struct {
 	UpdatedAt     time.Time
 }
 
+// PushRepository is the "owner/name" of the repository Branch is in.
+func (o *OwnedPullRequest) PushRepository() string {
+	if o.HeadRepository != "" {
+		return o.HeadRepository
+	}
+	return o.Repository
+}
+
 const ownedCols = `o.id, o.org_id, o.repository_id, p.full_name, o.number, o.title, o.url, o.branch, o.base_ref,
 	o.head_sha, o.source_pr_number, o.requested_by, o.state, o.phase, o.phase_detail, o.attempts, o.max_attempts,
-	o.feedback_at, o.feedback_since, o.pushed_at, o.last_run_id, o.created_at, o.updated_at`
+	o.feedback_at, o.feedback_since, o.pushed_at, o.last_run_id, o.created_at, o.updated_at, o.head_repository`
 
 const ownedFrom = ` FROM owned_pull_requests o JOIN repositories p ON p.id=o.repository_id `
 
@@ -77,7 +89,8 @@ func scanOwned(row pgx.Row) (*OwnedPullRequest, error) {
 	var o OwnedPullRequest
 	if err := row.Scan(&o.ID, &o.OrgID, &o.RepositoryID, &o.Repository, &o.Number, &o.Title, &o.URL, &o.Branch,
 		&o.BaseRef, &o.HeadSHA, &o.SourcePRNumber, &o.RequestedBy, &o.State, &o.Phase, &o.PhaseDetail, &o.Attempts,
-		&o.MaxAttempts, &o.FeedbackAt, &o.FeedbackSince, &o.PushedAt, &o.LastRunID, &o.CreatedAt, &o.UpdatedAt); err != nil {
+		&o.MaxAttempts, &o.FeedbackAt, &o.FeedbackSince, &o.PushedAt, &o.LastRunID, &o.CreatedAt, &o.UpdatedAt,
+		&o.HeadRepository); err != nil {
 		return nil, mapErr(err)
 	}
 	return &o, nil
@@ -101,10 +114,10 @@ func (s *Store) InsertOwnedPullRequest(ctx context.Context, o *OwnedPullRequest)
 	var id string
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO owned_pull_requests (org_id, repository_id, number, title, url, branch, base_ref, head_sha,
-			source_pr_number, requested_by, last_run_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+			source_pr_number, requested_by, last_run_id, head_repository)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
 		o.OrgID, o.RepositoryID, o.Number, o.Title, o.URL, o.Branch, o.BaseRef, o.HeadSHA, o.SourcePRNumber,
-		o.RequestedBy, o.LastRunID).Scan(&id)
+		o.RequestedBy, o.LastRunID, o.HeadRepository).Scan(&id)
 	if err != nil {
 		return nil, mapErr(err)
 	}

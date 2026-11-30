@@ -187,15 +187,25 @@ func (s *Server) openPullRequest(ctx context.Context, t *store.RepositoryTarget,
 		return nil, err
 	}
 	base, _ := pullRequestBase(source)
+	// Where the branch goes: the repository, or the account's fork of it
+	// when the account may not push there.
+	pushTo, headRepo, forkOwner, err := s.pushTarget(ctx, t, api, run.HeadSHA)
+	if err != nil {
+		return nil, err
+	}
 	// The change was made to the commit the run checked out, wherever the
 	// pull request's branch is by now.
-	sha, err := api.Commit(ctx, repo, run.HeadSHA, commitMessage(change), files)
+	sha, err := api.Commit(ctx, pushTo, run.HeadSHA, commitMessage(change), files)
 	if err != nil {
 		return nil, err
 	}
 	branch := fmt.Sprintf("reagent/pr-%d-%s", run.PRNumber, short(run.ID))
-	if err := api.CreateBranch(ctx, repo, branch, sha); err != nil {
+	if err := api.CreateBranch(ctx, pushTo, branch, sha); err != nil {
 		return nil, err
+	}
+	head := branch
+	if forkOwner != "" {
+		head = forkOwner + ":" + branch
 	}
 	asker := run.AskedBy
 	if asker == "" {
@@ -205,13 +215,14 @@ func (s *Server) openPullRequest(ctx context.Context, t *store.RepositoryTarget,
 		"Opened by the reviewer, asked for by %s on #%d. It keeps working on this pull request until its checks pass and "+
 		"its own review finds nothing to fix. Comment on a line, or on the conversation starting with a mention of it, to ask for changes.",
 		defang(asker), run.PRNumber)
-	pr, err := api.CreatePullRequest(ctx, repo, defang(strings.TrimSpace(change.GetPullRequestTitle())), body, branch, base)
+	pr, err := api.CreatePullRequest(ctx, repo, defang(strings.TrimSpace(change.GetPullRequestTitle())), body, head, base)
 	if err != nil {
 		return nil, err
 	}
 	owned, err := s.store.InsertOwnedPullRequest(ctx, &store.OwnedPullRequest{
 		OrgID: t.Repository.OrgID, RepositoryID: t.Repository.ID, Number: int32(pr.Number), Title: pr.Title, URL: pr.HTMLURL,
-		Branch: branch, BaseRef: base, HeadSHA: sha, SourcePRNumber: run.PRNumber, RequestedBy: run.AskedBy, LastRunID: &run.ID,
+		Branch: branch, HeadRepository: headRepo, BaseRef: base, HeadSHA: sha, SourcePRNumber: run.PRNumber,
+		RequestedBy: run.AskedBy, LastRunID: &run.ID,
 	})
 	if err != nil {
 		return nil, err
@@ -219,9 +230,68 @@ func (s *Server) openPullRequest(ctx context.Context, t *store.RepositoryTarget,
 	if err := s.store.SetRunOwnedPR(ctx, run.ID, owned.ID); err != nil {
 		s.log.Warn("could not link the run to its pull request", "run", run.ID, "error", err)
 	}
-	s.log.Info("pull request opened", "repository", repo, "pr", pr.Number, "for", run.PRNumber, "base", base)
+	s.log.Info("pull request opened", "repository", repo, "pr", pr.Number, "for", run.PRNumber, "base", base, "head", pushTo)
 	s.wakeOwnedWatcher()
 	return owned, nil
+}
+
+// How long a fork made a moment ago is waited for, and how often it is asked
+// whether it is there. Variables so that a test does not have to wait.
+var (
+	forkWait = 90 * time.Second
+	forkPoll = 3 * time.Second
+)
+
+// pushTarget says where a branch for a pull request to t's repository goes.
+// That is the repository itself, unless the reviewer is a GitHub user that
+// may not push to it: then it is that account's fork, which is made when
+// there is none. headRepo and forkOwner are empty for the repository itself.
+//
+// A fork shares its commits with the repository it was made from, so a
+// commit can be written in it on top of one that only the repository's
+// branches reach: parent, which the fork must be able to read before
+// anything is written.
+//
+// An app has no account to fork into, so it always pushes to the repository.
+func (s *Server) pushTarget(ctx context.Context, t *store.RepositoryTarget, api *gh.API, parent string) (pushTo, headRepo, forkOwner string, err error) {
+	repo := t.Repository.FullName
+	if t.Connection.Kind != store.KindGitHubUser {
+		return repo, "", "", nil
+	}
+	// When GitHub does not say what the account may do, pushing is tried,
+	// and its refusal is what gets reported.
+	if r, err := api.GetRepository(ctx, repo); err != nil || r.Permissions == nil || r.Permissions.Push {
+		return repo, "", "", nil
+	}
+	account := t.Connection.Slug
+	fork, err := api.Fork(ctx, repo)
+	if err != nil {
+		var apiErr *gh.APIError
+		why := "GitHub could not be reached"
+		if errors.As(err, &apiErr) {
+			why = apiErr.Message
+		}
+		return "", "", "", changeError(fmt.Sprintf("the account %s may not push to this repository and could not fork it: %s", account, why))
+	}
+	owner, _, _ := strings.Cut(fork.FullName, "/")
+	deadline := time.Now().Add(forkWait)
+	for {
+		ok, err := api.HasCommit(ctx, fork.FullName, parent)
+		if err != nil {
+			return "", "", "", err
+		}
+		if ok {
+			return fork.FullName, fork.FullName, owner, nil
+		}
+		if time.Now().After(deadline) {
+			return "", "", "", changeError(fmt.Sprintf("the fork %s did not get the pull request's commit within %s; ask again in a moment", fork.FullName, forkWait))
+		}
+		select {
+		case <-ctx.Done():
+			return "", "", "", ctx.Err()
+		case <-time.After(forkPoll):
+		}
+	}
 }
 
 // ---- looking after a pull request ----
@@ -766,12 +836,14 @@ func (s *Server) finishIteration(ctx context.Context, t *store.RepositoryTarget,
 			return
 		}
 		logLine("phase", fmt.Sprintf("Pushing the change to %d file(s)", len(files)))
-		sha, err := api.Commit(ctx, o.Repository, run.HeadSHA, commitMessage(change), files)
+		// The branch is in the reviewer's fork when it may not push to the
+		// repository itself.
+		sha, err := api.Commit(ctx, o.PushRepository(), run.HeadSHA, commitMessage(change), files)
 		if err != nil {
 			fail("the change could not be committed: "+changeProblem(err, t), err)
 			return
 		}
-		if err := api.AdvanceBranch(ctx, o.Repository, o.Branch, sha); err != nil {
+		if err := api.AdvanceBranch(ctx, o.PushRepository(), o.Branch, sha); err != nil {
 			fail("the change could not be pushed; the branch probably moved while it was written", err)
 			return
 		}

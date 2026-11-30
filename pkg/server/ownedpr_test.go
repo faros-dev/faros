@@ -116,6 +116,12 @@ type forge struct {
 	checkRuns   string // JSON array
 	statuses    string // JSON array
 	said        string // JSON array: comments on lines of pull request 20
+	// fork makes the reviewer's account one that may not push to
+	// upstream/project and has to use its fork, review-bot/project. The fork
+	// cannot read a commit for the first forkEmpty times it is asked.
+	fork      bool
+	forkEmpty int
+	forked    int
 	// What was written.
 	blobs    int
 	trees    []string
@@ -133,59 +139,85 @@ func (f *forge) routes(mux *http.ServeMux) {
 			f.t.Errorf("%s %s: %v: %s", r.Method, r.URL.Path, err, raw)
 		}
 	}
-	mux.HandleFunc("GET "+repo+"/git/commits/{sha}", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"tree":{"sha":"tree-of-%s"}}`, r.PathValue("sha"))
-	})
-	mux.HandleFunc("POST "+repo+"/git/blobs", func(w http.ResponseWriter, r *http.Request) {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		f.blobs++
-		w.WriteHeader(http.StatusCreated)
-		fmt.Fprintf(w, `{"sha":"blob%d"}`, f.blobs)
-	})
-	mux.HandleFunc("POST "+repo+"/git/trees", func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body)
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		f.trees = append(f.trees, string(raw))
-		w.WriteHeader(http.StatusCreated)
-		fmt.Fprintf(w, `{"sha":"tree%d"}`, len(f.trees))
-	})
-	mux.HandleFunc("POST "+repo+"/git/commits", func(w http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Message string
-			Tree    string
-			Parents []string
-		}
-		body(r, &in)
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		f.commits = append(f.commits, strings.Join(in.Parents, ",")+" "+in.Message)
-		w.WriteHeader(http.StatusCreated)
-		fmt.Fprintf(w, `{"sha":"commit%d"}`, len(f.commits))
-	})
-	mux.HandleFunc("POST "+repo+"/git/refs", func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ Ref, SHA string }
-		body(r, &in)
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		f.refs = append(f.refs, "create "+in.Ref+" "+in.SHA)
-		f.head = in.SHA
-		w.WriteHeader(http.StatusCreated)
-		fmt.Fprint(w, `{}`)
-	})
-	mux.HandleFunc("PATCH "+repo+"/git/refs/heads/{branch...}", func(w http.ResponseWriter, r *http.Request) {
-		var in struct {
-			SHA   string
-			Force bool
-		}
-		body(r, &in)
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		f.refs = append(f.refs, fmt.Sprintf("advance %s %s force=%v", r.PathValue("branch"), in.SHA, in.Force))
-		f.head = in.SHA
-		fmt.Fprint(w, `{}`)
-	})
+	// Writing commits and refs, in the repository and in the reviewer's fork
+	// of it. tag marks what was written to the fork.
+	git := func(repo, tag string) {
+		mux.HandleFunc("GET "+repo+"/git/commits/{sha}", func(w http.ResponseWriter, r *http.Request) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if tag != "" && f.forkEmpty > 0 {
+				f.forkEmpty--
+				w.WriteHeader(http.StatusConflict)
+				fmt.Fprint(w, `{"message":"Git Repository is empty."}`)
+				return
+			}
+			fmt.Fprintf(w, `{"tree":{"sha":"tree-of-%s"}}`, r.PathValue("sha"))
+		})
+		mux.HandleFunc("POST "+repo+"/git/blobs", func(w http.ResponseWriter, r *http.Request) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.blobs++
+			w.WriteHeader(http.StatusCreated)
+			fmt.Fprintf(w, `{"sha":"blob%d"}`, f.blobs)
+		})
+		mux.HandleFunc("POST "+repo+"/git/trees", func(w http.ResponseWriter, r *http.Request) {
+			raw, _ := io.ReadAll(r.Body)
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.trees = append(f.trees, string(raw))
+			w.WriteHeader(http.StatusCreated)
+			fmt.Fprintf(w, `{"sha":"tree%d"}`, len(f.trees))
+		})
+		mux.HandleFunc("POST "+repo+"/git/commits", func(w http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Message string
+				Tree    string
+				Parents []string
+			}
+			body(r, &in)
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.commits = append(f.commits, strings.Join(in.Parents, ",")+" "+in.Message)
+			w.WriteHeader(http.StatusCreated)
+			fmt.Fprintf(w, `{"sha":"commit%d"}`, len(f.commits))
+		})
+		mux.HandleFunc("POST "+repo+"/git/refs", func(w http.ResponseWriter, r *http.Request) {
+			var in struct{ Ref, SHA string }
+			body(r, &in)
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.refs = append(f.refs, tag+"create "+in.Ref+" "+in.SHA)
+			f.head = in.SHA
+			w.WriteHeader(http.StatusCreated)
+			fmt.Fprint(w, `{}`)
+		})
+		mux.HandleFunc("PATCH "+repo+"/git/refs/heads/{branch...}", func(w http.ResponseWriter, r *http.Request) {
+			var in struct {
+				SHA   string
+				Force bool
+			}
+			body(r, &in)
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.refs = append(f.refs, tag+fmt.Sprintf("advance %s %s force=%v", r.PathValue("branch"), in.SHA, in.Force))
+			f.head = in.SHA
+			fmt.Fprint(w, `{}`)
+		})
+	}
+	git(repo, "")
+	if f.fork {
+		git("/repos/review-bot/project", "fork ")
+		mux.HandleFunc("GET "+repo, func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `{"id":500,"full_name":"upstream/project","permissions":{"pull":true,"push":false}}`)
+		})
+		mux.HandleFunc("POST "+repo+"/forks", func(w http.ResponseWriter, _ *http.Request) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.forked++
+			w.WriteHeader(http.StatusAccepted)
+			fmt.Fprint(w, `{"id":501,"full_name":"review-bot/project","fork":true}`)
+		})
+	}
 	pull := func() string {
 		return fmt.Sprintf(`{"number":20,"title":"Handle nil in load()","html_url":"https://github.invalid/upstream/project/pull/20",
 			"state":%q,"merged":%v,"head":{"sha":%q,"ref":"reagent/x","repo":{"id":1}},"base":{"sha":"base20","ref":"main","repo":{"id":1}}}`,
@@ -523,5 +555,77 @@ func TestOwnedPullRequest(t *testing.T) {
 	}
 	if got, err := s.store.GetOwnedPullRequest(ctx, o.ID); err != nil || got.State != store.OwnedMerged {
 		t.Errorf("after the merge: %+v, %v", got, err)
+	}
+}
+
+// A GitHub user that may not push to the repository pushes to its own fork
+// of it, and opens the pull request from there.
+func TestOwnedPullRequestFromAFork(t *testing.T) {
+	wait, poll := forkWait, forkPoll
+	forkWait, forkPoll = 5*time.Second, time.Millisecond
+	defer func() { forkWait, forkPoll = wait, poll }()
+
+	hubForge := &forge{t: t, fork: true, forkEmpty: 2}
+	f := newPolledRepository(t, hubForge.routes)
+	s, hub := f.s, f.gh
+	ctx := store.AsSystem(context.Background())
+	start := time.Now().Add(-time.Hour).Truncate(time.Second)
+	target, err := s.store.RepositoryTarget(ctx, f.org.ID, f.repo.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logLine := func(string, string) {}
+
+	hub.comments = "[" + comment(1, "alice", "pull", 9, start.Add(time.Minute), "@review-bot open a follow-up PR that handles nil in load()") + "]"
+	f.poll(t, store.RepositoryPoll{Cursor: start})
+	runs, err := s.store.ListRuns(ctx, f.org.ID, "", 50)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs after the request: %+v, %v", runs, err)
+	}
+	run := f.claim(t, runs[0].ID)
+	s.finishFollowUp(ctx, target, run, &reagentv1.RunResult{Reply: "Done.", Change: &reagentv1.Change{
+		CommitMessage: "Handle nil in load()", PullRequestTitle: "Handle nil in load()", PullRequestBody: "load() panicked on nil.",
+		Files: []*reagentv1.FileChange{{Path: "load.go", Mode: "100644", Content: []byte("package load\n")}},
+	}}, logLine)
+
+	// The fork was made once and waited for; the commit and the branch are
+	// in it, and the pull request is opened in the repository from there.
+	branch := "reagent/pr-9-" + short(run.ID)
+	if hubForge.forked != 1 || hubForge.forkEmpty != 0 {
+		t.Errorf("forked %d time(s), %d empty answers left", hubForge.forked, hubForge.forkEmpty)
+	}
+	if len(hubForge.refs) != 1 || hubForge.refs[0] != "fork create refs/heads/"+branch+" commit1" ||
+		len(hubForge.opened) != 1 || hubForge.opened[0] != "Handle nil in load() review-bot:"+branch+" main" {
+		t.Fatalf("refs %v, opened %v", hubForge.refs, hubForge.opened)
+	}
+	if said := hubForge.comments["9"]; len(said) != 1 || !strings.Contains(said[0], "Opened #20") {
+		t.Errorf("answer on pull request 9: %q", said)
+	}
+	list, err := s.store.ListOwnedPullRequests(ctx, f.org.ID)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("the reviewer's pull requests: %+v, %v", list, err)
+	}
+	o := list[0]
+	if o.HeadRepository != "review-bot/project" || o.PushRepository() != "review-bot/project" || o.Repository != "upstream/project" || o.Branch != branch {
+		t.Errorf("owned = %+v", o)
+	}
+
+	// A later fix goes to the same branch of the fork.
+	queued, _, _, err := s.store.QueueRun(ctx, store.NewRun{
+		Kind: store.KindIteration, OwnedPRID: &o.ID, OrgID: f.org.ID, RepositoryID: f.repo.ID, PRNumber: 20,
+		HeadSHA: "commit1", BaseSHA: "base20", Trigger: store.TriggerWebhook, Harness: run.Harness, Prompt: "Fix the check.",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fix := f.claim(t, queued.ID)
+	s.finishIteration(ctx, target, fix, &reagentv1.RunResult{Reply: "Fixed.", Change: &reagentv1.Change{
+		CommitMessage: "Return the error", Files: []*reagentv1.FileChange{{Path: "load.go", Mode: "100644", Content: []byte("package load\n\n")}},
+	}}, logLine)
+	if len(hubForge.refs) != 2 || hubForge.refs[1] != "fork advance "+branch+" commit2 force=false" {
+		t.Errorf("refs %v", hubForge.refs)
+	}
+	if done, _ := s.store.GetRun(ctx, f.org.ID, fix.ID); done.Status != store.RunSucceeded {
+		t.Errorf("the iteration: %+v", done)
 	}
 }
