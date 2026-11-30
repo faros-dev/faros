@@ -194,3 +194,57 @@ func TestThreads(t *testing.T) {
 		t.Errorf("reply: %q, %v", url, err)
 	}
 }
+
+func TestForkAndHasCommit(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /repos/upstream/project/forks", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		fmt.Fprint(w, `{"id":501,"full_name":"review-bot/project"}`)
+	})
+	mux.HandleFunc("POST /repos/upstream/locked/forks", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		fmt.Fprint(w, `{"message":"Forking is disabled"}`)
+	})
+	mux.HandleFunc("POST /repos/upstream/odd/forks", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		fmt.Fprint(w, `{"id":502}`)
+	})
+	mux.HandleFunc("GET /repos/review-bot/project/git/commits/{sha}", func(w http.ResponseWriter, r *http.Request) {
+		switch r.PathValue("sha") {
+		case "there":
+			fmt.Fprint(w, `{"sha":"there","tree":{"sha":"t"}}`)
+		case "missing":
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `{"message":"Not Found"}`)
+		case "empty":
+			w.WriteHeader(http.StatusConflict)
+			fmt.Fprint(w, `{"message":"Git Repository is empty."}`)
+		default:
+			w.WriteHeader(http.StatusInternalServerError)
+			fmt.Fprint(w, `{"message":"boom"}`)
+		}
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	ctx := context.Background()
+	api := &API{APIURL: srv.URL, Token: "good"}
+
+	if fork, err := api.Fork(ctx, "upstream/project"); err != nil || fork.FullName != "review-bot/project" {
+		t.Errorf("Fork = %+v, %v", fork, err)
+	}
+	var apiErr *APIError
+	if _, err := api.Fork(ctx, "upstream/locked"); !errors.As(err, &apiErr) || apiErr.Status != http.StatusForbidden {
+		t.Errorf("a refused fork: %v, want a 403", err)
+	}
+	if _, err := api.Fork(ctx, "upstream/odd"); err == nil {
+		t.Error("a fork without a name was accepted")
+	}
+	for sha, want := range map[string]bool{"there": true, "missing": false, "empty": false} {
+		if got, err := api.HasCommit(ctx, "review-bot/project", sha); err != nil || got != want {
+			t.Errorf("HasCommit(%s) = %v, %v, want %v", sha, got, err, want)
+		}
+	}
+	if _, err := api.HasCommit(ctx, "review-bot/project", "broken"); err == nil {
+		t.Error("a server error was taken for a missing commit")
+	}
+}

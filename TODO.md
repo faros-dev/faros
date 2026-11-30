@@ -181,7 +181,7 @@ link (2026-11-27). No pull request has been opened on real GitHub yet.
 - [~] Prow: job logs read through the job's public link on GitHub (Deck's `/log`, or the bucket for logs on Google Cloud Storage), from public addresses only; `tide` not counted as a check; `needs-ok-to-test` shown as what is being waited for (the label case has no test)
 - [ ] Prow for real: a failed job's log read from a public Prow, and the bot made a trusted user or `/ok-to-test` given
 - [ ] Prow logs kept in S3 after the job's pod is gone (Deck's `/log` no longer has them, and a bucket has no public URL to guess)
-- [ ] GitHub users without push access: push to a fork of the repository
+- [~] GitHub users without push access: the branch goes to the account's own fork, made when there is none, and the pull request is opened from there (not tried against GitHub: neither forking nor writing a commit in a fork on top of one only the repository reaches; a fine-grained token may not be able to open the pull request)
 - [ ] Max attempts as an org setting (five, fixed)
 - [ ] Conflicts with the base branch: nothing rebases or merges the base in
 - [ ] The `pull_request` closed webhook path under test (the watcher's path is)

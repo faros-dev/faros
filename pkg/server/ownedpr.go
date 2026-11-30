@@ -197,11 +197,11 @@ func (s *Server) openPullRequest(ctx context.Context, t *store.RepositoryTarget,
 	// pull request's branch is by now.
 	sha, err := api.Commit(ctx, pushTo, run.HeadSHA, commitMessage(change), files)
 	if err != nil {
-		return nil, err
+		return nil, forkProblem(err, t.Connection.Slug, headRepo)
 	}
 	branch := fmt.Sprintf("reagent/pr-%d-%s", run.PRNumber, short(run.ID))
 	if err := api.CreateBranch(ctx, pushTo, branch, sha); err != nil {
-		return nil, err
+		return nil, forkProblem(err, t.Connection.Slug, headRepo)
 	}
 	head := branch
 	if forkOwner != "" {
@@ -237,10 +237,27 @@ func (s *Server) openPullRequest(ctx context.Context, t *store.RepositoryTarget,
 
 // How long a fork made a moment ago is waited for, and how often it is asked
 // whether it is there. Variables so that a test does not have to wait.
+//
+// The wait is spent out of the two minutes a finished run has to post its
+// result, and the commit, the branch, the pull request and the reply still
+// have to fit in what is left.
 var (
-	forkWait = 90 * time.Second
+	forkWait = 45 * time.Second
 	forkPoll = 3 * time.Second
 )
+
+// forkProblem turns GitHub's refusal to write to the reviewer's fork into a
+// reason that names the fork. Without it the refusal would be reported as
+// the account not being able to push to the repository, which is known and
+// is why the fork is used. Any other error is returned as it is.
+func forkProblem(err error, account, fork string) error {
+	var apiErr *gh.APIError
+	if fork == "" || !errors.As(err, &apiErr) || (apiErr.Status != http.StatusForbidden && apiErr.Status != http.StatusNotFound) {
+		return err
+	}
+	return changeError(fmt.Sprintf("the account %s could not write to its fork %s (%s); its token has to be able to write to the account's own repositories",
+		account, fork, apiErr.Message))
+}
 
 // pushTarget says where a branch for a pull request to t's repository goes.
 // That is the repository itself, unless the reviewer is a GitHub user that
@@ -840,6 +857,7 @@ func (s *Server) finishIteration(ctx context.Context, t *store.RepositoryTarget,
 		// repository itself.
 		sha, err := api.Commit(ctx, o.PushRepository(), run.HeadSHA, commitMessage(change), files)
 		if err != nil {
+			err = forkProblem(err, t.Connection.Slug, o.HeadRepository)
 			fail("the change could not be committed: "+changeProblem(err, t), err)
 			return
 		}
