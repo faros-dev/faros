@@ -57,7 +57,6 @@ func TestMissingSandboxTools(t *testing.T) {
 func TestDeepDiveRunsTheHarnessSandboxed(t *testing.T) {
 	origin, base, head := gitRepo(t)
 	record := fakeClaude(t, goodStream)
-	fakeSandboxTools(t)
 	state := t.TempDir()
 	if err := os.WriteFile(filepath.Join(state, "runner.json"), []byte("credential"), 0o600); err != nil {
 		t.Fatal(err)

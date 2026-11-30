@@ -196,7 +196,8 @@ export function Runs() {
     });
   }
   // The pull requests opened or closed by hand. The others are open while
-  // there is something to look at; see needsAttention.
+  // there is something to look at (see needsAttention), and all of them
+  // while the table is narrowed by a filter or a search.
   const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(new Map());
   function setOpen(key: string, open: boolean) {
     setOpened((prev) => new Map(prev).set(key, open));
@@ -277,7 +278,8 @@ export function Runs() {
                   </tr>
                 </thead>
                 {groups.map((g) => {
-                  const open = opened.get(g.key) ?? needsAttention(g);
+                  // What a filter or a search found is shown, not folded away.
+                  const open = opened.get(g.key) ?? (filter.active || needsAttention(g));
                   const all = expanded.has(g.key);
                   const shown = !open ? [] : all ? g.runs : g.runs.slice(0, GROUP_PREVIEW);
                   const hidden = open ? g.runs.length - shown.length : 0;
