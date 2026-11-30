@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -88,8 +89,35 @@ func (c *API) AdvanceBranch(ctx context.Context, repo, branch, sha string) error
 		map[string]any{"sha": sha, "force": false}, nil)
 }
 
-// CreatePullRequest opens a pull request from head, a branch of the same
-// repository, into base.
+// Fork returns the fork of a repository in the token's own account, making
+// it when there is none yet. A new fork is filled in after the call returns:
+// HasCommit says when a commit has arrived.
+func (c *API) Fork(ctx context.Context, repo string) (*Repository, error) {
+	var r Repository
+	// Only the default branch: the commits a pull request is built on are
+	// reachable in a fork by their SHA whatever branches it has.
+	if err := c.call(ctx, http.MethodPost, "/repos/"+repoPath(repo)+"/forks", map[string]bool{"default_branch_only": true}, &r); err != nil {
+		return nil, err
+	}
+	if owner, name, ok := strings.Cut(r.FullName, "/"); !ok || owner == "" || name == "" {
+		return nil, fmt.Errorf("GitHub did not name the fork of %s", repo)
+	}
+	return &r, nil
+}
+
+// HasCommit reports whether a repository can read a commit.
+func (c *API) HasCommit(ctx context.Context, repo, sha string) (bool, error) {
+	err := c.call(ctx, http.MethodGet, "/repos/"+repoPath(repo)+"/git/commits/"+url.PathEscape(sha), nil, nil)
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && (apiErr.Status == http.StatusNotFound || apiErr.Status == http.StatusConflict) {
+		// 409 is what an empty repository answers: the fork is not filled yet.
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// CreatePullRequest opens a pull request from head into base. head is a
+// branch of the same repository, or "owner:branch" for one in owner's fork.
 func (c *API) CreatePullRequest(ctx context.Context, repo, title, body, head, base string) (*PullRequest, error) {
 	var pr PullRequest
 	req := map[string]string{"title": title, "body": body, "head": head, "base": base}
