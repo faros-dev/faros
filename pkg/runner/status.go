@@ -46,6 +46,9 @@ type ServiceStatus struct {
 	State string
 	// LastExit is how the process last ended, when the manager says.
 	LastExit string
+	// ManagerProblem is why the service manager could not be asked about the
+	// service, or empty. Loaded and Running are unknown, not false, when set.
+	ManagerProblem string
 	// LogCommand follows the log; RestartCommand restarts the service.
 	LogCommand, RestartCommand string
 	// Log is the end of the runner's log, and LogProblem why it is missing.
@@ -176,12 +179,16 @@ func systemdStatus(ctx context.Context, home string, logLines int) *ServiceStatu
 		s.LogProblem = "systemctl was not found: this machine does not use systemd"
 		return s
 	}
-	if out, err := run(ctx, "systemctl", "--user", "show", systemdUnit,
+	// `show` succeeds for a unit systemd does not know, with LoadState=not-found;
+	// it fails only when systemd itself could not be asked.
+	if out, err := runSystemd(ctx, "systemctl", "--user", "show", systemdUnit,
 		"-p", "LoadState", "-p", "ActiveState", "-p", "SubState", "-p", "MainPID", "-p", "Result"); err == nil {
 		s.Loaded, s.State, s.PID, s.LastExit = parseSystemdShow(out)
 		s.Running = s.PID > 0
+	} else {
+		s.ManagerProblem = systemdProblem(out, err)
 	}
-	out, err := run(ctx, "journalctl", "--user", "-u", systemdUnit, "-n", strconv.Itoa(logLines), "--no-pager", "-o", "cat")
+	out, err := runSystemd(ctx, "journalctl", "--user", "-u", systemdUnit, "-n", strconv.Itoa(logLines), "--no-pager", "-o", "cat")
 	if err != nil {
 		s.LogProblem = "journalctl could not read the log: " + firstLine(out, err)
 	} else {
@@ -251,6 +258,9 @@ func (s *Status) Advice() []string {
 	switch {
 	case !svc.Installed:
 		return append(advice, "No service is installed for this user, so the runner is online only while `reagent runner start` is open in a terminal. `reagent runner install` keeps it running; it needs no token on a machine that is already registered.")
+	case svc.ManagerProblem != "":
+		// Whether the service runs is unknown; the log below still tells.
+		advice = append(advice, "Whether the service is running could not be read: "+svc.ManagerProblem)
 	case !svc.Loaded:
 		advice = append(advice, "The service is installed but "+svc.Manager+" has not loaded it. Run `reagent runner install` again from a terminal on this machine's desktop session.")
 	case !svc.Running:
