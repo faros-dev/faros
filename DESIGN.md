@@ -470,16 +470,19 @@ specific head SHA.
 ## Follow-ups
 
 A review can be argued with. Replying in the thread of a comment the reviewer
-left on a line starts a follow-up: the reviewer reads the thread, checks the
-code as it is now, and answers in the thread.
+left on a line, mentioning the reviewer, starts a follow-up: the reviewer reads
+the thread, checks the code as it is now, and answers in the thread.
 
 - **What counts as a reply to the reviewer.** A comment on a line whose
-  `in_reply_to_id` names a comment that came with a review a run posted. The
-  server reads that first comment from GitHub and looks its review up among
-  the runs' `review_url`s, so no comment IDs are stored and reviews posted
-  before follow-ups existed work too. Replies on a pull request no run ever
-  reviewed are dropped before any request is made. A reply that starts by
-  mentioning someone else is two people talking and is left alone.
+  `in_reply_to_id` names a comment that came with a review a run posted, and
+  that mentions the reviewer (the app's slug, or the account's login)
+  anywhere in its text. People reply in the reviewer's threads to each other
+  too; a reply without the mention is left alone, whoever it begins by
+  addressing. Only a mention makes the server read the first comment from
+  GitHub and look its review up among the runs' `review_url`s, so no comment
+  IDs are stored and reviews posted before follow-ups existed work too.
+  Replies on a pull request no run ever reviewed are dropped before any
+  request is made.
 - **Who may ask.** Whoever may start a review by comment: write access with an
   app, the connection's `trigger_logins` with a GitHub user. A follow-up runs
   the harness over the pull request's code, at its current head, like a

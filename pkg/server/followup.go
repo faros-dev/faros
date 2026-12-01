@@ -18,9 +18,9 @@ import (
 // request.
 //
 // A review posts its findings as comments on lines of the diff. When someone
-// replies in the thread of such a comment, the reply is taken as addressed to
-// the reviewer. So is a comment on the conversation that starts by mentioning
-// it. Either queues a run of kind follow-up: a runner checks out the pull
+// replies in the thread of such a comment and mentions the reviewer, the reply
+// is addressed to it. So is a comment on the conversation that starts by
+// mentioning it. Either queues a run of kind follow-up: a runner checks out the pull
 // request at its current head, the harness is given what was said and
 // answers, and the answer is posted where it was asked.
 //
@@ -90,6 +90,19 @@ func mentionsReviewer(body, reviewer string) bool {
 	return reviewer != "" && strings.EqualFold(leadingMention(body), reviewer)
 }
 
+// mentionedIn reports whether a comment mentions the reviewer anywhere. In the
+// reviewer's own thread that is enough to address it: people reply there to
+// each other too, and tag the reviewer when they want it to speak, wherever
+// in the sentence that falls. "@reviewer-two" and "@reviewer/team" name
+// someone else; "@reviewer[bot]" is still the reviewer.
+func mentionedIn(body, reviewer string) bool {
+	if reviewer == "" {
+		return false
+	}
+	re := regexp.MustCompile(`(?i)(^|[^A-Za-z0-9-])@` + regexp.QuoteMeta(reviewer) + `($|[^A-Za-z0-9-/])`)
+	return re.MatchString(body)
+}
+
 // said is a comment on a pull request that is not a review command.
 type said struct {
 	Number  int
@@ -124,8 +137,14 @@ func (s *Server) mayAsk(ctx context.Context, t *store.RepositoryTarget, api *gh.
 //
 // What a comment starts depends on where it is:
 //   - on a pull request the reviewer opened: the next iteration on it;
-//   - in the thread of one of the reviewer's comments: an answer there;
-//   - on the conversation, mentioning the reviewer: an answer there.
+//   - in the thread of one of the reviewer's comments, mentioning the
+//     reviewer: an answer there;
+//   - on the conversation, starting with a mention of the reviewer: an answer
+//     there.
+//
+// A reply in the reviewer's thread that does not mention it is people talking
+// to each other and is left alone, as is a comment on the conversation that
+// does not start with its mention.
 func (s *Server) queueSaid(ctx context.Context, t *store.RepositoryTarget, in said) (ours bool, status, detail string, err error) {
 	c, number := in.Comment, in.Number
 	label := "pull request #" + strconv.Itoa(number)
@@ -138,7 +157,13 @@ func (s *Server) queueSaid(ctx context.Context, t *store.RepositoryTarget, in sa
 		return ignore(false, "comments written by a bot are not answered")
 	}
 	reviewer := t.Connection.Slug
+	// On the conversation the mention comes first, as a command does. In a
+	// thread the reviewer is already party to the exchange, so a mention
+	// anywhere in the reply addresses it.
 	mentioned := mentionsReviewer(c.Body, reviewer)
+	if in.OnLine && c.InReplyToID != 0 {
+		mentioned = mentionedIn(c.Body, reviewer)
+	}
 
 	owned, err := s.store.OwnedPullRequestByNumber(ctx, t.Repository.ID, int32(number))
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -153,12 +178,16 @@ func (s *Server) queueSaid(ctx context.Context, t *store.RepositoryTarget, in sa
 		return ignore(false, "the comment does not start with "+reviewCommand+" or mention the reviewer")
 	case owned == nil && in.OnLine && c.InReplyToID == 0:
 		return ignore(false, "the comment does not start with "+reviewCommand)
+	case owned == nil && in.OnLine && !mentioned:
+		return ignore(false, "the reply does not mention the reviewer")
 	}
-	if to := addressedElsewhere(c.Body, reviewer); to != "" {
-		return ignore(false, "the comment is addressed to @"+to)
+	if !mentioned {
+		if to := addressedElsewhere(c.Body, reviewer); to != "" {
+			return ignore(false, "the comment is addressed to @"+to)
+		}
 	}
-	// Most replies on most pull requests are between people. This keeps them
-	// from costing a request each.
+	// A mention of the reviewer in a thread on a pull request it never
+	// reviewed is not a reply to it. This keeps that from costing a request.
 	if owned == nil && in.OnLine {
 		if reviewed, err := s.store.PullRequestReviewed(ctx, t.Repository.ID, int32(number)); err != nil {
 			return false, "", "", err
@@ -612,7 +641,7 @@ func (s *Server) finishFollowUp(ctx context.Context, t *store.RepositoryTarget, 
 // ended without an answer, so the person who asked is not left waiting. Like
 // a status check it is a courtesy: failing to post it changes nothing.
 func (s *Server) tellNotAnswered(ctx context.Context, t *store.RepositoryTarget, run *store.Run, detail string) {
-	body := "I could not answer this: " + strings.TrimRight(detail, ".") + ". Reply again to ask once more."
+	body := "I could not answer this: " + strings.TrimRight(detail, ".") + ". Reply again, mentioning me, to ask once more."
 	if run.Kind == store.KindIteration {
 		body = "I could not finish working on this: " + strings.TrimRight(detail, ".") + ". Comment here, mentioning me, to have me try again."
 	}

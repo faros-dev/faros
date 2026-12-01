@@ -277,10 +277,11 @@ same pull request that is still queued or running.
 
 ### Ask the reviewer about one of its comments
 
-Reply to a comment the reviewer left on a line, in that comment's thread:
+Reply to a comment the reviewer left on a line, in that comment's thread,
+mentioning the reviewer:
 
 ```
-load() never returns nil, see its doc comment. Is this still a problem?
+@reagent-dev load() never returns nil, see its doc comment. Is this still a problem?
 ```
 
 The reviewer answers in the same thread. It checks out the pull request as it
@@ -290,8 +291,9 @@ explains or shows the code when asked how. On a runner with deep dive switched
 on it can also build and run things to settle the question. Reply again to go
 on; each answer sees everything said before it.
 
-- Any reply in the reviewer's thread is taken as addressed to it, unless the
-  reply starts by mentioning someone else (`@alice what do you think?`).
+- Only a reply that mentions the reviewer is for it; the mention can be
+  anywhere in the reply (`I think @reagent-dev is wrong here`). Replies between
+  people in its thread are left alone.
 - The same people who can ask for a review can ask: those with write access
   to the repository, or with a GitHub account, the logins named on it. Replies
   from anyone else are part of what the reviewer reads but do not start it.
