@@ -10,8 +10,9 @@ import (
 
 // Formats a digest's webhook understands.
 const (
-	FormatJSON  = "json"
-	FormatSlack = "slack"
+	FormatJSON    = "json"
+	FormatSlack   = "slack"
+	FormatDiscord = "discord"
 )
 
 // DigestRepository is one repository a digest watches. What involves the
@@ -231,6 +232,20 @@ func (s *Store) ClaimDueDigests(ctx context.Context, lease time.Duration, limit 
 		out = append(out, d)
 	}
 	return out, nil
+}
+
+// ClaimDigest takes a digest for one look outside the schedule, the way
+// ClaimDueDigests takes due ones: it reports false when another look holds
+// it, for lease, or a run of it is in flight.
+func (s *Store) ClaimDigest(ctx context.Context, id string, lease time.Duration) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE digests SET checked_at=now()
+		WHERE id=$1 AND (checked_at IS NULL OR checked_at < now() - $2::interval)
+			AND NOT EXISTS (SELECT 1 FROM runs u WHERE u.digest_id=digests.id AND u.status IN ('queued','running'))`, id, lease)
+	if err != nil {
+		return false, mapErr(err)
+	}
+	return tag.RowsAffected() > 0, nil
 }
 
 // SetDigestLooked records the outcome of a look: when the next one is due,

@@ -36,9 +36,10 @@ service DigestService {
   rpc DeleteDigest(DeleteDigestRequest) returns (DeleteDigestResponse) {
     option (google.api.http) = {delete: "/api/v1/orgs/{org}/digests/{id}"};
   }
-  // Looks now, outside the schedule. When there is something to say, a run
-  // is queued and returned; otherwise the response says that nothing was
-  // found. Admins only.
+  // Looks now, outside the schedule. The look runs in the background, since
+  // reading every repository can take a while: the response says it
+  // started, and a run appears when there is something to say. Refused
+  // while a look or a run of this digest is in progress. Admins only.
   rpc RunDigest(RunDigestRequest) returns (RunDigestResponse) {
     option (google.api.http) = {post: "/api/v1/orgs/{org}/digests/{id}:run" body: "*"};
   }
@@ -86,6 +87,9 @@ enum DigestFormat {
   DIGEST_FORMAT_JSON = 1;
   // The shape Slack and Mattermost incoming webhooks take: {"text": ...}.
   DIGEST_FORMAT_SLACK = 2;
+  // The shape Discord webhooks take: {"content": ...}, at most 2000
+  // characters.
+  DIGEST_FORMAT_DISCORD = 3;
 }
 
 // Everything a person sets on a digest.
@@ -191,9 +195,10 @@ message RunDigestRequest {
   string id = 2;
 }
 message RunDigestResponse {
-  // The run producing the message, when there was something to say.
+  // Unset: the look runs in the background and its run, if any, shows up
+  // under the digest and on the Runs page.
   Run run = 1;
-  // What happened instead, when run is unset.
+  // What was started.
   string message = 2;
 }
 message ListDigestItemsRequest {

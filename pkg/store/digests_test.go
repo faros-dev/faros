@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -179,5 +180,80 @@ func TestDigests(t *testing.T) {
 	}
 	if err := s.DeleteDigest(ctx, f.org.ID, d.ID); err != ErrNotFound {
 		t.Errorf("deleting again: %v", err)
+	}
+}
+
+func TestDigestRunsNeedANewRunner(t *testing.T) {
+	s := testStore(t)
+	ctx := AsSystem(context.Background())
+	f := newFixture(t, s, "carl")
+	connID, _ := s.NewID(ctx)
+	if _, err := s.InsertConnection(ctx, &Connection{ID: connID, OrgID: &f.org.ID, Kind: KindGitHubUser, Name: "carl", Slug: "carl",
+		BaseURL: "https://github.invalid", APIURL: "https://api.github.invalid", ExternalID: "carl-user"}); err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.InsertDigest(ctx, &Digest{OrgID: f.org.ID, ConnectionID: connID, Name: "d", Login: "carl", IntervalSeconds: 3600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, token, err := s.CreateRunner(ctx, f.org.ID, "old", nil, 2, false, nil, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _, _, err := s.RegisterRunner(ctx, token, "host", "v0.0.15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := func(version string) {
+		if err := s.RunnerSeen(ctx, r.ID, "host", version, []string{"claude-code"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen("v0.0.15")
+
+	// A look outside the schedule is claimed once; a second claim waits.
+	if ok, err := s.ClaimDigest(ctx, d.ID, time.Minute); err != nil || !ok {
+		t.Fatalf("claim = %t, %v", ok, err)
+	}
+	if ok, _ := s.ClaimDigest(ctx, d.ID, time.Minute); ok {
+		t.Error("claimed twice within the lease")
+	}
+
+	run, _, _, err := s.QueueRun(ctx, NewRun{Kind: KindDigest, OrgID: f.org.ID, DigestID: &d.ID, Trigger: TriggerManual, Harness: "claude-code", Prompt: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A runner from before digests existed would fail the run; it waits.
+	if claimed, err := s.ClaimRun(ctx, []string{r.ID}); err != nil || claimed != nil {
+		t.Fatalf("an old runner took a digest run: %+v, %v", claimed, err)
+	}
+	waiting, _ := s.GetRun(ctx, f.org.ID, run.ID)
+	if waiting.Status != RunQueued || !strings.Contains(waiting.StatusDetail, "new enough for digests") {
+		t.Errorf("waiting run = %s %q", waiting.Status, waiting.StatusDetail)
+	}
+	// A review is taken by the same runner.
+	review, _, _ := f.queue(t, 1, "sha", "manual")
+	if claimed, err := s.ClaimRun(ctx, []string{r.ID}); err != nil || claimed == nil || claimed.ID != review.ID {
+		t.Fatalf("the old runner did not take a review: %+v, %v", claimed, err)
+	}
+	// Upgraded, or on a build that is not a release, it takes the digest run
+	// too. Each requeue uses an attempt, so the last claim stays running.
+	for _, version := range []string{"v0.0.16-3-gabc1234-dirty", "dev"} {
+		seen(version)
+		claimed, err := s.ClaimRun(ctx, []string{r.ID})
+		if err != nil || claimed == nil || claimed.ID != run.ID {
+			t.Fatalf("runner at %s did not take the digest run: %+v, %v", version, claimed, err)
+		}
+		if _, err := s.RequeueRun(ctx, run.ID, "again"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen("v0.0.16")
+	if claimed, err := s.ClaimRun(ctx, []string{r.ID}); err != nil || claimed == nil || claimed.ID != run.ID {
+		t.Fatalf("runner at v0.0.16 did not take the digest run: %+v, %v", claimed, err)
+	}
+	counts, err := s.ActiveRunCounts(ctx, f.org.ID)
+	if err != nil || counts[r.ID] != 2 {
+		t.Errorf("active runs = %v, %v; want 2 on the runner", counts, err)
 	}
 }

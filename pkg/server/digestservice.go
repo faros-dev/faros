@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"regexp"
 	"strings"
@@ -44,8 +45,30 @@ type digestService struct {
 }
 
 var digestFormatPB = map[string]reagentv1.DigestFormat{
-	store.FormatJSON:  reagentv1.DigestFormat_DIGEST_FORMAT_JSON,
-	store.FormatSlack: reagentv1.DigestFormat_DIGEST_FORMAT_SLACK,
+	store.FormatJSON:    reagentv1.DigestFormat_DIGEST_FORMAT_JSON,
+	store.FormatSlack:   reagentv1.DigestFormat_DIGEST_FORMAT_SLACK,
+	store.FormatDiscord: reagentv1.DigestFormat_DIGEST_FORMAT_DISCORD,
+}
+
+// formatForWebhook refuses a format the webhook's host is known not to
+// take, so the mismatch shows when the digest is saved and not as a 400 on
+// every delivery. An unknown host takes any format.
+func formatForWebhook(webhookURL, format string) error {
+	if webhookURL == "" {
+		return nil
+	}
+	u, err := url.Parse(webhookURL)
+	if err != nil {
+		return nil
+	}
+	host := strings.ToLower(u.Hostname())
+	switch {
+	case host == "hooks.slack.com" && format != store.FormatSlack:
+		return invalid("a Slack incoming webhook takes the Slack format; pick it under Format")
+	case (host == "discord.com" || host == "discordapp.com" || strings.HasSuffix(host, ".discord.com")) && format != store.FormatDiscord:
+		return invalid("a Discord webhook takes the Discord format; pick it under Format")
+	}
+	return nil
 }
 
 // digestPB renders a digest. Without full, the webhook URL is cut to its
@@ -179,8 +202,13 @@ func (x *digestService) digestFromSpec(ctx context.Context, org *store.Org, spec
 		d.Format = store.FormatJSON
 	case reagentv1.DigestFormat_DIGEST_FORMAT_SLACK:
 		d.Format = store.FormatSlack
+	case reagentv1.DigestFormat_DIGEST_FORMAT_DISCORD:
+		d.Format = store.FormatDiscord
 	default:
 		return nil, false, invalid("unknown format")
+	}
+	if err := formatForWebhook(d.WebhookURL, d.Format); err != nil {
+		return nil, false, err
 	}
 	d.Enabled = spec.GetEnabled()
 	if secret := spec.GetWebhookSecret(); secret != "" {
@@ -395,21 +423,32 @@ func (x *digestService) RunDigest(ctx context.Context, req *reagentv1.RunDigestR
 	if err != nil {
 		return nil, err
 	}
-	// The look reads across the org's connection and queues a run, like the
-	// schedule does.
-	run, message, err := x.s.lookDigest(store.AsSystem(ctx), d, store.TriggerManual)
+	// Reading every repository can take longer than a request may, so the
+	// look runs on its own, under the same claim the schedule takes.
+	claimed, err := x.s.store.ClaimDigest(ctx, d.ID, digestLease)
 	if err != nil {
-		if message == "" {
-			return nil, err
+		return nil, err
+	}
+	if !claimed {
+		return nil, status.Error(codes.FailedPrecondition, "this digest is being looked at, or a run of it is in progress; wait for it")
+	}
+	by := currentUser(ctx).Login
+	go func() {
+		ctx, cancel := context.WithTimeout(store.AsSystem(context.Background()), digestLease)
+		defer cancel()
+		run, message, err := x.s.lookDigest(ctx, d, store.TriggerManual)
+		switch {
+		case err != nil:
+			x.s.log.Warn("digest look failed", "digest", d.Name, "by", by, "error", err)
+		case run != nil:
+			_ = x.s.store.AppendRunLog(ctx, run.ID, "phase", "Started by "+by)
+		default:
+			x.s.log.Info("digest look found nothing", "digest", d.Name, "by", by, "message", message)
 		}
-		return nil, status.Error(codes.FailedPrecondition, message)
-	}
-	resp := &reagentv1.RunDigestResponse{Message: message}
-	if run != nil {
-		_ = x.s.store.AppendRunLog(ctx, run.ID, "phase", "Started by "+currentUser(ctx).Login)
-		resp.Run = runPB(run)
-	}
-	return resp, nil
+	}()
+	return &reagentv1.RunDigestResponse{
+		Message: fmt.Sprintf("looking at %d repositories; a run appears under Runs when there is something to say", len(d.Repositories)),
+	}, nil
 }
 
 func (x *digestService) ListDigestItems(ctx context.Context, req *reagentv1.ListDigestItemsRequest) (*reagentv1.ListDigestItemsResponse, error) {

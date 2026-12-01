@@ -32,6 +32,9 @@ const (
 	DigestFormat_DIGEST_FORMAT_JSON DigestFormat = 1
 	// The shape Slack and Mattermost incoming webhooks take: {"text": ...}.
 	DigestFormat_DIGEST_FORMAT_SLACK DigestFormat = 2
+	// The shape Discord webhooks take: {"content": ...}, at most 2000
+	// characters.
+	DigestFormat_DIGEST_FORMAT_DISCORD DigestFormat = 3
 )
 
 // Enum value maps for DigestFormat.
@@ -40,11 +43,13 @@ var (
 		0: "DIGEST_FORMAT_UNSPECIFIED",
 		1: "DIGEST_FORMAT_JSON",
 		2: "DIGEST_FORMAT_SLACK",
+		3: "DIGEST_FORMAT_DISCORD",
 	}
 	DigestFormat_value = map[string]int32{
 		"DIGEST_FORMAT_UNSPECIFIED": 0,
 		"DIGEST_FORMAT_JSON":        1,
 		"DIGEST_FORMAT_SLACK":       2,
+		"DIGEST_FORMAT_DISCORD":     3,
 	}
 )
 
@@ -1104,9 +1109,10 @@ func (x *RunDigestRequest) GetId() string {
 
 type RunDigestResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The run producing the message, when there was something to say.
+	// Unset: the look runs in the background and its run, if any, shows up
+	// under the digest and on the Runs page.
 	Run *Run `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
-	// What happened instead, when run is unset.
+	// What was started.
 	Message       string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1457,11 +1463,12 @@ const file_reagent_v1_digest_proto_rawDesc = "" +
 	"\x1cListDigestDeliveriesResponse\x12:\n" +
 	"\n" +
 	"deliveries\x18\x01 \x03(\v2\x1a.reagent.v1.DigestDeliveryR\n" +
-	"deliveries*^\n" +
+	"deliveries*y\n" +
 	"\fDigestFormat\x12\x1d\n" +
 	"\x19DIGEST_FORMAT_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12DIGEST_FORMAT_JSON\x10\x01\x12\x17\n" +
-	"\x13DIGEST_FORMAT_SLACK\x10\x022\xf0\a\n" +
+	"\x13DIGEST_FORMAT_SLACK\x10\x02\x12\x19\n" +
+	"\x15DIGEST_FORMAT_DISCORD\x10\x032\xf0\a\n" +
 	"\rDigestService\x12r\n" +
 	"\vListDigests\x12\x1e.reagent.v1.ListDigestsRequest\x1a\x1f.reagent.v1.ListDigestsResponse\"\"\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/v1/orgs/{org}/digests\x12f\n" +
 	"\tGetDigest\x12\x1c.reagent.v1.GetDigestRequest\x1a\x12.reagent.v1.Digest\"'\x82\xd3\xe4\x93\x02!\x12\x1f/api/v1/orgs/{org}/digests/{id}\x12m\n" +

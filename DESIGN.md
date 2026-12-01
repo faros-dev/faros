@@ -695,9 +695,13 @@ on GitHub by a digest.
   on chosen weekdays, in a time zone; `next_due_at` is computed from it and
   the row claimed the way `owned_pull_requests` are, so replicas do not send
   the same digest twice. A tick that finds no events and nothing due for a
-  reminder queues no run and sends nothing. "Run now" from the UI queues
-  one outside the schedule. At most one digest run is active per digest; a
-  due time that arrives while one runs is skipped, not queued. The cursor
+  reminder queues no run and sends nothing. "Run now" from the UI starts a
+  look outside the schedule, in the background under the same claim, since
+  reading every repository can outlast a request. At most one digest run is
+  active per digest; a due time that arrives while one runs is skipped, not
+  queued. The dispatcher hands digest runs only to runners from the release
+  that knows the kind; an older one would take the run for a review and fail
+  it. The cursor
   moves only when the run was sent or found nothing to say, so a failed run
   tells the same things next time rather than losing them.
 - **Delivery.** The server POSTs JSON to the webhook: the digest's name, the
@@ -707,7 +711,10 @@ on GitHub by a digest.
   (`X-Reagent-Signature-256: sha256=<hmac>`), the secret write-only like
   every secret. `format = slack` sends the same rendered as a Slack message
   (`text` in mrkdwn with a link per item) for Slack and Mattermost incoming
-  webhooks, which want a shape of their own. A failed POST is retried three
+  webhooks, and `format = discord` as one Discord message (`content`, at most
+  2000 characters; lines that do not fit are counted). A format a webhook's
+  host is known not to take is refused when the digest is saved, not on
+  every delivery. A failed POST is retried three
   times with backoff; each attempt is kept (`digest_deliveries`, with status
   code and the start of the answer) and shown.
 - **The webhook URL is someone else's server.** Delivery is an outbound

@@ -517,7 +517,7 @@ export function Runners() {
                       <th scope="col">Review</th>
                       <th scope="col">Model</th>
                       <th scope="col" className="num">
-                        Max parallel
+                        Running
                       </th>
                       <th scope="col">Last seen</th>
                       <th scope="col">Version</th>
@@ -555,7 +555,15 @@ export function Runners() {
                             <span className="muted">Default</span>
                           )}
                         </td>
-                        <td className="num">{r.maxParallel ?? 1}</td>
+                        <td className="num" title={`${r.activeRuns ?? 0} running now, ${r.maxParallel ?? 1} at most`}>
+                          {r.status === "STATUS_ONLINE" ? (
+                            <>
+                              {r.activeRuns ?? 0} <span className="muted">of {r.maxParallel ?? 1}</span>
+                            </>
+                          ) : (
+                            <span className="muted">0 of {r.maxParallel ?? 1}</span>
+                          )}
+                        </td>
                         <td title={formatDateTime(r.lastSeenAt, "")}>
                           {r.status === "STATUS_ONLINE" ? "now" : timeAgo(r.lastSeenAt)}
                         </td>

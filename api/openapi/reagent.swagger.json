@@ -1283,7 +1283,7 @@
     },
     "/api/v1/orgs/{org}/digests/{id}:run": {
       "post": {
-        "summary": "Looks now, outside the schedule. When there is something to say, a run\nis queued and returned; otherwise the response says that nothing was\nfound. Admins only.",
+        "summary": "Looks now, outside the schedule. The look runs in the background, since\nreading every repository can take a while: the response says it\nstarted, and a run appears when there is something to say. Refused\nwhile a look or a run of this digest is in progress. Admins only.",
         "operationId": "DigestService_RunDigest",
         "responses": {
           "200": {
@@ -3746,10 +3746,11 @@
       "enum": [
         "DIGEST_FORMAT_UNSPECIFIED",
         "DIGEST_FORMAT_JSON",
-        "DIGEST_FORMAT_SLACK"
+        "DIGEST_FORMAT_SLACK",
+        "DIGEST_FORMAT_DISCORD"
       ],
       "default": "DIGEST_FORMAT_UNSPECIFIED",
-      "description": "How the message is sent to the webhook.\n\n - DIGEST_FORMAT_JSON: A JSON document with the items, signed with the secret.\n - DIGEST_FORMAT_SLACK: The shape Slack and Mattermost incoming webhooks take: {\"text\": ...}."
+      "description": "How the message is sent to the webhook.\n\n - DIGEST_FORMAT_JSON: A JSON document with the items, signed with the secret.\n - DIGEST_FORMAT_SLACK: The shape Slack and Mattermost incoming webhooks take: {\"text\": ...}.\n - DIGEST_FORMAT_DISCORD: The shape Discord webhooks take: {\"content\": ...}, at most 2000\ncharacters."
     },
     "v1DigestItem": {
       "type": "object",
@@ -4985,11 +4986,11 @@
       "properties": {
         "run": {
           "$ref": "#/definitions/v1Run",
-          "description": "The run producing the message, when there was something to say."
+          "description": "Unset: the look runs in the background and its run, if any, shows up\nunder the digest and on the Runs page."
         },
         "message": {
           "type": "string",
-          "description": "What happened instead, when run is unset."
+          "description": "What was started."
         }
       }
     },
@@ -5129,6 +5130,11 @@
         "modelCredentialId": {
           "type": "string",
           "description": "The model credential this runner's reviews run on, unless the rule that\ndecides a review names another. Empty means the organization's default,\nor the runner's own login when there is none."
+        },
+        "activeRuns": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Runs in progress on this runner right now, out of max_parallel."
         }
       }
     },

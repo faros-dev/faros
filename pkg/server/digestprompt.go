@@ -133,11 +133,17 @@ type digestPayload struct {
 	Items  []digestPayloadItem `json:"items"`
 }
 
-// renderDigestPayload is the body to send: a JSON document, or the shape
-// Slack and Mattermost incoming webhooks take.
+// maxDiscordContent is what a Discord webhook message may hold.
+const maxDiscordContent = 2000
+
+// renderDigestPayload is the body to send: a JSON document, the shape Slack
+// and Mattermost incoming webhooks take, or Discord's.
 func renderDigestPayload(d *store.Digest, lines []digestLine, note string, now time.Time, runURL string) ([]byte, error) {
-	if d.Format == store.FormatSlack {
+	switch d.Format {
+	case store.FormatSlack:
 		return json.Marshal(map[string]string{"text": renderDigestSlack(d, lines, note)})
+	case store.FormatDiscord:
+		return json.Marshal(map[string]string{"content": renderDigestDiscord(d, lines, note)})
 	}
 	p := digestPayload{Digest: d.Name, Login: d.Login, At: now.UTC(), RunURL: runURL, Note: note, Items: []digestPayloadItem{}}
 	for _, l := range lines {
@@ -170,6 +176,41 @@ func renderDigestSlack(d *store.Digest, lines []digestLine, note string) string 
 		b.WriteString("_" + slackEscape(note) + "_\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// renderDigestDiscord is the message in Discord's Markdown, within what one
+// webhook message may hold: lines that do not fit are counted instead.
+func renderDigestDiscord(d *store.Digest, lines []digestLine, note string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "**%s**", discordEscape(d.Name))
+	switch len(lines) {
+	case 0:
+	case 1:
+		b.WriteString(" · 1 item")
+	default:
+		fmt.Fprintf(&b, " · %d items", len(lines))
+	}
+	b.WriteString("\n")
+	tail := ""
+	if note != "" {
+		tail = "_" + discordEscape(note) + "_\n"
+	}
+	for i, l := range lines {
+		line := fmt.Sprintf("• [%s#%d](%s) %s\n", discordEscape(l.Event.Repository), l.Event.Number, l.Event.URL, discordEscape(l.Text))
+		more := fmt.Sprintf("…and %d more; see the run.\n", len(lines)-i)
+		if b.Len()+len(line)+len(tail)+len(more) > maxDiscordContent {
+			b.WriteString(more)
+			break
+		}
+		b.WriteString(line)
+	}
+	b.WriteString(tail)
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// discordEscape keeps text from being read as Markdown or as a mention.
+func discordEscape(s string) string {
+	return strings.NewReplacer("*", "\\*", "_", "\\_", "`", "\\`", "~", "\\~", "|", "\\|", ">", "\\>", "[", "\\[", "]", "\\]", "@", "@\u200b").Replace(s)
 }
 
 // slackEscape keeps text from being read as mrkdwn control characters.

@@ -172,6 +172,8 @@ message Runner {
   // decides a review names another. Empty means the organization's default,
   // or the runner's own login when there is none.
   string model_credential_id = 15;
+  // Runs in progress on this runner right now, out of max_parallel.
+  int32 active_runs = 16;
 }
 
 message ListRunnersRequest {

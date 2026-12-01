@@ -321,6 +321,56 @@ func newDigestForge() *digestForge {
 	}
 }
 
+func TestRenderDigestDiscord(t *testing.T) {
+	d := &store.Digest{Name: "Up*stream", Format: store.FormatDiscord}
+	var lines []digestLine
+	for i := 1; i <= 40; i++ {
+		lines = append(lines, digestLine{
+			Event: digestEvent{Repository: "a/b", Number: i, URL: fmt.Sprintf("https://github.invalid/a/b/pull/%d", i)},
+			Text:  fmt.Sprintf("line %d with @everyone and some_text that is long enough to count, really it is", i),
+		})
+	}
+	body, err := renderDigestPayload(d, lines, "a note", time.Unix(0, 0), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var msg map[string]string
+	if err := json.Unmarshal(body, &msg); err != nil {
+		t.Fatal(err)
+	}
+	content := msg["content"]
+	if len(content) > maxDiscordContent {
+		t.Errorf("content is %d characters, over Discord's %d", len(content), maxDiscordContent)
+	}
+	if !strings.HasPrefix(content, "**Up\\*stream** · 40 items\n• [a/b#1](https://github.invalid/a/b/pull/1) line 1 with @\u200beveryone and some\\_text") {
+		t.Errorf("content starts %q", content[:120])
+	}
+	if !strings.Contains(content, "…and ") || !strings.Contains(content, " more; see the run.\n_a note_") {
+		t.Errorf("content ends %q", content[len(content)-80:])
+	}
+}
+
+func TestFormatForWebhook(t *testing.T) {
+	tests := []struct {
+		url, format string
+		ok          bool
+	}{
+		{"", store.FormatJSON, true},
+		{"https://hooks.slack.com/services/T/B/x", store.FormatSlack, true},
+		{"https://hooks.slack.com/services/T/B/x", store.FormatJSON, false},
+		{"https://discord.com/api/webhooks/1/x", store.FormatDiscord, true},
+		{"https://discord.com/api/webhooks/1/x", store.FormatSlack, false},
+		{"https://ptb.discord.com/api/webhooks/1/x", store.FormatJSON, false},
+		{"https://mattermost.example.com/hooks/x", store.FormatSlack, true},
+		{"https://example.com/hook", store.FormatDiscord, true},
+	}
+	for _, tc := range tests {
+		if err := formatForWebhook(tc.url, tc.format); (err == nil) != tc.ok {
+			t.Errorf("formatForWebhook(%q, %s) = %v, want ok=%t", tc.url, tc.format, err, tc.ok)
+		}
+	}
+}
+
 func TestLookAtDigest(t *testing.T) {
 	now, cursor := digestFixtureNow, digestFixtureCursor
 	forge := newDigestForge()

@@ -55,6 +55,12 @@ const (
 // failed. Attempts are used up by runners disconnecting mid-run.
 const MaxRunAttempts = 3
 
+// digestRunnerVersion is the first release whose runner knows the digest job
+// kind. An older runner would take a digest run for a review and fail it, so
+// the dispatcher leaves digest runs to runners at least this new; a version
+// that is not a release, such as a development build, counts as new.
+var digestRunnerVersion = []int32{0, 0, 16}
+
 // Run is one review of one pull request at one commit, or a follow-up to one.
 type Run struct {
 	ID string
@@ -304,18 +310,18 @@ func (s *Store) ClaimRun(ctx context.Context, connectedRunnerIDs []string) (*Run
 	var claimed *Run
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT id, org_id, harness, status_detail, runner_labels,
-				picked_runner_ids::text[], picked_runner_names FROM runs
+				picked_runner_ids::text[], picked_runner_names, kind FROM runs
 			WHERE status='queued' ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 50`)
 		if err != nil {
 			return err
 		}
 		type queued struct {
-			id, orgID, harness, detail  string
-			labels, picked, pickedNames []string
+			id, orgID, harness, detail, kind string
+			labels, picked, pickedNames      []string
 		}
 		waiting, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (queued, error) {
 			var q queued
-			err := row.Scan(&q.id, &q.orgID, &q.harness, &q.detail, &q.labels, &q.picked, &q.pickedNames)
+			err := row.Scan(&q.id, &q.orgID, &q.harness, &q.detail, &q.labels, &q.picked, &q.pickedNames, &q.kind)
 			return q, err
 		})
 		if err != nil {
@@ -323,27 +329,32 @@ func (s *Store) ClaimRun(ctx context.Context, connectedRunnerIDs []string) (*Run
 		}
 		for _, q := range waiting {
 			var runnerID, runnerName *string
-			var online, picked, capable, labelled, orgRunning, orgLimit int
-			// One query answers both "which runner" and "if none, why".
+			var online, picked, capable, labelled, fit, orgRunning, orgLimit int
+			// One query answers both "which runner" and "if none, why". A
+			// runner fits a digest run only from the release that knows the
+			// kind; a version that is not a release counts as new.
 			err := tx.QueryRow(ctx, `
 				WITH online AS (
 					SELECT r.id, r.name, r.max_parallel, $3 = ANY(r.harnesses) AS capable,
 						r.labels @> $4::text[] AS labelled,
+						($6 <> 'digest' OR r.version !~ '^v?[0-9]+\.[0-9]+\.[0-9]+'
+							OR string_to_array(regexp_replace(r.version, '^v?([0-9]+\.[0-9]+\.[0-9]+).*$', '\1'), '.')::int[] >= $7::int[]) AS fit,
 						(SELECT count(*) FROM runs x WHERE x.runner_id=r.id AND x.status='running') AS busy
 					FROM runners r WHERE r.org_id=$1 AND r.id = ANY($2::uuid[])
 				), mine AS (
 					-- A run started for particular runners sees only those.
 					SELECT * FROM online WHERE cardinality($5::uuid[]) = 0 OR id = ANY($5::uuid[])
 				), pick AS (
-					SELECT id, name FROM mine WHERE capable AND labelled AND busy < max_parallel ORDER BY busy, name LIMIT 1
+					SELECT id, name FROM mine WHERE capable AND labelled AND fit AND busy < max_parallel ORDER BY busy, name LIMIT 1
 				)
 				SELECT (SELECT id FROM pick), (SELECT name FROM pick), (SELECT count(*) FROM online),
 					(SELECT count(*) FROM mine), (SELECT count(*) FROM mine WHERE capable),
 					(SELECT count(*) FROM mine WHERE capable AND labelled),
+					(SELECT count(*) FROM mine WHERE capable AND labelled AND fit),
 					(SELECT count(*) FROM runs x WHERE x.org_id=$1 AND x.status='running'),
 					(SELECT max_concurrent_runs FROM orgs WHERE id=$1)`,
-				q.orgID, connectedRunnerIDs, q.harness, nonNil(q.labels), nonNil(q.picked)).Scan(
-				&runnerID, &runnerName, &online, &picked, &capable, &labelled, &orgRunning, &orgLimit)
+				q.orgID, connectedRunnerIDs, q.harness, nonNil(q.labels), nonNil(q.picked), q.kind, digestRunnerVersion).Scan(
+				&runnerID, &runnerName, &online, &picked, &capable, &labelled, &fit, &orgRunning, &orgLimit)
 			if err != nil {
 				return err
 			}
@@ -357,6 +368,9 @@ func (s *Store) ClaimRun(ctx context.Context, connectedRunnerIDs []string) (*Run
 				reason = "no online runner has the " + q.harness + " harness"
 			case labelled == 0:
 				reason = "no online runner has the labels " + strings.Join(q.labels, ", ")
+			case fit == 0:
+				reason = fmt.Sprintf("no online runner is new enough for digests (v%d.%d.%d or later); upgrade one",
+					digestRunnerVersion[0], digestRunnerVersion[1], digestRunnerVersion[2])
 			case runnerID == nil && len(q.picked) > 0 && orgRunning < orgLimit:
 				reason = "the runners picked for this run are busy"
 			case orgRunning >= orgLimit:
