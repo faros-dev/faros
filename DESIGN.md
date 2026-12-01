@@ -393,7 +393,7 @@ message JobAssignment {
   string prompt = 7;         // rendered
   repeated SkillBundle skills = 8;
   int64 timeout_seconds = 10;
-  JobKind kind = 16;         // review | follow-up
+  JobKind kind = 16;         // review | follow-up | digest (no checkout)
   bool may_change = 17;      // the harness may edit the checkout
 }
 
@@ -595,6 +595,145 @@ fix.
   person asked.
 - **Merging** is never done by the reviewer.
 
+## Digests
+
+GitHub's notifications tell a person everything once; what they want is to be
+told what needs them, and told again while it still does. A digest does that:
+on a schedule the server reads what happened in the repositories it names
+since it last looked, works out what concerns the person, and the harness
+turns that into a short message from a prompt the person wrote, sent to a
+webhook. The message reads like
+
+> alice opened kcp-dev/kcp#3412 "Cache server: shard by cluster" and asked
+> you to review it.
+> kcp-dev/kcp#3390 "Fix shard migration" has had no review from anyone for
+> 4 days.
+> bob answered your comment on kcp-dev/kcp#3401 (the thread on
+> pkg/server/options.go).
+> New issue in kcp-dev/kcp: #3415 "APIBinding stuck in Pending after upgrade".
+
+It replaces notifications, not the review bot: nothing is reviewed or posted
+on GitHub by a digest.
+
+- **It is configured, not asked for.** A digest belongs to an org and names a
+  connection, the repositories to watch, the login it is about, a prompt, a
+  schedule and a webhook. The connection is usually a
+  GitHub user (a personal access token): most of what a person follows is
+  upstream, where no app will be installed, and a person's token sees what
+  the person sees. The repositories are the digest's own list, read with the
+  token; none has to be imported for reviews, and one that is covered by an
+  app or reviewed through the token is fine too. A digest reads only through
+  a GitHub user connection today; reading the installed repositories through
+  an app's token is a later step.
+- **Each repository says what else to tell about.** Every repository tells
+  about what involves the login: asked to review, mentioned, assigned,
+  author, or in a thread. A repository one maintains wants more, so each has
+  three switches: `new prs` (every pull request opened, by anyone), `new
+  issues` (every issue opened) and `unreviewed prs` (every pull request
+  nobody has reviewed for the stale period, not only the login's own, said
+  again until someone does). These are settings and not only words in the
+  prompt because the server, which never calls a model, has to know what to
+  read and what to hand the harness: every pull request of a busy repository
+  is hundreds of events a day, and without the switches the bound below
+  would drop the person's own things among them. The prompt refines what the
+  switches let through ("in kcp-dev/kcp, issues only when they mention a
+  crash; skip release-please"). The repositories are written as a list, one
+  per line: `owner/name`, or `owner/name: new prs, unreviewed prs`.
+- **The server reads what happened, and remembers it.** Each tick reads, for
+  each repository, the issues and pull requests updated since the digest's
+  cursor (`GET /repos/{repo}/issues?since=&sort=updated`, which lists both),
+  their comments and review comments since the cursor (as polling does, with
+  ETags), and for each pull request the login is part of its reviews, review
+  requests, head and combined check state. From that it derives events that
+  concern the login, each with a key so it is known again:
+  - a pull request or issue was opened (`opened`), by whom;
+  - the login was asked to review (`review_requested`), directly or through
+    a team, or mentioned (`mentioned`), or assigned (`assigned`);
+  - someone wrote in a thread the login is in, or on a pull request or issue
+    the login commented on, since the login's last word there (`replied`);
+  - a pull request the login reviewed got new commits (`pushed`), or the
+    author asked for a re-review;
+  - a check on the login's own pull request went red (`checks_failed`), or a
+    review on it asked for changes (`changes_requested`);
+  - something is waiting on the login (`waiting`): asked to review and not
+    reviewed since, or the login's own pull request with changes requested
+    and no push since;
+  - a pull request has had no review from anyone (`stale`): no review and
+    no comment on a line, from anybody, for longer than the digest's
+    `stale_after` (four days by default) since it was opened or last pushed.
+    Always for the login's own pull requests; with `unreviewed prs` for
+    every pull request of the repository that is not a draft.
+  `opened` is derived for what involves the login and, with `new prs` or
+  `new issues`, for everything of that kind; the rest for the login alone. The first five are things that happened and
+  are found by moving the cursor. The last two are states, found by looking
+  at what is open, and they are the ones that are said again. Each event the server has told the person
+  about is kept in `digest_items` with when it was first seen and last sent,
+  so a new push on a stale pull request is new and a stale pull request that
+  was mentioned yesterday is "still". How often a state is repeated is
+  `remind_every` (a day by default); a thing that happened is told once.
+  The events of one tick are bounded (`digestMaxEvents`, a hundred) and the
+  oldest dropped first, with a note in the prompt.
+- **The harness writes the message.** The control plane never calls a model,
+  so a digest is a run of kind `digest`, queued, dispatched and logged like a
+  review on a runner of the org (rule labels apply, no deep dive). It has no
+  checkout: the assignment carries no `clone_url`, the runner gives the
+  harness an empty workspace, and everything it knows is in the prompt. The
+  prompt has the fixed frame every run has: what a digest is, the date and
+  time in the digest's time zone, the login, then the person's own text
+  ("skip dependabot and release-please; issues only when they mention a
+  crash; remind me about stale reviews once a day, in the morning; one line
+  each, bluntest first"), then the events as a fenced JSON document, each
+  with its repository, number, title, author, URL, what happened, when, and
+  when it was last said if it was. The answer is `{"items": [{"key",
+  "text"}], "note"}`: the key is one of the events', so the harness picks
+  and phrases and cannot invent anything, and an item with a key the server
+  did not send is dropped. The text is one line. The note is an optional
+  line about the whole. The harness decides what to leave out; it is what
+  the prompt is for. Without a harness this would still be a useful list,
+  and the UI shows the events themselves next to the message.
+- **Schedule** is an interval of an hour or more, or one or more times of day
+  on chosen weekdays, in a time zone; `next_due_at` is computed from it and
+  the row claimed the way `owned_pull_requests` are, so replicas do not send
+  the same digest twice. A tick that finds no events and nothing due for a
+  reminder queues no run and sends nothing. "Run now" from the UI queues
+  one outside the schedule. At most one digest run is active per digest; a
+  due time that arrives while one runs is skipped, not queued. The cursor
+  moves only when the run was sent or found nothing to say, so a failed run
+  tells the same things next time rather than losing them.
+- **Delivery.** The server POSTs JSON to the webhook: the digest's name, the
+  login, when it ran, the items with the event's repository, number, title,
+  author, kind and URL beside the harness's line, and the note. It is signed
+  with the digest's secret like GitHub signs its own
+  (`X-Reagent-Signature-256: sha256=<hmac>`), the secret write-only like
+  every secret. `format = slack` sends the same rendered as a Slack message
+  (`text` in mrkdwn with a link per item) for Slack and Mattermost incoming
+  webhooks, which want a shape of their own. A failed POST is retried three
+  times with backoff; each attempt is kept (`digest_deliveries`, with status
+  code and the start of the answer) and shown.
+- **The webhook URL is someone else's server.** Delivery is an outbound
+  request from the control plane with a body the model wrote, so the URL is
+  checked when saved and again when resolved before each send: `https` only,
+  no loopback, link-local or private addresses, no redirects followed. A
+  self-hoster whose Slack relay lives on the LAN can allow private ranges
+  with `--webhook-allow-private`. The body carries no token, no diff and no
+  comment text, only what the digest says; the items link to GitHub.
+- **Rate limit.** Reading is four list requests per repository per look,
+  plus a bounded number of lookups (reviews, checks, the comments of one
+  thread; forty per repository), from the token's limit, which the account
+  shares with everything else; a digest of thirty repositories every hour is
+  well inside it. When GitHub rate limits the token, the digest records it
+  and waits until the time GitHub gives before looking again. The lists are
+  not yet asked with ETags, as polling's are.
+- **It is also a page.** The Digests page lists each digest with its last
+  message, the events behind it, what is being reminded about and the
+  deliveries; every digest run shows on the Runs page with the message in
+  place of findings. A digest with no webhook URL is read there.
+- **Not in v1.** Acting from the message (approving, replying, starting a
+  review of an item); digests per person rather than per org; reading
+  GitHub's own notifications (they miss the token's own comments, and the
+  repositories are the source of truth anyway); events from commits, releases
+  and discussions.
+
 ## Concurrency
 
 The unit of work is one run for one PR at one head SHA.
@@ -604,7 +743,8 @@ run, and queued runs for the same PR collapse to the latest head SHA, so a
 burst of pushes produces one review. Follow-ups are counted apart: a
 follow-up and a review do not replace each other, and at most one follow-up
 is active per thread, the one for the latest reply. A pull request the
-reviewer opened has at most one iteration at a time.
+reviewer opened has at most one iteration at a time, and a digest has at most
+one run; a due time that arrives while one runs is skipped.
 
 **Agent and managed providers.** Each run gets its own pod, which exits when
 the run ends. Different PRs run in parallel up to the org's
@@ -689,6 +829,15 @@ rules(id, org_id, repository_id NULL, name, priority, match, action, enabled)
 
 webhook_deliveries(id, connection_id, delivery_id UNIQUE, event, payload,
                    received_at, processed_at)
+digests(id, org_id, connection_id, name, login, repositories, prompt,
+        schedule, time_zone, stale_after, remind_every, webhook_url,
+                                                   -- repositories: [{full_name, prs, issues, unreviewed}]
+        enc_webhook_secret, format, enabled, cursor_at, next_due_at,
+        checked_at, last_run_id, last_sent_at)
+digest_items(digest_id, key, kind, repository, number, first_seen_at,
+             last_sent_at, state)                  -- what has been said, and when
+digest_deliveries(id, digest_id, run_id, attempt, status_code, response,
+                  error, sent_at)
 runs(id, org_id, repository_id, pr_number, base_sha, head_sha, trigger,
      status, runner_id, config_snapshot, check_run_id, started_at,
      finished_at, error)

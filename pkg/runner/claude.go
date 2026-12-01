@@ -60,6 +60,27 @@ const changeSchema = `{
   "required": ["reply", "commit_message"]
 }`
 
+// digestSchema is the JSON Schema of a digest's answer: the lines to send,
+// each about one of the events in the prompt.
+const digestSchema = `{
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {"type": "string"},
+          "text": {"type": "string"}
+        },
+        "required": ["key", "text"]
+      }
+    },
+    "note": {"type": "string"}
+  },
+  "required": ["items"]
+}`
+
 // claudeCode runs Claude Code in headless mode.
 type claudeCode struct{}
 
@@ -326,7 +347,7 @@ func parseReview(res *claudeResult) (*reviewOutput, error) {
 	}
 	for _, c := range candidates {
 		var out reviewOutput
-		if err := json.Unmarshal([]byte(c), &out); err == nil && (out.Summary != "" || len(out.Findings) > 0 || out.Reply != nil) {
+		if err := json.Unmarshal([]byte(c), &out); err == nil && (out.Summary != "" || len(out.Findings) > 0 || out.Reply != nil || out.Items != nil) {
 			return &out, nil
 		}
 	}

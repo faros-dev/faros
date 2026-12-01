@@ -4,6 +4,14 @@ import type {
   V1AuthConfig,
   V1CLILogin,
   V1Connection,
+  V1Digest,
+  V1DigestDelivery,
+  V1DigestItem,
+  V1DigestSpec,
+  V1ListDigestDeliveriesResponse,
+  V1ListDigestItemsResponse,
+  V1ListDigestsResponse,
+  V1RunDigestResponse,
   V1ConnectionCheck,
   V1ConnectionScope,
   V1CreateRunnerResponse,
@@ -48,6 +56,14 @@ import type {
 } from "./schema";
 
 export type {
+  V1Digest as Digest,
+  V1DigestSpec as DigestSpec,
+  V1DigestItem as DigestItem,
+  V1DigestDelivery as DigestDelivery,
+  V1DigestRepository as DigestRepository,
+  V1DigestSchedule as DigestSchedule,
+  V1DigestFormat as DigestFormat,
+  V1RunDigestResponse as RunDigestResponse,
   V1Connection as Connection,
   V1ConnectionCheck as ConnectionCheck,
   V1PermissionCheck as PermissionCheck,
@@ -233,6 +249,21 @@ export const api = {
       { repository },
     ),
   deleteRepository: (org: string, id: string) => request<object>("DELETE", `/api/v1/orgs/${seg(org)}/repositories/${seg(id)}`),
+
+  listDigests: async (org: string): Promise<V1Digest[]> =>
+    (await request<V1ListDigestsResponse>("GET", `/api/v1/orgs/${seg(org)}/digests`)).digests ?? [],
+  getDigest: (org: string, id: string) => request<V1Digest>("GET", `/api/v1/orgs/${seg(org)}/digests/${seg(id)}`),
+  createDigest: (org: string, spec: V1DigestSpec) => request<V1Digest>("POST", `/api/v1/orgs/${seg(org)}/digests`, spec),
+  updateDigest: (org: string, id: string, spec: V1DigestSpec) =>
+    request<V1Digest>("PATCH", `/api/v1/orgs/${seg(org)}/digests/${seg(id)}`, spec),
+  deleteDigest: (org: string, id: string) => request<object>("DELETE", `/api/v1/orgs/${seg(org)}/digests/${seg(id)}`),
+  runDigest: (org: string, id: string) =>
+    request<V1RunDigestResponse>("POST", `/api/v1/orgs/${seg(org)}/digests/${seg(id)}:run`, {}),
+  listDigestItems: async (org: string, id: string): Promise<V1DigestItem[]> =>
+    (await request<V1ListDigestItemsResponse>("GET", `/api/v1/orgs/${seg(org)}/digests/${seg(id)}/items`)).items ?? [],
+  listDigestDeliveries: async (org: string, id: string): Promise<V1DigestDelivery[]> =>
+    (await request<V1ListDigestDeliveriesResponse>("GET", `/api/v1/orgs/${seg(org)}/digests/${seg(id)}/deliveries`))
+      .deliveries ?? [],
 
   listRuns: async (org: string): Promise<V1Run[]> =>
     (await request<V1ListRunsResponse>("GET", `/api/v1/orgs/${seg(org)}/runs`)).runs ?? [],

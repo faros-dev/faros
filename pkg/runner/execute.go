@@ -36,6 +36,10 @@ const (
 	// maxCommitMessage and maxPRTitle bound what describes a change.
 	maxCommitMessage = 5000
 	maxPRTitle       = 200
+	// maxDigestLines, maxDigestLine and maxDigestNote bound a digest's answer.
+	maxDigestLines = 200
+	maxDigestLine  = 1000
+	maxDigestNote  = 2000
 	// HarnessClaudeCode is the default harness.
 	HarnessClaudeCode = "claude-code"
 )
@@ -56,7 +60,23 @@ type reviewOutput struct {
 	// Files is what the harness changed in the checkout; set by the runner,
 	// not by the harness.
 	Files []*reagentv1.FileChange `json:"-"`
+	// Items and Note are a digest's answer. Items is nil for anything else.
+	Items []digestLine `json:"items"`
+	Note  string       `json:"note"`
 }
+
+// digestLine is one line of a digest, about the event with Key.
+type digestLine struct {
+	Key  string `json:"key"`
+	Text string `json:"text"`
+}
+
+// digestNote tells the harness it has no checkout for a digest.
+const digestNote = `
+
+## Where you are
+
+The current directory is empty: a digest has no repository checked out. Everything you need is in this prompt. Do not run commands or look for files; write the answer.`
 
 // harnessTask is what a harness is asked to do.
 type harnessTask struct {
@@ -196,6 +216,12 @@ func (s *service) execute(parent context.Context, job *reagentv1.JobAssignment, 
 		if review.Reply != nil {
 			res.Reply = scrub(*review.Reply)
 		}
+		if review.Items != nil {
+			res.Digest = &reagentv1.DigestAnswer{Note: scrub(review.Note)}
+			for _, l := range review.Items {
+				res.Digest.Items = append(res.Digest.Items, &reagentv1.DigestLine{Key: l.Key, Text: scrub(l.Text)})
+			}
+		}
 		if len(review.Files) > 0 {
 			res.Change = &reagentv1.Change{
 				CommitMessage:    scrub(review.CommitMessage),
@@ -257,6 +283,9 @@ func (s *service) review(ctx context.Context, job *reagentv1.JobAssignment, emit
 	defer os.RemoveAll(dir)
 	repo := filepath.Join(dir, "repo")
 
+	if job.GetKind() == reagentv1.JobKind_JOB_KIND_DIGEST {
+		return digest(ctx, h, repo, job, emit)
+	}
 	emit("phase", "Checking out "+short(job.GetHeadSha()))
 	if err := checkout(ctx, repo, job); err != nil {
 		return nil, err
@@ -350,8 +379,39 @@ func (s *service) review(ctx context.Context, job *reagentv1.JobAssignment, emit
 	}
 	sanitize(review)
 	review.Reply, review.CommitMessage, review.PRTitle, review.PRBody = nil, "", "", ""
+	review.Items, review.Note = nil, ""
 	emit("phase", fmt.Sprintf("Review finished with %d finding(s)", len(review.Findings)))
 	return review, nil
+}
+
+// digest runs the harness over an empty directory for a digest: the prompt
+// carries the events, the answer is the lines to send.
+func digest(ctx context.Context, h harness, dir string, job *reagentv1.JobAssignment, emit func(kind, text string)) (*reviewOutput, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("create the digest directory: %w", err)
+	}
+	task := harnessTask{Dir: dir, Prompt: job.GetPrompt() + digestNote, Schema: digestSchema, Model: job.GetModel()}
+	emit("phase", "Writing the digest with "+job.GetHarness())
+	answer, err := h.Review(ctx, task, emit)
+	if err != nil {
+		return nil, err
+	}
+	if answer.Items == nil {
+		return nil, errors.New("the harness did not return a digest")
+	}
+	out := &reviewOutput{Items: []digestLine{}, Note: truncate(strings.TrimSpace(answer.Note), maxDigestNote)}
+	for _, l := range answer.Items {
+		text := strings.TrimSpace(l.Text)
+		if l.Key == "" || text == "" {
+			continue
+		}
+		out.Items = append(out.Items, digestLine{Key: l.Key, Text: truncate(text, maxDigestLine)})
+		if len(out.Items) == maxDigestLines {
+			break
+		}
+	}
+	emit("phase", fmt.Sprintf("Digest written with %d line(s)", len(out.Items)))
+	return out, nil
 }
 
 var skillDirRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
@@ -446,6 +506,16 @@ func validateJob(job *reagentv1.JobAssignment, allowLocal bool) error {
 	if err := validateModel(job.GetModel()); err != nil {
 		return err
 	}
+	if strings.TrimSpace(job.GetPrompt()) == "" {
+		return errors.New("the job has no prompt")
+	}
+	if job.GetKind() == reagentv1.JobKind_JOB_KIND_DIGEST {
+		// Nothing is cloned.
+		if job.GetCloneUrl() != "" || job.GetGitToken() != "" {
+			return errors.New("a digest job must not name a repository")
+		}
+		return nil
+	}
 	u, err := url.Parse(job.GetCloneUrl())
 	if err != nil || u.Host == "" || u.Scheme != "https" || u.User != nil {
 		if !(allowLocal && filepath.IsAbs(job.GetCloneUrl())) {
@@ -457,9 +527,6 @@ func validateJob(job *reagentv1.JobAssignment, allowLocal bool) error {
 	}
 	if ref := job.GetHeadRef(); ref != "" && !refRE.MatchString(ref) {
 		return errors.New("head ref is not a valid ref name")
-	}
-	if strings.TrimSpace(job.GetPrompt()) == "" {
-		return errors.New("the job has no prompt")
 	}
 	return nil
 }

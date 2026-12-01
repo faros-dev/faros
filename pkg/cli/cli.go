@@ -63,6 +63,7 @@ func Execute(ctx context.Context) int {
 		a.logoutCmd(),
 		a.whoamiCmd(),
 		a.orgCmd(),
+		a.digestCmd(),
 		a.contextCmd(),
 		&cobra.Command{
 			Use:   "version",
@@ -136,6 +137,7 @@ description.`,
 	f.StringVar(&cfg.OIDCClientID, "oidc-client-id", os.Getenv("REAGENT_OIDC_CLIENT_ID"), "OIDC client ID (env REAGENT_OIDC_CLIENT_ID)")
 	f.StringVar(&cfg.OIDCClientSecret, "oidc-client-secret", os.Getenv("REAGENT_OIDC_CLIENT_SECRET"), "OIDC client secret (env REAGENT_OIDC_CLIENT_SECRET)")
 	f.StringVar(&cfg.OIDCName, "oidc-name", envOr("REAGENT_OIDC_NAME", "SSO"), "name on the OIDC sign-in button (env REAGENT_OIDC_NAME)")
+	f.BoolVar(&cfg.WebhookAllowPrivate, "webhook-allow-private", os.Getenv("REAGENT_WEBHOOK_ALLOW_PRIVATE") == "true", "let digests be sent to http URLs and private or local addresses, such as a chat relay on the LAN (env REAGENT_WEBHOOK_ALLOW_PRIVATE=true)")
 	return cmd
 }
 
@@ -1023,4 +1025,106 @@ func orDash(v string) string {
 		return "-"
 	}
 	return v
+}
+
+// ---- digests ----
+
+func (a *app) digestCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "digest", Short: "Manage digests: scheduled messages about what needs you on GitHub"}
+	// digests runs fn with the client and the organization's digests.
+	digests := func(cmd *cobra.Command, fn func(ctx context.Context, org string, c reagentv1.DigestServiceClient, list []*reagentv1.Digest) error) error {
+		s, err := a.connect(true)
+		if err != nil {
+			return err
+		}
+		defer s.conn.Close()
+		org, err := s.requireOrg()
+		if err != nil {
+			return err
+		}
+		c := reagentv1.NewDigestServiceClient(s.conn)
+		resp, err := c.ListDigests(cmd.Context(), &reagentv1.ListDigestsRequest{Org: org})
+		if err != nil {
+			return err
+		}
+		return fn(cmd.Context(), org, c, resp.GetDigests())
+	}
+	// find is the digest with a name or ID.
+	find := func(list []*reagentv1.Digest, nameOrID, org string) (*reagentv1.Digest, error) {
+		for _, d := range list {
+			if d.GetSpec().GetName() == nameOrID || d.GetId() == nameOrID {
+				return d, nil
+			}
+		}
+		return nil, fmt.Errorf("no digest %q in %s", nameOrID, org)
+	}
+	cmd.AddCommand(
+		&cobra.Command{
+			Use:   "list",
+			Short: "List digests",
+			Args:  cobra.NoArgs,
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				return digests(cmd, func(_ context.Context, _ string, _ reagentv1.DigestServiceClient, list []*reagentv1.Digest) error {
+					return a.print(&reagentv1.ListDigestsResponse{Digests: list}, func(w *tabwriter.Writer) {
+						fmt.Fprintln(w, "NAME\tLOGIN\tREPOSITORIES\tENABLED\tNEXT\tLAST SENT\tPROBLEM\tID")
+						for _, d := range list {
+							spec := d.GetSpec()
+							next, last := "-", "never"
+							if d.GetNextDueAt() != nil {
+								next = d.GetNextDueAt().AsTime().Local().Format(time.RFC3339)
+							}
+							if d.GetLastSentAt() != nil {
+								last = d.GetLastSentAt().AsTime().Local().Format(time.RFC3339)
+							}
+							fmt.Fprintf(w, "%s\t%s\t%d\t%t\t%s\t%s\t%s\t%s\n", spec.GetName(), spec.GetLogin(), len(spec.GetRepositories()),
+								spec.GetEnabled(), next, last, orDash(d.GetLastError()), d.GetId())
+						}
+					})
+				})
+			},
+		},
+		&cobra.Command{
+			Use:   "run NAME_OR_ID",
+			Short: "Look now and send the digest when there is something to say",
+			Args:  cobra.ExactArgs(1),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return digests(cmd, func(ctx context.Context, org string, c reagentv1.DigestServiceClient, list []*reagentv1.Digest) error {
+					d, err := find(list, args[0], org)
+					if err != nil {
+						return err
+					}
+					resp, err := c.RunDigest(ctx, &reagentv1.RunDigestRequest{Org: org, Id: d.GetId()})
+					if err != nil {
+						return err
+					}
+					return a.print(resp, func(w *tabwriter.Writer) {
+						if run := resp.GetRun(); run != nil {
+							fmt.Fprintf(w, "Queued run %s for digest %s.\n", run.GetId(), d.GetSpec().GetName())
+							return
+						}
+						fmt.Fprintf(w, "Digest %s: %s.\n", d.GetSpec().GetName(), resp.GetMessage())
+					})
+				})
+			},
+		},
+		&cobra.Command{
+			Use:   "delete NAME_OR_ID",
+			Short: "Delete a digest with its runs and what it remembers",
+			Args:  cobra.ExactArgs(1),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return digests(cmd, func(ctx context.Context, org string, c reagentv1.DigestServiceClient, list []*reagentv1.Digest) error {
+					d, err := find(list, args[0], org)
+					if err != nil {
+						return err
+					}
+					if _, err := c.DeleteDigest(ctx, &reagentv1.DeleteDigestRequest{Org: org, Id: d.GetId()}); err != nil {
+						return err
+					}
+					fmt.Printf("Deleted digest %s.\n", d.GetSpec().GetName())
+					return nil
+				})
+			},
+		},
+	)
+	return cmd
 }

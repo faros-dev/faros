@@ -608,3 +608,59 @@ func TestClaudeFailureSaysWhy(t *testing.T) {
 		})
 	}
 }
+
+const digestStream = `cat <<'EOF'
+{"type":"system","subtype":"init"}
+{"type":"result","subtype":"success","is_error":false,"result":"done","structured_output":{"items":[{"key":"opened:a/b#1","text":"alice opened a/b#1 and asked you to review it"},{"key":"","text":"no key"},{"key":"stale:a/b#2","text":"   "}],"note":"Quiet otherwise."}}
+EOF`
+
+func TestExecuteWritesADigestWithoutACheckout(t *testing.T) {
+	record := fakeClaude(t, digestStream)
+
+	svc := &service{workDir: filepath.Join(t.TempDir(), "work")}
+	stream := &fakeStream{ctx: context.Background()}
+	err := svc.Execute(&reagentv1.JobAssignment{
+		RunId:   "run-d",
+		Kind:    reagentv1.JobKind_JOB_KIND_DIGEST,
+		Harness: "claude-code",
+		Prompt:  "Write the digest.",
+	}, stream)
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	last := stream.msgs[len(stream.msgs)-1].GetResult()
+	if last == nil || last.GetError() != "" {
+		t.Fatalf("result = %+v", last)
+	}
+	digest := last.GetDigest()
+	if digest == nil || len(digest.GetItems()) != 1 || digest.GetItems()[0].GetKey() != "opened:a/b#1" || digest.GetNote() != "Quiet otherwise." {
+		t.Fatalf("digest = %+v", digest)
+	}
+	if last.GetSummary() != "" || len(last.GetFindings()) != 0 || last.GetReply() != "" {
+		t.Errorf("a digest's result carries only the digest: %+v", last)
+	}
+	// The harness ran in an empty directory with the digest's own schema, and
+	// was told so.
+	cwd := read(t, filepath.Join(record, "cwd"))
+	if entries, err := os.ReadDir(cwd); err == nil && len(entries) != 0 {
+		t.Errorf("the harness's directory holds %d entries, want none", len(entries))
+	}
+	args := read(t, filepath.Join(record, "args"))
+	if !strings.Contains(args, `"items"`) || strings.Contains(args, `"findings"`) {
+		t.Errorf("args lack the digest schema:\n%s", args)
+	}
+	stdin := read(t, filepath.Join(record, "stdin"))
+	if !strings.HasPrefix(stdin, "Write the digest.") || !strings.Contains(stdin, "The current directory is empty") {
+		t.Errorf("prompt = %q", stdin)
+	}
+}
+
+func TestDigestJobMustNotNameARepository(t *testing.T) {
+	err := validateJob(&reagentv1.JobAssignment{Kind: reagentv1.JobKind_JOB_KIND_DIGEST, Prompt: "x", CloneUrl: "https://github.com/a/b.git"}, false)
+	if err == nil {
+		t.Error("a digest job with a clone URL was accepted")
+	}
+	if err := validateJob(&reagentv1.JobAssignment{Kind: reagentv1.JobKind_JOB_KIND_DIGEST, Prompt: "x"}, false); err != nil {
+		t.Errorf("a digest job without a repository was refused: %v", err)
+	}
+}

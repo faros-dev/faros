@@ -161,6 +161,8 @@ const (
 	// Asked for in a comment on the pull request: "/review", or for a
 	// follow-up a comment that mentions the reviewer.
 	Run_TRIGGER_COMMENT Run_Trigger = 4
+	// A digest's schedule came round.
+	Run_TRIGGER_SCHEDULE Run_Trigger = 5
 )
 
 // Enum value maps for Run_Trigger.
@@ -171,6 +173,7 @@ var (
 		2: "TRIGGER_MANUAL",
 		3: "TRIGGER_RETRY",
 		4: "TRIGGER_COMMENT",
+		5: "TRIGGER_SCHEDULE",
 	}
 	Run_Trigger_value = map[string]int32{
 		"TRIGGER_UNSPECIFIED": 0,
@@ -178,6 +181,7 @@ var (
 		"TRIGGER_MANUAL":      2,
 		"TRIGGER_RETRY":       3,
 		"TRIGGER_COMMENT":     4,
+		"TRIGGER_SCHEDULE":    5,
 	}
 )
 
@@ -224,6 +228,10 @@ const (
 	// Work on a pull request the reviewer opened: fixing failed checks,
 	// findings of its own review, or what people asked for there.
 	Run_KIND_ITERATION Run_Kind = 3
+	// A digest's message: what needs a person in the repositories a digest
+	// watches. It has no repository, no commit and no findings: summary
+	// holds the message and digest_id names the digest.
+	Run_KIND_DIGEST Run_Kind = 4
 )
 
 // Enum value maps for Run_Kind.
@@ -233,12 +241,14 @@ var (
 		1: "KIND_REVIEW",
 		2: "KIND_FOLLOW_UP",
 		3: "KIND_ITERATION",
+		4: "KIND_DIGEST",
 	}
 	Run_Kind_value = map[string]int32{
 		"KIND_UNSPECIFIED": 0,
 		"KIND_REVIEW":      1,
 		"KIND_FOLLOW_UP":   2,
 		"KIND_ITERATION":   3,
+		"KIND_DIGEST":      4,
 	}
 )
 
@@ -680,8 +690,11 @@ type Run struct {
 	// Names of the runners picked for this run when it was started by hand.
 	// Empty means any runner may take it.
 	PickedRunnerNames []string `protobuf:"bytes,29,rep,name=picked_runner_names,json=pickedRunnerNames,proto3" json:"picked_runner_names,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// The digest a KIND_DIGEST run is for, and its name.
+	DigestId      string `protobuf:"bytes,30,opt,name=digest_id,json=digestId,proto3" json:"digest_id,omitempty"`
+	DigestName    string `protobuf:"bytes,31,opt,name=digest_name,json=digestName,proto3" json:"digest_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Run) Reset() {
@@ -917,6 +930,20 @@ func (x *Run) GetPickedRunnerNames() []string {
 	return nil
 }
 
+func (x *Run) GetDigestId() string {
+	if x != nil {
+		return x.DigestId
+	}
+	return ""
+}
+
+func (x *Run) GetDigestName() string {
+	if x != nil {
+		return x.DigestName
+	}
+	return ""
+}
+
 type RunFinding struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	Path       string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
@@ -1086,6 +1113,8 @@ type ListRunsRequest struct {
 	Org   string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
 	// Only runs of this repository.
 	RepositoryId string `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// Only runs of this digest.
+	DigestId string `protobuf:"bytes,4,opt,name=digest_id,json=digestId,proto3" json:"digest_id,omitempty"`
 	// Defaults to 50, at most 200.
 	PageSize      int32 `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1132,6 +1161,13 @@ func (x *ListRunsRequest) GetOrg() string {
 func (x *ListRunsRequest) GetRepositoryId() string {
 	if x != nil {
 		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *ListRunsRequest) GetDigestId() string {
+	if x != nil {
+		return x.DigestId
 	}
 	return ""
 }
@@ -1650,7 +1686,7 @@ const file_reagent_v1_run_proto_rawDesc = "" +
 	"\x1eReleaseOwnedPullRequestRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"!\n" +
-	"\x1fReleaseOwnedPullRequestResponse\"\xf8\v\n" +
+	"\x1fReleaseOwnedPullRequestResponse\"\xde\f\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1e\n" +
@@ -1690,7 +1726,10 @@ const file_reagent_v1_run_proto_rawDesc = "" +
 	"\x15model_credential_name\x18\x1a \x01(\tR\x13modelCredentialName\x12(\n" +
 	"\x04kind\x18\x1b \x01(\x0e2\x14.reagent.v1.Run.KindR\x04kind\x121\n" +
 	"\x15owned_pull_request_id\x18\x1c \x01(\tR\x12ownedPullRequestId\x12.\n" +
-	"\x13picked_runner_names\x18\x1d \x03(\tR\x11pickedRunnerNames\"\x9d\x01\n" +
+	"\x13picked_runner_names\x18\x1d \x03(\tR\x11pickedRunnerNames\x12\x1b\n" +
+	"\tdigest_id\x18\x1e \x01(\tR\bdigestId\x12\x1f\n" +
+	"\vdigest_name\x18\x1f \x01(\tR\n" +
+	"digestName\"\x9d\x01\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rSTATUS_QUEUED\x10\x01\x12\x12\n" +
@@ -1698,18 +1737,20 @@ const file_reagent_v1_run_proto_rawDesc = "" +
 	"\x10STATUS_SUCCEEDED\x10\x03\x12\x11\n" +
 	"\rSTATUS_FAILED\x10\x04\x12\x14\n" +
 	"\x10STATUS_CANCELLED\x10\x05\x12\x15\n" +
-	"\x11STATUS_SUPERSEDED\x10\x06\"s\n" +
+	"\x11STATUS_SUPERSEDED\x10\x06\"\x89\x01\n" +
 	"\aTrigger\x12\x17\n" +
 	"\x13TRIGGER_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fTRIGGER_WEBHOOK\x10\x01\x12\x12\n" +
 	"\x0eTRIGGER_MANUAL\x10\x02\x12\x11\n" +
 	"\rTRIGGER_RETRY\x10\x03\x12\x13\n" +
-	"\x0fTRIGGER_COMMENT\x10\x04\"U\n" +
+	"\x0fTRIGGER_COMMENT\x10\x04\x12\x14\n" +
+	"\x10TRIGGER_SCHEDULE\x10\x05\"f\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x0f\n" +
 	"\vKIND_REVIEW\x10\x01\x12\x12\n" +
 	"\x0eKIND_FOLLOW_UP\x10\x02\x12\x12\n" +
-	"\x0eKIND_ITERATION\x10\x03\"\xe0\x01\n" +
+	"\x0eKIND_ITERATION\x10\x03\x12\x0f\n" +
+	"\vKIND_DIGEST\x10\x04\"\xe0\x01\n" +
 	"\n" +
 	"RunFinding\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
@@ -1727,10 +1768,11 @@ const file_reagent_v1_run_proto_rawDesc = "" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x129\n" +
 	"\n" +
-	"created_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"e\n" +
+	"created_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\x82\x01\n" +
 	"\x0fListRunsRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1b\n" +
+	"\tdigest_id\x18\x04 \x01(\tR\bdigestId\x12\x1b\n" +
 	"\tpage_size\x18\x03 \x01(\x05R\bpageSize\"7\n" +
 	"\x10ListRunsResponse\x12#\n" +
 	"\x04runs\x18\x01 \x03(\v2\x0f.reagent.v1.RunR\x04runs\"1\n" +

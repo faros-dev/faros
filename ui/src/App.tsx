@@ -2,6 +2,7 @@ import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { Account } from "./pages/Account";
 import { CLILogin } from "./pages/CLILogin";
+import { Digests } from "./pages/Digests";
 import { GitHubApps } from "./pages/GitHubApps";
 import { Home } from "./pages/Home";
 import { Login } from "./pages/Login";
@@ -43,6 +44,7 @@ export function App() {
           <Route path="/orgs/:org/runs" element={<Runs />} />
           <Route path="/orgs/:org/runs/:id" element={<RunDetail />} />
           <Route path="/orgs/:org/pull-requests" element={<PullRequests />} />
+          <Route path="/orgs/:org/digests" element={<Digests />} />
           <Route path="/orgs/:org/rules" element={<Rules />} />
           <Route path="/orgs/:org/prompts" element={<Prompts />} />
           <Route path="/orgs/:org/skills" element={<Skills />} />

@@ -138,6 +138,30 @@ commands; it runs the project's code only where deep dive is on (below). Draft p
 and pull requests from forks are not reviewed automatically; use **Review a
 pull request** on the Runs page to start one by hand.
 
+### Digests
+
+A digest replaces GitHub's notifications: on a schedule it tells you what
+needs you in the repositories you name, in one message. It visits them
+itself through the API; nothing has to be watched on GitHub. Open **Digests**,
+pick the personal access token to read GitHub with (connect one under
+**GitHub Apps** first; it works for upstream repositories where no app is
+installed), list the repositories, and write a prompt for what to hear about
+and how. Every repository tells about what involves you: a pull request you
+were asked to review, a mention, a reply in a thread you are in, your own
+pull request with changes requested or a failed check. For a repository you
+maintain, add what else to hear about after a colon: `owner/name: new prs,
+new issues, unreviewed prs`, for everything anyone opens there and for pull
+requests nobody has reviewed in four days. Things that happened are told
+once; what is still waiting on you, or still unreviewed, is said again once
+a day.
+
+The message is written by the reviewer on one of your runners, from your
+prompt, and sent to a webhook as signed JSON or in the shape Slack and
+Mattermost incoming webhooks take. Without a webhook it is shown on the
+Digests page and under Runs. A webhook must be an https address on the
+public internet; start the server with `--webhook-allow-private` to send to
+a relay on your own network.
+
 ### Deep dive
 
 By default the reviewer only reads the code. Edit a runner on the **Runners**

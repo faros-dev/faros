@@ -12,6 +12,7 @@ const GROUPS = [
     sections: [
       { path: "runs", label: "Runs" },
       { path: "pull-requests", label: "Pull requests" },
+      { path: "digests", label: "Digests" },
       { path: "repositories", label: "Repositories" },
       { path: "rules", label: "Rules" },
       { path: "prompts", label: "Prompts" },
