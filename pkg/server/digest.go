@@ -128,9 +128,14 @@ type digestLook struct {
 	Events []digestEvent
 	// Dropped is how many events were left out for the bound.
 	Dropped int
-	// Cursor is how far was read: the time the look started.
+	// Cursor is how far was read: the time the look started, or earlier
+	// when a list was longer than the look reads.
 	Cursor time.Time
-	// Memory is what to remember, and Forget which targets are closed.
+	// Notes are things the message should say about the look itself, such
+	// as a list that was cut short.
+	Notes []string
+	// Memory is what to remember once the message is sent, and Forget which
+	// targets are closed.
 	Memory []store.DigestItem
 	Forget []digestTarget
 }
@@ -141,6 +146,8 @@ type digestLooker struct {
 	api    *gh.API
 	now    time.Time
 	log    *slog.Logger
+	cursor time.Time
+	notes  []string
 	items  map[string]store.DigestItem
 	memory map[string]*targetMemory
 	// titles remembers what to call a memory's target when it is stored.
@@ -157,7 +164,7 @@ type digestLooker struct {
 // error is GitHub's.
 func lookAtDigest(ctx context.Context, d *store.Digest, api *gh.API, now time.Time, items []store.DigestItem, log *slog.Logger) (*digestLook, error) {
 	l := &digestLooker{
-		d: d, api: api, now: now, log: log,
+		d: d, api: api, now: now, cursor: now, log: log,
 		items: map[string]store.DigestItem{}, memory: map[string]*targetMemory{},
 		titles: map[string]digestEvent{}, dirty: map[string]bool{},
 	}
@@ -172,7 +179,7 @@ func lookAtDigest(ctx context.Context, d *store.Digest, api *gh.API, now time.Ti
 			return nil, fmt.Errorf("%s: %w", repo.FullName, err)
 		}
 	}
-	look := &digestLook{Cursor: now, Forget: l.forget}
+	look := &digestLook{Cursor: l.cursor, Notes: l.notes, Forget: l.forget}
 	// Newest first; what is over the bound is the oldest.
 	sort.SliceStable(l.events, func(i, j int) bool {
 		if !l.events[i].At.Equal(l.events[j].At) {
@@ -339,9 +346,18 @@ func (l *digestLooker) lookAt(ctx context.Context, repo store.DigestRepository) 
 	name := repo.FullName
 	l.lookups = 0
 
-	issues, err := l.api.ListIssuesSince(ctx, name, cursor)
+	issues, truncated, err := l.api.ListIssuesSince(ctx, name, cursor)
 	if err != nil {
 		return err
+	}
+	if truncated && len(issues) > 0 {
+		// More changed than one look reads. The cursor stops at the last
+		// change read, so the rest is read next time instead of skipped.
+		last := issues[len(issues)-1].UpdatedAt
+		if last.Before(l.cursor) {
+			l.cursor = last
+		}
+		l.notes = append(l.notes, fmt.Sprintf("%s had more changes than one look reads; the rest come next time", name))
 	}
 	conversation, _, err := l.api.ListCommentsSince(ctx, name, cursor, "")
 	if err != nil {
@@ -351,9 +367,12 @@ func (l *digestLooker) lookAt(ctx context.Context, repo store.DigestRepository) 
 	if err != nil {
 		return err
 	}
-	pulls, err := l.api.ListOpenPullRequests(ctx, name)
+	pulls, truncated, err := l.api.ListOpenPullRequests(ctx, name)
 	if err != nil {
 		return err
+	}
+	if truncated {
+		l.notes = append(l.notes, fmt.Sprintf("only the first %d open pull requests of %s were read", len(pulls), name))
 	}
 
 	byNumber := map[int]*gh.Issue{}
@@ -474,9 +493,10 @@ func (l *digestLooker) lookAt(ctx context.Context, repo store.DigestRepository) 
 		inThread := sameLogin(is.User.Login, login) || hasActor(is.Assignees, login) || requested(n) || mem.Participant || mem.ReviewedByMe
 		if !inThread && !mem.ParticipantChecked && l.lookup() {
 			// The thread's earlier comments say whether the login is in it.
-			mem.ParticipantChecked = true
-			l.remember(target)
+			// The answer is remembered only when every read worked, so a
+			// GitHub error is retried next time rather than taken as "no".
 			earlier, err := l.api.ListIssueComments(ctx, name, n)
+			checked := err == nil
 			if err != nil {
 				l.log.Warn("could not read a thread", "repository", name, "number", n, "error", err)
 			}
@@ -485,16 +505,23 @@ func (l *digestLooker) lookAt(ctx context.Context, repo store.DigestRepository) 
 					mem.Participant = true
 				}
 			}
-			if is.IsPullRequest() && !mem.Participant && l.lookup() {
-				reviews, err := l.api.ListReviews(ctx, name, n)
-				if err != nil {
+			if is.IsPullRequest() && !mem.Participant && checked {
+				if !l.lookup() {
+					checked = false
+				} else if reviews, err := l.api.ListReviews(ctx, name, n); err != nil {
 					l.log.Warn("could not read reviews", "repository", name, "number", n, "error", err)
-				}
-				for _, r := range reviews {
-					if sameLogin(r.User.Login, login) && r.State != "PENDING" {
-						mem.Participant, mem.ReviewedByMe = true, true
+					checked = false
+				} else {
+					for _, r := range reviews {
+						if sameLogin(r.User.Login, login) && r.State != "PENDING" {
+							mem.Participant, mem.ReviewedByMe = true, true
+						}
 					}
 				}
+			}
+			mem.ParticipantChecked = checked
+			if checked || mem.Participant {
+				l.remember(target)
 			}
 			inThread = mem.Participant
 		}
@@ -752,15 +779,16 @@ func (s *Server) lookDigest(ctx context.Context, d *store.Digest, trigger string
 		return nil, problem, err
 	}
 	bg := context.WithoutCancel(ctx)
-	if err := s.store.UpsertDigestItems(bg, look.Memory); err != nil {
-		s.log.Error("could not remember what the digest saw", "digest", d.ID, "error", err)
-	}
 	for _, t := range look.Forget {
 		if err := s.store.ForgetDigestTarget(bg, d.ID, t.Repository, int32(t.Number)); err != nil {
 			s.log.Error("could not forget a closed target", "digest", d.ID, "target", t.String(), "error", err)
 		}
 	}
 	if len(look.Events) == 0 {
+		// Nothing to tell, so what was learned is remembered right away.
+		if err := s.store.UpsertDigestItems(bg, look.Memory); err != nil {
+			s.log.Error("could not remember what the digest saw", "digest", d.ID, "error", err)
+		}
 		record(&look.Cursor, "")
 		return nil, "nothing new to say", nil
 	}
@@ -768,10 +796,17 @@ func (s *Server) lookDigest(ctx context.Context, d *store.Digest, trigger string
 	if err != nil {
 		return nil, "", err
 	}
+	// What was learned travels with the run and is remembered only once the
+	// message is sent: a push or a failed check that a failed run did not
+	// tell about is found again by the next look.
+	memory, err := json.Marshal(look.Memory)
+	if err != nil {
+		return nil, "", err
+	}
 	n := store.NewRun{
-		Kind: store.KindDigest, OrgID: d.OrgID, DigestID: &d.ID, DigestEvents: events, DigestCursor: &look.Cursor,
-		Trigger: trigger, Harness: defaultHarness, PRTitle: d.Name,
-		Prompt: buildDigestPrompt(d, look.Events, look.Dropped, now),
+		Kind: store.KindDigest, OrgID: d.OrgID, DigestID: &d.ID, DigestEvents: events, DigestMemory: memory,
+		DigestCursor: &look.Cursor, Trigger: trigger, Harness: defaultHarness, PRTitle: d.Name,
+		Prompt: buildDigestPrompt(d, look.Events, look.Dropped, look.Notes, now),
 	}
 	if cred, err := s.store.DefaultModelCredential(bg, d.OrgID); err == nil {
 		n.ModelCredentialID, n.ModelCredentialName, n.ModelCredentialSource = &cred.ID, cred.Name, store.CredentialDefault
@@ -795,6 +830,9 @@ func (s *Server) lookDigest(ctx context.Context, d *store.Digest, trigger string
 		line += fmt.Sprintf("; the %d oldest were left out", look.Dropped)
 	}
 	_ = s.store.AppendRunLog(bg, run.ID, "phase", line)
+	for _, note := range look.Notes {
+		_ = s.store.AppendRunLog(bg, run.ID, "phase", note)
+	}
 	s.wakeDispatcher()
 	return run, "", nil
 }
@@ -881,6 +919,7 @@ func (s *Server) finishDigest(ctx context.Context, run *store.Run, result *reage
 			s.log.Error("could not record the finished digest", "run", run.ID, "error", err)
 			return
 		}
+		s.rememberDigestLook(ctx, run)
 		if err := s.store.DigestSent(ctx, d.ID, cursor, now); err != nil {
 			s.log.Error("could not move the digest's cursor", "run", run.ID, "error", err)
 		}
@@ -912,6 +951,7 @@ func (s *Server) finishDigest(ctx context.Context, run *store.Run, result *reage
 	if !finished {
 		return
 	}
+	s.rememberDigestLook(ctx, run)
 	if err := s.store.DigestSent(ctx, d.ID, cursor, now); err != nil {
 		s.log.Error("could not move the digest's cursor", "run", run.ID, "error", err)
 	}
@@ -921,6 +961,22 @@ func (s *Server) finishDigest(ctx context.Context, run *store.Run, result *reage
 		logLine("phase", "Message written; the digest has no webhook, so it is only shown here")
 	}
 	s.log.Info("digest sent", "run", run.ID, "digest", d.Name, "items", len(lines))
+}
+
+// rememberDigestLook applies what the run's look learned, now that its
+// message is told.
+func (s *Server) rememberDigestLook(ctx context.Context, run *store.Run) {
+	if len(run.DigestMemory) == 0 {
+		return
+	}
+	var memory []store.DigestItem
+	if err := json.Unmarshal(run.DigestMemory, &memory); err != nil {
+		s.log.Error("could not read what the digest's look learned", "run", run.ID, "error", err)
+		return
+	}
+	if err := s.store.UpsertDigestItems(ctx, memory); err != nil {
+		s.log.Error("could not remember what the digest saw", "run", run.ID, "error", err)
+	}
 }
 
 // orgSlugOf is an org's slug, for links; empty when it cannot be read.

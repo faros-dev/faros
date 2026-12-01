@@ -831,7 +831,7 @@ webhook_deliveries(id, connection_id, delivery_id UNIQUE, event, payload,
                    received_at, processed_at)
 digests(id, org_id, connection_id, name, login, repositories, prompt,
         schedule, time_zone, stale_after, remind_every, webhook_url,
-                                                   -- repositories: [{full_name, scope: mine | all}]
+                                                   -- repositories: [{full_name, prs, issues, unreviewed}]
         enc_webhook_secret, format, enabled, cursor_at, next_due_at,
         checked_at, last_run_id, last_sent_at)
 digest_items(digest_id, key, kind, repository, number, first_seen_at,

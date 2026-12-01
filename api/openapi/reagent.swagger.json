@@ -3361,7 +3361,7 @@
         "TRIGGER_SCHEDULE"
       ],
       "default": "TRIGGER_UNSPECIFIED",
-      "description": " - TRIGGER_WEBHOOK: A pull request was opened or updated.\n - TRIGGER_MANUAL: Started by a person.\n - TRIGGER_COMMENT: Asked for in a comment on the pull request: \"/review\", or for a\nfollow-up a comment that mentions the reviewer.\n\nA digest's schedule came round."
+      "description": " - TRIGGER_WEBHOOK: A pull request was opened or updated.\n - TRIGGER_MANUAL: Started by a person.\n - TRIGGER_COMMENT: Asked for in a comment on the pull request: \"/review\", or for a\nfollow-up a comment that mentions the reviewer.\n - TRIGGER_SCHEDULE: A digest's schedule came round."
     },
     "googleRpcStatus": {
       "type": "object",
@@ -3881,7 +3881,7 @@
         },
         "webhookUrl": {
           "type": "string",
-          "description": "Where the message goes. Empty means the digest is only shown here."
+          "description": "Where the message goes. Empty means the digest is only shown here. An\nincoming-webhook URL is itself a credential, so members who may not edit\nthe digest read back only its scheme and host; admins the whole URL."
         },
         "webhookSecret": {
           "type": "string",

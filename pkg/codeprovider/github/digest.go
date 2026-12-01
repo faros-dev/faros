@@ -64,23 +64,24 @@ type Review struct {
 const digestPages = 5
 
 // list reads up to digestPages pages of a list at path, which must already
-// carry its query string.
-func (c *API) list(ctx context.Context, path string, each func(page []byte) (n int, err error)) error {
+// carry its query string. truncated says the list went on past the last
+// page read.
+func (c *API) list(ctx context.Context, path string, each func(page []byte) (n int, err error)) (truncated bool, err error) {
 	for page := 1; page <= digestPages; page++ {
 		target := fmt.Sprintf("%s%s&per_page=100&page=%d", c.APIURL, path, page)
 		var raw jsonRaw
 		if err := do(ctx, http.MethodGet, target, "Bearer "+c.Token, nil, &raw); err != nil {
-			return err
+			return false, err
 		}
 		n, err := each(raw)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if n < 100 {
-			return nil
+			return false, nil
 		}
 	}
-	return nil
+	return true, nil
 }
 
 // jsonRaw keeps a response as it came, for decoding into a page's type.
@@ -92,41 +93,43 @@ func (r *jsonRaw) UnmarshalJSON(data []byte) error {
 }
 
 // ListIssuesSince lists the issues and pull requests of a repository, open or
-// closed, updated at or after since, oldest change first.
-func (c *API) ListIssuesSince(ctx context.Context, repo string, since time.Time) ([]Issue, error) {
-	var all []Issue
+// closed, updated at or after since, oldest change first. truncated says
+// there were more than it read: the caller must not take the time it asked
+// for as read up to.
+func (c *API) ListIssuesSince(ctx context.Context, repo string, since time.Time) (issues []Issue, truncated bool, err error) {
 	path := "/repos/" + repoPath(repo) + "/issues?state=all&sort=updated&direction=asc&since=" + url.QueryEscape(since.UTC().Format(time.RFC3339))
-	err := c.list(ctx, path, func(page []byte) (int, error) {
+	truncated, err = c.list(ctx, path, func(page []byte) (int, error) {
 		var batch []Issue
 		if err := decode(page, &batch); err != nil {
 			return 0, err
 		}
-		all = append(all, batch...)
+		issues = append(issues, batch...)
 		return len(batch), nil
 	})
-	return all, err
+	return issues, truncated, err
 }
 
 // ListOpenPullRequests lists a repository's open pull requests, oldest first.
-func (c *API) ListOpenPullRequests(ctx context.Context, repo string) ([]PullRequest, error) {
-	var all []PullRequest
+// truncated says there were more than it read.
+func (c *API) ListOpenPullRequests(ctx context.Context, repo string) (pulls []PullRequest, truncated bool, err error) {
 	path := "/repos/" + repoPath(repo) + "/pulls?state=open&sort=created&direction=asc"
-	err := c.list(ctx, path, func(page []byte) (int, error) {
+	truncated, err = c.list(ctx, path, func(page []byte) (int, error) {
 		var batch []PullRequest
 		if err := decode(page, &batch); err != nil {
 			return 0, err
 		}
-		all = append(all, batch...)
+		pulls = append(pulls, batch...)
 		return len(batch), nil
 	})
-	return all, err
+	return pulls, truncated, err
 }
 
-// ListReviews lists the reviews of a pull request, oldest first.
+// ListReviews lists the reviews of a pull request, oldest first. A pull
+// request with more than digestPages pages of reviews is read in part.
 func (c *API) ListReviews(ctx context.Context, repo string, number int) ([]Review, error) {
 	var all []Review
 	path := fmt.Sprintf("/repos/%s/pulls/%d/reviews?", repoPath(repo), number)
-	err := c.list(ctx, path, func(page []byte) (int, error) {
+	_, err := c.list(ctx, path, func(page []byte) (int, error) {
 		var batch []Review
 		if err := decode(page, &batch); err != nil {
 			return 0, err
@@ -138,11 +141,12 @@ func (c *API) ListReviews(ctx context.Context, repo string, number int) ([]Revie
 }
 
 // ListIssueComments lists the conversation comments of one issue or pull
-// request, oldest first.
+// request, oldest first. A thread with more than digestPages pages is read in
+// part.
 func (c *API) ListIssueComments(ctx context.Context, repo string, number int) ([]Comment, error) {
 	var all []Comment
 	path := fmt.Sprintf("/repos/%s/issues/%d/comments?", repoPath(repo), number)
-	err := c.list(ctx, path, func(page []byte) (int, error) {
+	_, err := c.list(ctx, path, func(page []byte) (int, error) {
 		var batch []Comment
 		if err := decode(page, &batch); err != nil {
 			return 0, err

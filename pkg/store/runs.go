@@ -83,6 +83,9 @@ type Run struct {
 	DigestID     *string
 	DigestName   string
 	DigestEvents []byte
+	// DigestMemory is what the look learned, as JSON digest items, to be
+	// remembered once the message is sent.
+	DigestMemory []byte
 	DigestCursor *time.Time
 	PRNumber     int32
 	PRTitle      string
@@ -137,7 +140,7 @@ const runCols = `u.id, u.org_id, coalesce(u.repository_id::text, ''), coalesce(p
 	u.skill_names, u.runner_labels, u.skills, u.model_credential_id, u.model_credential_name,
 	u.created_at, u.started_at, u.finished_at, u.kind, u.thread_comment_id, u.reply_comment_id,
 	u.conversation, u.owned_pr_id, u.asked_by, u.picked_runner_ids::text[], u.picked_runner_names,
-	u.model_credential_source, u.digest_id, coalesce(d.name, ''), u.digest_events, u.digest_cursor`
+	u.model_credential_source, u.digest_id, coalesce(d.name, ''), u.digest_events, u.digest_cursor, u.digest_memory`
 
 const runFrom = ` FROM runs u LEFT JOIN repositories p ON p.id=u.repository_id LEFT JOIN digests d ON d.id=u.digest_id `
 
@@ -150,7 +153,7 @@ func scanRun(row pgx.Row) (*Run, error) {
 		&r.ModelCredentialName, &r.CreatedAt,
 		&r.StartedAt, &r.FinishedAt, &r.Kind, &r.ThreadCommentID, &r.ReplyCommentID,
 		&r.Conversation, &r.OwnedPRID, &r.AskedBy, &r.PickedRunnerIDs, &r.PickedRunnerNames,
-		&r.ModelCredentialSource, &r.DigestID, &r.DigestName, &r.DigestEvents, &r.DigestCursor); err != nil {
+		&r.ModelCredentialSource, &r.DigestID, &r.DigestName, &r.DigestEvents, &r.DigestCursor, &r.DigestMemory); err != nil {
 		return nil, mapErr(err)
 	}
 	return &r, nil
@@ -179,6 +182,7 @@ type NewRun struct {
 	RepositoryID string
 	DigestID     *string
 	DigestEvents []byte
+	DigestMemory []byte
 	DigestCursor *time.Time
 	PRNumber     int32
 	PRTitle      string
@@ -274,15 +278,15 @@ func (s *Store) QueueRun(ctx context.Context, n NewRun) (run *Run, created bool,
 				trigger, harness, prompt, status_detail, rule_name, prompt_name, prompt_version, skill_names,
 				runner_labels, skills, model_credential_id, model_credential_name, kind, thread_comment_id,
 				reply_comment_id, conversation, owned_pr_id, asked_by, picked_runner_ids, picked_runner_names,
-				model_credential_source, digest_id, digest_events, digest_cursor)
+				model_credential_source, digest_id, digest_events, digest_cursor, digest_memory)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'waiting for a runner',$13,$14,$15,$16,$17,$18,$19,$20,
-				$21,$22,$23,$24,$25,$26,$27::uuid[],$28,$29,$30,$31,$32) RETURNING id`,
+				$21,$22,$23,$24,$25,$26,$27::uuid[],$28,$29,$30,$31,$32,$33) RETURNING id`,
 			n.OrgID, nullableID(n.RepositoryID), n.PRNumber, n.PRTitle, n.PRURL, n.HeadSHA, n.BaseSHA, n.HeadRef, n.BaseRef,
 			n.Trigger, n.Harness, n.Prompt, n.RuleName, n.PromptName, n.PromptVersion, skillNames(n.Skills),
 			nonNil(n.RunnerLabels), nonNilSkills(n.Skills), n.ModelCredentialID, n.ModelCredentialName,
 			n.Kind, n.ThreadCommentID, n.ReplyCommentID, n.Conversation, n.OwnedPRID, n.AskedBy,
 			nonNil(n.PickedRunnerIDs), nonNil(n.PickedRunnerNames), n.ModelCredentialSource, n.DigestID,
-			n.DigestEvents, n.DigestCursor).Scan(&id); err != nil {
+			n.DigestEvents, n.DigestCursor, n.DigestMemory).Scan(&id); err != nil {
 			return mapErr(err)
 		}
 		created = true

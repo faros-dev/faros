@@ -135,7 +135,8 @@ message Run {
     TRIGGER_RETRY = 3;
     // Asked for in a comment on the pull request: "/review", or for a
     // follow-up a comment that mentions the reviewer.
-    TRIGGER_COMMENT = 4;    // A digest's schedule came round.
+    TRIGGER_COMMENT = 4;
+    // A digest's schedule came round.
     TRIGGER_SCHEDULE = 5;
   }
   enum Kind {

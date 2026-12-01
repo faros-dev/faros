@@ -160,7 +160,8 @@ const (
 	Run_TRIGGER_RETRY  Run_Trigger = 3
 	// Asked for in a comment on the pull request: "/review", or for a
 	// follow-up a comment that mentions the reviewer.
-	Run_TRIGGER_COMMENT  Run_Trigger = 4 // A digest's schedule came round.
+	Run_TRIGGER_COMMENT Run_Trigger = 4
+	// A digest's schedule came round.
 	Run_TRIGGER_SCHEDULE Run_Trigger = 5
 )
 

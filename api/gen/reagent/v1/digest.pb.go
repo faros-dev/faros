@@ -243,7 +243,9 @@ type DigestSpec struct {
 	StaleAfterSeconds int32 `protobuf:"varint,7,opt,name=stale_after_seconds,json=staleAfterSeconds,proto3" json:"stale_after_seconds,omitempty"`
 	// How often a state that still holds is said again. Default a day.
 	RemindEverySeconds int32 `protobuf:"varint,8,opt,name=remind_every_seconds,json=remindEverySeconds,proto3" json:"remind_every_seconds,omitempty"`
-	// Where the message goes. Empty means the digest is only shown here.
+	// Where the message goes. Empty means the digest is only shown here. An
+	// incoming-webhook URL is itself a credential, so members who may not edit
+	// the digest read back only its scheme and host; admins the whole URL.
 	WebhookUrl string `protobuf:"bytes,9,opt,name=webhook_url,json=webhookUrl,proto3" json:"webhook_url,omitempty"`
 	// Signs the request body (X-Reagent-Signature-256). Write-only; empty on
 	// update keeps the stored one.

@@ -233,13 +233,6 @@ func (s *Store) ClaimDueDigests(ctx context.Context, lease time.Duration, limit 
 	return out, nil
 }
 
-// ReleaseDigest lets a digest be claimed again before its lease ends, for a
-// look that ended without a run.
-func (s *Store) ReleaseDigest(ctx context.Context, id string) error {
-	_, err := s.pool.Exec(ctx, `UPDATE digests SET checked_at=NULL WHERE id=$1`, id)
-	return mapErr(err)
-}
-
 // SetDigestLooked records the outcome of a look: when the next one is due,
 // how far was read when nothing had to be said (nil keeps the cursor), and
 // what went wrong, if anything.

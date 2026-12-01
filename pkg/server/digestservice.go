@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -47,14 +48,21 @@ var digestFormatPB = map[string]reagentv1.DigestFormat{
 	store.FormatSlack: reagentv1.DigestFormat_DIGEST_FORMAT_SLACK,
 }
 
-func digestPB(d *store.Digest) *reagentv1.Digest {
+// digestPB renders a digest. Without full, the webhook URL is cut to its
+// scheme and host: an incoming-webhook URL lets whoever has it post to the
+// channel, so only those who may edit the digest read it back whole.
+func digestPB(d *store.Digest, full bool) *reagentv1.Digest {
+	webhook := d.WebhookURL
+	if !full {
+		webhook = webhookOrigin(webhook)
+	}
 	spec := &reagentv1.DigestSpec{
 		Name: d.Name, ConnectionId: d.ConnectionID, Login: d.Login, Prompt: d.Prompt,
 		Schedule: &reagentv1.DigestSchedule{
 			IntervalSeconds: d.IntervalSeconds, Times: d.Times, Weekdays: d.Weekdays, TimeZone: d.TimeZone,
 		},
 		StaleAfterSeconds: d.StaleAfterSeconds, RemindEverySeconds: d.RemindEverySeconds,
-		WebhookUrl: d.WebhookURL, Format: digestFormatPB[d.Format], Enabled: d.Enabled,
+		WebhookUrl: webhook, Format: digestFormatPB[d.Format], Enabled: d.Enabled,
 	}
 	for _, r := range d.Repositories {
 		spec.Repositories = append(spec.Repositories, &reagentv1.DigestRepository{
@@ -67,6 +75,19 @@ func digestPB(d *store.Digest) *reagentv1.Digest {
 		LastRunId: deref(d.LastRunID), LastSentAt: tsPtr(d.LastSentAt), LastError: d.LastError,
 		CreatedAt: ts(d.CreatedAt), UpdatedAt: ts(d.UpdatedAt),
 	}
+}
+
+// webhookOrigin is a URL's scheme and host, without the path that may be a
+// credential; empty for an empty URL.
+func webhookOrigin(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return "(hidden)"
+	}
+	return u.Scheme + "://" + u.Host + "/…"
 }
 
 func digestItemPB(i store.DigestItem) *reagentv1.DigestItem {
@@ -243,7 +264,7 @@ func (x *digestService) ListDigests(ctx context.Context, req *reagentv1.ListDige
 	}
 	resp := &reagentv1.ListDigestsResponse{}
 	for _, d := range digests {
-		resp.Digests = append(resp.Digests, digestPB(d))
+		resp.Digests = append(resp.Digests, digestPB(d, org.Role.AtLeast(store.RoleAdmin)))
 	}
 	return resp, nil
 }
@@ -257,7 +278,7 @@ func (x *digestService) GetDigest(ctx context.Context, req *reagentv1.GetDigestR
 	if err != nil {
 		return nil, err
 	}
-	return digestPB(d), nil
+	return digestPB(d, org.Role.AtLeast(store.RoleAdmin)), nil
 }
 
 func (x *digestService) CreateDigest(ctx context.Context, req *reagentv1.CreateDigestRequest) (*reagentv1.Digest, error) {
@@ -291,7 +312,7 @@ func (x *digestService) CreateDigest(ctx context.Context, req *reagentv1.CreateD
 	if err != nil {
 		return nil, err
 	}
-	return digestPB(created), nil
+	return digestPB(created, true), nil
 }
 
 func (x *digestService) UpdateDigest(ctx context.Context, req *reagentv1.UpdateDigestRequest) (*reagentv1.Digest, error) {
@@ -324,7 +345,7 @@ func (x *digestService) UpdateDigest(ctx context.Context, req *reagentv1.UpdateD
 	if err != nil {
 		return nil, err
 	}
-	return digestPB(updated), nil
+	return digestPB(updated, true), nil
 }
 
 func sameSchedule(a, b *store.Digest) bool {

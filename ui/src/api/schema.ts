@@ -129,8 +129,7 @@ export type V1CodeProviderKind =
  *  - TRIGGER_MANUAL: Started by a person.
  *  - TRIGGER_COMMENT: Asked for in a comment on the pull request: "/review", or for a
  * follow-up a comment that mentions the reviewer.
- *
- * A digest's schedule came round.
+ *  - TRIGGER_SCHEDULE: A digest's schedule came round.
  * @default "TRIGGER_UNSPECIFIED"
  */
 export type RunTrigger =
@@ -727,7 +726,11 @@ export interface V1DigestSpec {
    * @format int32
    */
   remindEverySeconds?: number;
-  /** Where the message goes. Empty means the digest is only shown here. */
+  /**
+   * Where the message goes. Empty means the digest is only shown here. An
+   * incoming-webhook URL is itself a credential, so members who may not edit
+   * the digest read back only its scheme and host; admins the whole URL.
+   */
   webhookUrl?: string;
   /**
    * Signs the request body (X-Reagent-Signature-256). Write-only; empty on
@@ -1300,8 +1303,7 @@ export interface V1Run {
    *  - TRIGGER_MANUAL: Started by a person.
    *  - TRIGGER_COMMENT: Asked for in a comment on the pull request: "/review", or for a
    * follow-up a comment that mentions the reviewer.
-   *
-   * A digest's schedule came round.
+   *  - TRIGGER_SCHEDULE: A digest's schedule came round.
    */
   trigger?: RunTrigger;
   /**

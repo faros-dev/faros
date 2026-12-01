@@ -150,7 +150,14 @@ type digestForge struct {
 	pulls    string
 	reviews  map[int]string
 	checks   map[string]string
-	requests []string
+	// threads is the conversation of one issue, by number; "[]" when unset.
+	threads map[int]string
+	// threadsFail makes reading a thread fail, as GitHub sometimes does.
+	threadsFail bool
+	// limitReset, when set, makes every request answer as GitHub does when
+	// the hourly rate limit is used up.
+	limitReset time.Time
+	requests   []string
 }
 
 func (f *digestForge) handler() http.Handler {
@@ -159,11 +166,24 @@ func (f *digestForge) handler() http.Handler {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			f.mu.Lock()
 			f.requests = append(f.requests, r.URL.Path)
+			if !f.limitReset.IsZero() {
+				f.mu.Unlock()
+				w.Header().Set("X-RateLimit-Remaining", "0")
+				w.Header().Set("X-RateLimit-Reset", fmt.Sprint(f.limitReset.Unix()))
+				w.WriteHeader(http.StatusForbidden)
+				fmt.Fprint(w, `{"message":"API rate limit exceeded for user ID 7."}`)
+				return
+			}
 			out := body(r)
 			f.mu.Unlock()
 			if out == "" {
 				w.WriteHeader(http.StatusNotFound)
 				fmt.Fprint(w, `{"message":"Not Found"}`)
+				return
+			}
+			if out == "FAIL" {
+				w.WriteHeader(http.StatusInternalServerError)
+				fmt.Fprint(w, `{"message":"Server Error"}`)
 				return
 			}
 			fmt.Fprint(w, out)
@@ -188,7 +208,17 @@ func (f *digestForge) handler() http.Handler {
 		return `{"check_runs":[]}`
 	})
 	serve("GET /repos/upstream/project/commits/{sha}/status", func(*http.Request) string { return `{"state":"success","statuses":[]}` })
-	serve("GET /repos/upstream/project/issues/{n}/comments", func(*http.Request) string { return "[]" })
+	serve("GET /repos/upstream/project/issues/{n}/comments", func(r *http.Request) string {
+		if f.threadsFail {
+			return "FAIL"
+		}
+		var n int
+		fmt.Sscanf(r.PathValue("n"), "%d", &n)
+		if body, ok := f.threads[n]; ok {
+			return body
+		}
+		return "[]"
+	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.requests = append(f.requests, "MISS "+r.URL.Path)
@@ -239,10 +269,21 @@ func eventKeys(events []digestEvent) []string {
 	return keys
 }
 
-func TestLookAtDigest(t *testing.T) {
-	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	cursor := now.Add(-time.Hour)
-	forge := &digestForge{
+// digestFixtureNow and digestFixtureCursor are the time of the look and the
+// digest's cursor that newDigestForge is built around.
+var (
+	digestFixtureNow    = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	digestFixtureCursor = digestFixtureNow.Add(-time.Hour)
+)
+
+// newDigestForge is upstream/project as bob sees it: his own pull request #5
+// with a reply, a change request and a failed check; alice's #3 asking him to
+// review; dave's issue #7 mentioning him; erin's unreviewed #8; a bot's #11;
+// gina's old issue #12 where bob commented before and hank now replied; and
+// erin's closed #9.
+func newDigestForge() *digestForge {
+	now, cursor := digestFixtureNow, digestFixtureCursor
+	return &digestForge{
 		issues: "[" + strings.Join([]string{
 			issueJSON(5, "pull", "bob", "Bob's change", "", now.Add(-48*time.Hour), "open"),
 			issueJSON(3, "pull", "alice", "Alice's change", "Please look, this touches the API.", cursor.Add(10*time.Minute), "open"),
@@ -250,13 +291,18 @@ func TestLookAtDigest(t *testing.T) {
 			issueJSON(9, "issues", "erin", "Old question", "", now.Add(-72*time.Hour), "closed"),
 			issueJSON(8, "pull", "erin", "Erin's refactor", "", now.Add(-10*24*time.Hour), "open"),
 			issueJSON(11, "pull", "dependabot[bot]", "Bump x", "", cursor.Add(5*time.Minute), "open"),
+			issueJSON(12, "issues", "gina", "Flaky test", "", now.Add(-5*24*time.Hour), "open"),
 		}, ",") + "]",
 		comments: "[" + strings.Join([]string{
 			commentJSON(51, "carol", "pull", 5, cursor.Add(30*time.Minute), "LGTM but one nit on the error path."),
 			commentJSON(71, "dave", "issues", 7, cursor.Add(25*time.Minute), "@bob can you look? You wrote this part."),
 			commentJSON(72, "frank", "issues", 7, cursor.Add(26*time.Minute), "me too"),
 			commentJSON(40, "carol", "pull", 5, cursor.Add(-2*time.Hour), "an old comment, edited"),
+			commentJSON(121, "hank", "issues", 12, cursor.Add(40*time.Minute), "I see it too, on arm64."),
 		}, ",") + "]",
+		threads: map[int]string{
+			12: "[" + commentJSON(120, "bob", "issues", 12, now.Add(-4*24*time.Hour), "Which test exactly?") + "]",
+		},
 		line: "[]",
 		pulls: "[" + strings.Join([]string{
 			pullJSON(8, "erin", "Erin's refactor", "ccc0000000000000000000000000000000000000", now.Add(-10*24*time.Hour), false),
@@ -273,6 +319,11 @@ func TestLookAtDigest(t *testing.T) {
 				{"id":2,"name":"lint","status":"completed","conclusion":"success","app":{"slug":"github-actions"}}]}`,
 		},
 	}
+}
+
+func TestLookAtDigest(t *testing.T) {
+	now, cursor := digestFixtureNow, digestFixtureCursor
+	forge := newDigestForge()
 	srv := httptest.NewServer(forge.handler())
 	defer srv.Close()
 	api := &gh.API{APIURL: srv.URL, Token: "t"}
@@ -296,6 +347,7 @@ func TestLookAtDigest(t *testing.T) {
 			"opened:upstream/project#11",
 			"opened:upstream/project#3",
 			"opened:upstream/project#7",
+			"replied:upstream/project#12:121",
 			"replied:upstream/project#5:51",
 			"review_requested:upstream/project#3",
 			"stale:upstream/project#8",
@@ -343,6 +395,36 @@ func TestLookAtDigest(t *testing.T) {
 		if m, ok := memory["memory:upstream/project#8"]; !ok || m.Reviewed {
 			t.Errorf("memory of #8 = %+v (%t)", m, ok)
 		}
+		if m := memory["memory:upstream/project#12"]; !m.Participant || !m.ParticipantChecked {
+			t.Errorf("memory of #12 = %+v", m)
+		}
+	})
+
+	t.Run("a thread that could not be read is asked about again", func(t *testing.T) {
+		forge.mu.Lock()
+		forge.threadsFail = true
+		forge.mu.Unlock()
+		defer func() {
+			forge.mu.Lock()
+			forge.threadsFail = false
+			forge.mu.Unlock()
+		}()
+		look, err := lookAtDigest(context.Background(), d, api, now, nil, log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if keys := strings.Join(eventKeys(look.Events), "\n"); strings.Contains(keys, "replied:upstream/project#12") {
+			t.Errorf("a reply was told without knowing bob is in the thread:\n%s", keys)
+		}
+		for _, m := range look.Memory {
+			if m.Key == "memory:upstream/project#12" {
+				var tm targetMemory
+				_ = json.Unmarshal(m.State, &tm)
+				if tm.ParticipantChecked {
+					t.Errorf("the thread counts as checked after a failed read: %+v", tm)
+				}
+			}
+		}
 	})
 
 	t.Run("only mine", func(t *testing.T) {
@@ -357,6 +439,7 @@ func TestLookAtDigest(t *testing.T) {
 			"checks_failed:upstream/project#5:bbb0000",
 			"mentioned:upstream/project#7:72",
 			"opened:upstream/project#3",
+			"replied:upstream/project#12:121",
 			"replied:upstream/project#5:51",
 			"review_requested:upstream/project#3",
 		}
@@ -414,6 +497,184 @@ func TestLookAtDigest(t *testing.T) {
 	})
 }
 
+// newDigestFixture signs bob in, connects his token against apiURL and
+// creates a digest of upstream/project with every switch on, sending to
+// webhookURL (empty for none), with its cursor at digestFixtureCursor.
+func newDigestFixture(t *testing.T, s *Server, apiURL, webhookURL string) (*store.Org, *store.Digest) {
+	t.Helper()
+	ctx := store.AsSystem(context.Background())
+	user, err := s.store.SignIn(ctx, store.SignInParams{Provider: store.ProviderDev, Subject: "bob", Login: "bob", Name: "bob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	orgs, err := s.store.ListOrgs(ctx, user.ID)
+	if err != nil || len(orgs) == 0 {
+		t.Fatalf("orgs: %v, %v", orgs, err)
+	}
+	org := orgs[0]
+	connID, _ := s.store.NewID(ctx)
+	if _, err := s.store.InsertConnection(ctx, &store.Connection{ID: connID, OrgID: &org.ID, Kind: store.KindGitHubUser, Name: "bob", Slug: "bob",
+		BaseURL: "https://github.invalid", APIURL: apiURL, ExternalID: "77",
+		EncToken: s.box.Seal([]byte("t"), secretLabel(connID, "token"))}); err != nil {
+		t.Fatal(err)
+	}
+	digestID, _ := s.store.NewID(ctx)
+	d, err := s.store.InsertDigest(ctx, &store.Digest{
+		ID: digestID, OrgID: org.ID, ConnectionID: connID, Name: "mornings", Login: "bob",
+		Repositories:      []store.DigestRepository{{FullName: "upstream/project", PullRequests: true, Issues: true, Unreviewed: true}},
+		IntervalSeconds:   3600,
+		StaleAfterSeconds: 4 * 24 * 3600, RemindEverySeconds: 24 * 3600,
+		WebhookURL: webhookURL, EncWebhookSecret: s.box.Seal([]byte("s3cret"), digestSecretLabel(digestID)),
+		Format: store.FormatJSON, Enabled: true, TimeZone: "UTC",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := time.Now().Add(time.Hour)
+	cursor := digestFixtureCursor
+	if err := s.store.SetDigestLooked(ctx, d.ID, &next, &cursor, ""); err != nil {
+		t.Fatal(err)
+	}
+	d, err = s.store.GetDigest(ctx, org.ID, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return org, d
+}
+
+func TestWebhookClientRefusesPrivateAddresses(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "ok") }))
+	defer srv.Close()
+	if _, err := newWebhookClient(false).Get(srv.URL); err == nil || !strings.Contains(err.Error(), "not a public address") {
+		t.Errorf("dialling 127.0.0.1 without --webhook-allow-private: %v, want a refusal", err)
+	}
+	resp, err := newWebhookClient(true).Get(srv.URL)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("dialling 127.0.0.1 with --webhook-allow-private: %v", err)
+	}
+	resp.Body.Close()
+}
+
+func TestDigestScheduleValidation(t *testing.T) {
+	tests := []struct {
+		name  string
+		sched *reagentv1.DigestSchedule
+		ok    bool
+	}{
+		{"interval", &reagentv1.DigestSchedule{IntervalSeconds: 3600}, true},
+		{"interval too short", &reagentv1.DigestSchedule{IntervalSeconds: 600}, false},
+		{"interval too long", &reagentv1.DigestSchedule{IntervalSeconds: 8 * 24 * 3600}, false},
+		{"times", &reagentv1.DigestSchedule{Times: []string{"09:00", "17:30"}, Weekdays: []int32{1, 3, 5}, TimeZone: "Europe/Vilnius"}, true},
+		{"times default weekdays", &reagentv1.DigestSchedule{Times: []string{"09:00"}}, true},
+		{"bad time", &reagentv1.DigestSchedule{Times: []string{"9am"}}, false},
+		{"bad weekday", &reagentv1.DigestSchedule{Times: []string{"09:00"}, Weekdays: []int32{7}}, false},
+		{"bad zone", &reagentv1.DigestSchedule{Times: []string{"09:00"}, TimeZone: "Mars/Olympus"}, false},
+		{"nothing", &reagentv1.DigestSchedule{}, false},
+		{"nil", nil, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			d := &store.Digest{}
+			err := digestSchedule(d, tc.sched)
+			if (err == nil) != tc.ok {
+				t.Fatalf("digestSchedule = %v, want ok=%t", err, tc.ok)
+			}
+			if tc.ok && tc.sched.GetIntervalSeconds() == 0 && len(d.Weekdays) == 0 {
+				t.Errorf("weekdays were not defaulted: %+v", d)
+			}
+		})
+	}
+	if got, err := seconds(0, digestDefaultStale, digestMinStale, digestMaxStale, "x"); err != nil || got != 4*24*3600 {
+		t.Errorf("seconds(0) = %d, %v", got, err)
+	}
+	if _, err := seconds(60, digestDefaultStale, digestMinStale, digestMaxStale, "x"); err == nil {
+		t.Error("a minute passed as a stale period")
+	}
+}
+
+func TestLookDigest(t *testing.T) {
+	s := testServer(t)
+	ctx := store.AsSystem(context.Background())
+	forge := newDigestForge()
+	srv := httptest.NewServer(forge.handler())
+	defer srv.Close()
+	org, d := newDigestFixture(t, s, srv.URL, "")
+	f := &polledRepository{s: s, org: org}
+
+	// Something to say: a run is queued with the events and what was
+	// learned, which is not remembered until the run is done.
+	run, msg, err := s.lookDigest(ctx, d, store.TriggerManual)
+	if err != nil || run == nil {
+		t.Fatalf("look: run=%v msg=%q err=%v", run, msg, err)
+	}
+	if run.Kind != store.KindDigest || len(run.DigestEvents) == 0 || len(run.DigestMemory) == 0 || run.DigestCursor == nil {
+		t.Errorf("run = %+v", run)
+	}
+	if !strings.Contains(run.Prompt, `"key": "opened:upstream/project#3"`) || !strings.Contains(run.Prompt, "bob") {
+		t.Errorf("prompt = %q", run.Prompt)
+	}
+	if items, _ := s.store.ListDigestItems(ctx, d.ID); len(items) != 0 {
+		t.Errorf("remembered before the run was done: %+v", items)
+	}
+	after, _ := s.store.GetDigest(ctx, org.ID, d.ID)
+	if !after.CursorAt.Equal(d.CursorAt) || after.LastRunID == nil || *after.LastRunID != run.ID || after.NextDueAt == nil || !after.NextDueAt.After(time.Now()) {
+		t.Errorf("digest after the look: %+v", after)
+	}
+	if _, err := s.store.CancelRun(ctx, org.ID, run.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Once the message is sent, what was learned is remembered.
+	run2, _, err := s.lookDigest(ctx, after, store.TriggerManual)
+	if err != nil || run2 == nil {
+		t.Fatalf("second look: %v", err)
+	}
+	claimed := f.claim(t, run2.ID)
+	s.finishDigest(ctx, claimed, &reagentv1.RunResult{Digest: &reagentv1.DigestAnswer{
+		Items: []*reagentv1.DigestLine{{Key: "opened:upstream/project#3", Text: "alice opened #3"}},
+	}}, func(string, string) {})
+	items, _ := s.store.ListDigestItems(ctx, d.ID)
+	keys := map[string]bool{}
+	for _, i := range items {
+		keys[i.Key] = true
+	}
+	if !keys["memory:upstream/project#5"] || !keys["opened:upstream/project#3"] {
+		t.Errorf("items after sending: %v", keys)
+	}
+	after, _ = s.store.GetDigest(ctx, org.ID, d.ID)
+	if !after.CursorAt.After(d.CursorAt) {
+		t.Errorf("cursor did not move: %s", after.CursorAt)
+	}
+
+	// Nothing new: the cursor moves without a run.
+	forge.mu.Lock()
+	forge.issues, forge.comments, forge.line, forge.pulls = "[]", "[]", "[]", "[]"
+	forge.mu.Unlock()
+	before := after.CursorAt
+	run3, msg, err := s.lookDigest(ctx, after, store.TriggerSchedule)
+	if err != nil || run3 != nil || msg != "nothing new to say" {
+		t.Fatalf("quiet look: run=%v msg=%q err=%v", run3, msg, err)
+	}
+	after, _ = s.store.GetDigest(ctx, org.ID, d.ID)
+	if !after.CursorAt.After(before) || after.LastError != "" {
+		t.Errorf("digest after a quiet look: %+v", after)
+	}
+
+	// GitHub rate limits the token: recorded, and the next look waits.
+	reset := time.Now().Add(40 * time.Minute).Truncate(time.Second)
+	forge.mu.Lock()
+	forge.limitReset = reset
+	forge.mu.Unlock()
+	before = after.CursorAt
+	if _, msg, err := s.lookDigest(ctx, after, store.TriggerSchedule); err == nil || !strings.Contains(msg, "rate limited") {
+		t.Fatalf("limited look: msg=%q err=%v", msg, err)
+	}
+	after, _ = s.store.GetDigest(ctx, org.ID, d.ID)
+	if !strings.Contains(after.LastError, "rate limited") || !after.CursorAt.Equal(before) || after.NextDueAt == nil || after.NextDueAt.Before(reset) {
+		t.Errorf("digest after a rate limit: %+v", after)
+	}
+}
+
 func TestFinishDigest(t *testing.T) {
 	s := testServer(t)
 	s.cfg.ExternalURL = "https://reagent.invalid"
@@ -442,48 +703,21 @@ func TestFinishDigest(t *testing.T) {
 	}))
 	defer hook.Close()
 
-	user, err := s.store.SignIn(ctx, store.SignInParams{Provider: store.ProviderDev, Subject: "bob", Login: "bob", Name: "bob"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	orgs, err := s.store.ListOrgs(ctx, user.ID)
-	if err != nil || len(orgs) == 0 {
-		t.Fatalf("orgs: %v, %v", orgs, err)
-	}
-	org := orgs[0]
-	connID, _ := s.store.NewID(ctx)
-	if _, err := s.store.InsertConnection(ctx, &store.Connection{ID: connID, OrgID: &org.ID, Kind: store.KindGitHubUser, Name: "bob", Slug: "bob",
-		BaseURL: "https://github.invalid", APIURL: "https://api.github.invalid", ExternalID: "77",
-		EncToken: s.box.Seal([]byte("t"), secretLabel(connID, "token"))}); err != nil {
-		t.Fatal(err)
-	}
-	digestID, _ := s.store.NewID(ctx)
-	cursorBefore := time.Now().Add(-time.Hour).Truncate(time.Second)
-	d, err := s.store.InsertDigest(ctx, &store.Digest{
-		ID: digestID, OrgID: org.ID, ConnectionID: connID, Name: "mornings", Login: "bob",
-		Repositories:      []store.DigestRepository{{FullName: "upstream/project"}},
-		IntervalSeconds:   3600,
-		StaleAfterSeconds: 4 * 24 * 3600, RemindEverySeconds: 24 * 3600,
-		WebhookURL: hook.URL, EncWebhookSecret: s.box.Seal([]byte("s3cret"), digestSecretLabel(digestID)),
-		Format: store.FormatJSON, Enabled: true, TimeZone: "UTC",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	next := time.Now().Add(time.Hour)
-	if err := s.store.SetDigestLooked(ctx, d.ID, &next, &cursorBefore, ""); err != nil {
-		t.Fatal(err)
-	}
+	org, d := newDigestFixture(t, s, "https://api.github.invalid", hook.URL)
+	cursorBefore := d.CursorAt
 	events := []digestEvent{
 		{Key: "opened:upstream/project#3", Kind: eventOpened, Repository: "upstream/project", Number: 3, Title: "Alice's change", URL: "https://github.invalid/upstream/project/pull/3", Author: "alice"},
 		{Key: "stale:upstream/project#8", Kind: eventStale, Repository: "upstream/project", Number: 8, URL: "https://github.invalid/upstream/project/pull/8"},
 	}
 	eventsJSON, _ := json.Marshal(events)
 	f := &polledRepository{s: s, org: org}
-	queue := func() *store.Run {
+	// What the look learned travels with the run; memoryKey names it.
+	queue := func(memoryKey string) *store.Run {
 		cursor := time.Now().Truncate(time.Second)
+		memory, _ := json.Marshal([]store.DigestItem{{DigestID: d.ID, OrgID: org.ID, Key: memoryKey, Kind: itemMemory,
+			Repository: "upstream/project", Number: 3, State: []byte(`{"head":"aaa"}`)}})
 		run, _, _, err := s.store.QueueRun(ctx, store.NewRun{
-			Kind: store.KindDigest, OrgID: org.ID, DigestID: &d.ID, DigestEvents: eventsJSON, DigestCursor: &cursor,
+			Kind: store.KindDigest, OrgID: org.ID, DigestID: &d.ID, DigestEvents: eventsJSON, DigestMemory: memory, DigestCursor: &cursor,
 			Trigger: store.TriggerSchedule, Harness: "claude-code", Prompt: "digest", PRTitle: d.Name,
 		})
 		if err != nil {
@@ -495,7 +729,7 @@ func TestFinishDigest(t *testing.T) {
 
 	// Delivery fails twice and then works: three attempts, one message.
 	got.fail = 2
-	run := queue()
+	run := queue("memory:upstream/project#3")
 	s.finishDigest(ctx, run, &reagentv1.RunResult{Digest: &reagentv1.DigestAnswer{
 		Items: []*reagentv1.DigestLine{{Key: "opened:upstream/project#3", Text: "alice opened #3 and asked you"}, {Key: "nope", Text: "x"}},
 		Note:  "quiet otherwise",
@@ -540,15 +774,25 @@ func TestFinishDigest(t *testing.T) {
 		t.Errorf("digest after sending: cursor %s, last sent %v", after.CursorAt, after.LastSentAt)
 	}
 	items, err := s.store.ListDigestItems(ctx, d.ID)
-	if err != nil || len(items) != 1 || items[0].Key != "opened:upstream/project#3" || items[0].LastSentAt == nil || items[0].Text != "alice opened #3 and asked you" {
-		t.Errorf("items = %+v, %v", items, err)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("items = %+v, %v", items, err)
+	}
+	byKey := map[string]store.DigestItem{}
+	for _, i := range items {
+		byKey[i.Key] = i
+	}
+	if o := byKey["opened:upstream/project#3"]; o.LastSentAt == nil || o.Text != "alice opened #3 and asked you" {
+		t.Errorf("opened = %+v", o)
+	}
+	if _, ok := byKey["memory:upstream/project#3"]; !ok {
+		t.Errorf("what the look learned was not remembered after sending: %v", byKey)
 	}
 
 	// A delivery that never works fails the run and leaves the cursor, so
 	// the next look says the same things.
 	cursorNow := after.CursorAt
 	got.fail = 10
-	run = queue()
+	run = queue("memory:upstream/project#9")
 	s.finishDigest(ctx, run, &reagentv1.RunResult{Digest: &reagentv1.DigestAnswer{
 		Items: []*reagentv1.DigestLine{{Key: "stale:upstream/project#8", Text: "#8 has no review"}},
 	}}, logLine)
@@ -560,10 +804,16 @@ func TestFinishDigest(t *testing.T) {
 	if !after.CursorAt.Equal(cursorNow) || after.LastError == "" {
 		t.Errorf("digest after a failed delivery: cursor %s (was %s), error %q", after.CursorAt, cursorNow, after.LastError)
 	}
+	items, _ = s.store.ListDigestItems(ctx, d.ID)
+	for _, i := range items {
+		if i.Key == "memory:upstream/project#9" {
+			t.Error("what a failed run's look learned was remembered, so its events would be lost")
+		}
+	}
 
 	// Nothing worth saying moves the cursor without sending.
 	got.fail = 0
-	run = queue()
+	run = queue("memory:upstream/project#3")
 	s.finishDigest(ctx, run, &reagentv1.RunResult{Digest: &reagentv1.DigestAnswer{}}, logLine)
 	quiet, _ := s.store.GetRun(ctx, org.ID, run.ID)
 	if quiet.Status != store.RunSucceeded || quiet.StatusDetail != "nothing worth saying" {

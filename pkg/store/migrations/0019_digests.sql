@@ -12,9 +12,9 @@ CREATE TABLE digests (
     name                 text NOT NULL,
     -- The GitHub login the digest is about.
     login                text NOT NULL,
-    -- [{"full_name": "owner/name", "scope": "mine" | "all"}]. With "mine"
-    -- only what involves the login is told; with "all" everything opened
-    -- and every pull request nobody reviewed, too.
+    -- [{"full_name": "owner/name", "prs": bool, "issues": bool,
+    -- "unreviewed": bool}]. What involves the login is always told; the
+    -- switches add everything opened and every pull request nobody reviewed.
     repositories         jsonb NOT NULL DEFAULT '[]',
     -- The person's own instructions for the harness.
     prompt               text NOT NULL DEFAULT '',
@@ -89,6 +89,10 @@ ALTER TABLE runs ALTER COLUMN repository_id DROP NOT NULL;
 ALTER TABLE runs
     ADD COLUMN digest_id uuid REFERENCES digests(id) ON DELETE CASCADE,
     ADD COLUMN digest_events jsonb,
+    -- What the look learned about each pull request (its head, whether it
+    -- was reviewed), applied to digest_items only once the message was
+    -- sent, so a failed run tells about the same push or failed check again.
+    ADD COLUMN digest_memory jsonb,
     ADD COLUMN digest_cursor timestamptz;
 ALTER TABLE runs DROP CONSTRAINT runs_kind_check;
 ALTER TABLE runs ADD CONSTRAINT runs_kind_check

@@ -106,7 +106,9 @@ message DigestSpec {
   int32 stale_after_seconds = 7;
   // How often a state that still holds is said again. Default a day.
   int32 remind_every_seconds = 8;
-  // Where the message goes. Empty means the digest is only shown here.
+  // Where the message goes. Empty means the digest is only shown here. An
+  // incoming-webhook URL is itself a credential, so members who may not edit
+  // the digest read back only its scheme and host; admins the whole URL.
   string webhook_url = 9;
   // Signs the request body (X-Reagent-Signature-256). Write-only; empty on
   // update keeps the stored one.
