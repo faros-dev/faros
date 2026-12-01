@@ -62,6 +62,9 @@ func (e *APIError) Error() string {
 // changed since the ETag it was made with.
 var ErrNotModified = errors.New("GitHub: not modified")
 
+// decode reads JSON data into out.
+func decode(data []byte, out any) error { return json.Unmarshal(data, out) }
+
 // do sends a request and decodes a JSON response into out (which may be nil).
 func do(ctx context.Context, method, target, authorization string, body, out any) error {
 	_, err := exchange(ctx, method, target, authorization, nil, body, out)
@@ -499,6 +502,7 @@ type Comment struct {
 	// HTMLURL says what the comment is on: ".../pull/12#issuecomment-34" for
 	// a pull request, ".../issues/12#..." for an issue.
 	HTMLURL   string    `json:"html_url"`
+	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 
 	// The rest is set only for a comment on a line of the diff.

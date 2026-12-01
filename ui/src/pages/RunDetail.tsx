@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, type FindingSeverity, type Run, type RunFinding, type RunLogEntry } from "../api";
 import { ApiError, errorMessage } from "../api/client";
 import { ConfirmButton, ErrorBanner, Loading } from "../components/ui";
-import { isActive, isFollowUp, kindLabel, runDuration, RunStatusBadge, shortSha, triggerLabel, useNow } from "../lib/runs";
+import { isActive, isDigest, isFollowUp, kindLabel, runDuration, RunStatusBadge, shortSha, triggerLabel, useNow } from "../lib/runs";
 import { formatDateTime } from "../lib/time";
 import { useLoad } from "../lib/useLoad";
 import { useOrg } from "../lib/useOrg";
@@ -246,7 +246,9 @@ function RunView({ id }: { id: string }) {
     return <ErrorBanner message={run.error ?? "Could not load the run."} onRetry={() => void run.reload()} />;
   }
 
-  const title = `${data.repository ?? ""} #${data.pullRequestNumber ?? ""}`;
+  const digest = isDigest(data);
+  const title = digest ? `Digest: ${data.digestName || "deleted"}` : `${data.repository ?? ""} #${data.pullRequestNumber ?? ""}`;
+  const digestsPath = `/orgs/${encodeURIComponent(org.slug)}/digests`;
   const duration = runDuration(data, now);
   const findings = data.findings ?? [];
   const followUp = isFollowUp(data);
@@ -255,12 +257,13 @@ function RunView({ id }: { id: string }) {
   // refuses the rest.
   const canRerun =
     !active &&
+    !digest &&
     (!followUp ||
       (data.kind === "KIND_FOLLOW_UP" && (data.status === "STATUS_FAILED" || data.status === "STATUS_CANCELLED")));
   // A follow-up that succeeded without posting says why: nothing was asked of the reviewer.
   const showDetail =
     data.statusDetail &&
-    (data.status === "STATUS_QUEUED" || data.status === "STATUS_FAILED" || (followUp && data.status === "STATUS_SUCCEEDED"));
+    (data.status === "STATUS_QUEUED" || data.status === "STATUS_FAILED" || ((followUp || digest) && data.status === "STATUS_SUCCEEDED"));
 
   return (
     <>
@@ -272,7 +275,9 @@ function RunView({ id }: { id: string }) {
       <header className="page-header">
         <div>
           <h1>
-            {data.pullRequestUrl ? (
+            {digest && data.digestId ? (
+              <Link to={digestsPath}>{title}</Link>
+            ) : data.pullRequestUrl ? (
               <a href={data.pullRequestUrl} target="_blank" rel="noreferrer">
                 {title}
               </a>
@@ -280,7 +285,7 @@ function RunView({ id }: { id: string }) {
               title
             )}
           </h1>
-          {data.pullRequestTitle && <p className="muted">{data.pullRequestTitle}</p>}
+          {!digest && data.pullRequestTitle && <p className="muted">{data.pullRequestTitle}</p>}
         </div>
         <div className="page-actions">
           {data.reviewUrl && (
@@ -324,7 +329,7 @@ function RunView({ id }: { id: string }) {
           )}
         </div>
         <dl className="facts">
-          <Fact label="Commit">{data.headSha ? <code title={data.headSha}>{shortSha(data.headSha)}</code> : "—"}</Fact>
+          {!digest && <Fact label="Commit">{data.headSha ? <code title={data.headSha}>{shortSha(data.headSha)}</code> : "—"}</Fact>}
           <Fact label="Kind">{kindLabel(data)}</Fact>
           <Fact label="Trigger">{triggerLabel(data)}</Fact>
           <Fact label="Runner">{data.runnerName || "—"}</Fact>
@@ -370,8 +375,8 @@ function RunView({ id }: { id: string }) {
 
       {data.summary && (
         <>
-          <h2 className="section-title">{followUp ? "Reply" : "Summary"}</h2>
-          <section className="panel" aria-label={followUp ? "Reply" : "Summary"}>
+          <h2 className="section-title">{digest ? "Message" : followUp ? "Reply" : "Summary"}</h2>
+          <section className="panel" aria-label={digest ? "Message" : followUp ? "Reply" : "Summary"}>
             <p className="prose">{data.summary}</p>
           </section>
         </>
@@ -385,7 +390,7 @@ function RunView({ id }: { id: string }) {
           <Findings findings={findings} />
         </>
       )}
-      {data.status === "STATUS_SUCCEEDED" && findings.length === 0 && !followUp && (
+      {data.status === "STATUS_SUCCEEDED" && findings.length === 0 && !followUp && !digest && (
         <p className="empty-inline">No findings.</p>
       )}
 

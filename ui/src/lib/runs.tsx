@@ -40,7 +40,13 @@ const TRIGGER: Record<string, string> = {
   TRIGGER_MANUAL: "Manual",
   TRIGGER_RETRY: "Rerun",
   TRIGGER_COMMENT: "Comment",
+  TRIGGER_SCHEDULE: "Schedule",
 };
+
+/** A run that writes a digest's message: no repository, no findings, a message in place of the summary. */
+export function isDigest(run: Run): boolean {
+  return run.kind === "KIND_DIGEST";
+}
 
 /**
  * A run that answers instead of reviewing: a follow-up to something said to the
@@ -53,6 +59,7 @@ export function isFollowUp(run: Run): boolean {
 const KIND: Record<string, string> = {
   KIND_FOLLOW_UP: "Follow-up",
   KIND_ITERATION: "Iteration on its own pull request",
+  KIND_DIGEST: "Digest",
 };
 
 /** The kinds a list of runs can be narrowed to. */
@@ -60,6 +67,7 @@ export const RUN_KINDS = [
   { value: "KIND_REVIEW", label: "Review" },
   { value: "KIND_FOLLOW_UP", label: "Follow-up" },
   { value: "KIND_ITERATION", label: "Iteration" },
+  { value: "KIND_DIGEST", label: "Digest" },
 ];
 
 export function kindLabel(run: Run): string {

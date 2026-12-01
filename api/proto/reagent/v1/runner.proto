@@ -89,6 +89,10 @@ enum JobKind {
   // carries what was said and the result carries the reply. With may_change
   // the answer can also be a change to the code.
   JOB_KIND_FOLLOW_UP = 2;
+  // Write a digest: the prompt carries the events and the result carries the
+  // lines to send. There is no repository: clone_url and the commits are
+  // empty and the harness runs in an empty directory.
+  JOB_KIND_DIGEST = 3;
 }
 
 // A model endpoint and the secret for it, for the duration of one run.
@@ -142,6 +146,21 @@ message RunResult {
   // What the harness changed in the checkout, when may_change was set and
   // the harness says the change is meant to be kept. Empty otherwise.
   Change change = 6;
+  // The answer of a digest.
+  DigestAnswer digest = 7;
+}
+
+// What a digest's harness chose to say, one line per event it kept.
+message DigestAnswer {
+  repeated DigestLine items = 1;
+  // One optional line about the whole.
+  string note = 2;
+}
+
+message DigestLine {
+  // The key of the event the line is about, from the prompt.
+  string key = 1;
+  string text = 2;
 }
 
 // A change to the checked-out commit, to become one commit.

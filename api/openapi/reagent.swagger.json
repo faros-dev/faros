@@ -23,6 +23,10 @@
       "description": "What gets reviewed and how: rules, prompts and skills of an organization.\n\nWhen a pull request arrives, the organization's enabled rules are tried in\norder and the first one that matches decides: skip the pull request, or\nreview it with that rule's prompt, skills and runner selection. When no rule\nmatches, the pull request is reviewed with the built-in instructions.\n\nReading needs membership; every change needs the admin role."
     },
     {
+      "name": "DigestService",
+      "description": "Digests. A digest tells a person what needs them in the repositories they\nfollow: a pull request or issue opened, a reply to them, a review asked of\nthem, something of theirs that stalled. On a schedule the server reads\nwhat happened since it last looked, a run on one of the organization's\nrunners phrases it from the person's prompt, and the message goes to a\nwebhook. It replaces GitHub's notifications, not the reviewer: a digest\nposts nothing on GitHub."
+    },
+    {
       "name": "HarnessProviderService",
       "description": "Harness providers and the runners that belong to them. Not to be confused\nwith code providers, which host the repositories being reviewed."
     },
@@ -1019,6 +1023,306 @@
         ],
         "tags": [
           "CodeProviderService"
+        ]
+      }
+    },
+    "/api/v1/orgs/{org}/digests": {
+      "get": {
+        "operationId": "DigestService_ListDigests",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListDigestsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "DigestService"
+        ]
+      },
+      "post": {
+        "summary": "Admins only.",
+        "operationId": "DigestService_CreateDigest",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Digest"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "spec",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/v1DigestSpec"
+            }
+          }
+        ],
+        "tags": [
+          "DigestService"
+        ]
+      }
+    },
+    "/api/v1/orgs/{org}/digests/{id}": {
+      "get": {
+        "operationId": "DigestService_GetDigest",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Digest"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "DigestService"
+        ]
+      },
+      "delete": {
+        "summary": "Removes a digest with its runs, what it remembers and its deliveries.\nAdmins only.",
+        "operationId": "DigestService_DeleteDigest",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1DeleteDigestResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "DigestService"
+        ]
+      },
+      "patch": {
+        "summary": "Replaces every setting. An empty webhook_secret keeps the stored one.\nAdmins only.",
+        "operationId": "DigestService_UpdateDigest",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Digest"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "spec",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/v1DigestSpec"
+            }
+          }
+        ],
+        "tags": [
+          "DigestService"
+        ]
+      }
+    },
+    "/api/v1/orgs/{org}/digests/{id}/deliveries": {
+      "get": {
+        "summary": "Attempts to deliver messages to the webhook, newest first.",
+        "operationId": "DigestService_ListDigestDeliveries",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListDigestDeliveriesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "DigestService"
+        ]
+      }
+    },
+    "/api/v1/orgs/{org}/digests/{id}/items": {
+      "get": {
+        "summary": "What the digest has said and is still reminding about.",
+        "operationId": "DigestService_ListDigestItems",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListDigestItemsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "DigestService"
+        ]
+      }
+    },
+    "/api/v1/orgs/{org}/digests/{id}:run": {
+      "post": {
+        "summary": "Looks now, outside the schedule. When there is something to say, a run\nis queued and returned; otherwise the response says that nothing was\nfound. Admins only.",
+        "operationId": "DigestService_RunDigest",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1RunDigestResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/DigestServiceRunDigestBody"
+            }
+          }
+        ],
+        "tags": [
+          "DigestService"
         ]
       }
     },
@@ -2132,6 +2436,13 @@
             "type": "string"
           },
           {
+            "name": "digestId",
+            "description": "Only runs of this digest.",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
             "name": "pageSize",
             "description": "Defaults to 50, at most 200.",
             "in": "query",
@@ -2832,6 +3143,9 @@
         }
       }
     },
+    "DigestServiceRunDigestBody": {
+      "type": "object"
+    },
     "FindingSeverity": {
       "type": "string",
       "enum": [
@@ -3043,10 +3357,11 @@
         "TRIGGER_WEBHOOK",
         "TRIGGER_MANUAL",
         "TRIGGER_RETRY",
-        "TRIGGER_COMMENT"
+        "TRIGGER_COMMENT",
+        "TRIGGER_SCHEDULE"
       ],
       "default": "TRIGGER_UNSPECIFIED",
-      "description": " - TRIGGER_WEBHOOK: A pull request was opened or updated.\n - TRIGGER_MANUAL: Started by a person.\n - TRIGGER_COMMENT: Asked for in a comment on the pull request: \"/review\", or for a\nfollow-up a comment that mentions the reviewer."
+      "description": " - TRIGGER_WEBHOOK: A pull request was opened or updated.\n - TRIGGER_MANUAL: Started by a person.\n - TRIGGER_COMMENT: Asked for in a comment on the pull request: \"/review\", or for a\nfollow-up a comment that mentions the reviewer.\n\nA digest's schedule came round."
     },
     "googleRpcStatus": {
       "type": "object",
@@ -3317,6 +3632,9 @@
     "v1DeleteConnectionResponse": {
       "type": "object"
     },
+    "v1DeleteDigestResponse": {
+      "type": "object"
+    },
     "v1DeleteInstallationResponse": {
       "type": "object"
     },
@@ -3343,6 +3661,240 @@
     },
     "v1DeleteSkillResponse": {
       "type": "object"
+    },
+    "v1Digest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "spec": {
+          "$ref": "#/definitions/v1DigestSpec"
+        },
+        "connectionName": {
+          "type": "string",
+          "description": "The connection's display name and, for a GitHub user, its account."
+        },
+        "connectionLogin": {
+          "type": "string"
+        },
+        "hasWebhookSecret": {
+          "type": "boolean"
+        },
+        "cursorAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Everything before this was read already."
+        },
+        "nextDueAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastRunId": {
+          "type": "string"
+        },
+        "lastSentAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastError": {
+          "type": "string",
+          "description": "Why the last look failed; empty when it worked."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "v1DigestDelivery": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "runId": {
+          "type": "string"
+        },
+        "attempt": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "statusCode": {
+          "type": "integer",
+          "format": "int32",
+          "description": "0 when the webhook did not answer; error then says why."
+        },
+        "response": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "sentAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "v1DigestFormat": {
+      "type": "string",
+      "enum": [
+        "DIGEST_FORMAT_UNSPECIFIED",
+        "DIGEST_FORMAT_JSON",
+        "DIGEST_FORMAT_SLACK"
+      ],
+      "default": "DIGEST_FORMAT_UNSPECIFIED",
+      "description": "How the message is sent to the webhook.\n\n - DIGEST_FORMAT_JSON: A JSON document with the items, signed with the secret.\n - DIGEST_FORMAT_SLACK: The shape Slack and Mattermost incoming webhooks take: {\"text\": ...}."
+    },
+    "v1DigestItem": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "title": "opened | review_requested | mentioned | assigned | replied | pushed |\nchecks_failed | changes_requested | waiting | stale"
+        },
+        "repository": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "firstSeenAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastSentAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "text": {
+          "type": "string",
+          "description": "What the digest last said about it."
+        }
+      },
+      "description": "Something a digest said or is reminding about."
+    },
+    "v1DigestRepository": {
+      "type": "object",
+      "properties": {
+        "fullName": {
+          "type": "string",
+          "title": "owner/name"
+        },
+        "allPullRequests": {
+          "type": "boolean",
+          "description": "Every pull request opened, by anyone."
+        },
+        "allIssues": {
+          "type": "boolean",
+          "description": "Every issue opened, by anyone."
+        },
+        "unreviewedPullRequests": {
+          "type": "boolean",
+          "description": "Every pull request nobody has reviewed for the digest's stale period,\nnot only the login's own."
+        }
+      },
+      "description": "One repository a digest watches. It always tells about what involves the\nlogin there: asked to review, mentioned, assigned, author, or in a thread.\nThe switches add what a maintainer wants to see too."
+    },
+    "v1DigestSchedule": {
+      "type": "object",
+      "properties": {
+        "intervalSeconds": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Every this many seconds, an hour or more. 0 means times of day instead."
+        },
+        "times": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "\"HH:MM\", in time_zone."
+        },
+        "weekdays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "description": "0 is Sunday, 6 Saturday. Defaults to Monday to Friday."
+        },
+        "timeZone": {
+          "type": "string",
+          "description": "An IANA name such as \"Europe/Vilnius\". Defaults to UTC."
+        }
+      },
+      "description": "When a digest looks: an interval, or times of day on weekdays."
+    },
+    "v1DigestSpec": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "connectionId": {
+          "type": "string",
+          "description": "The connection whose token reads the repositories. A GitHub user\nconnection sees what the person sees, including repositories where no\napp is installed."
+        },
+        "login": {
+          "type": "string",
+          "description": "The GitHub login the digest is about. Empty means the connection's own\naccount, for a GitHub user connection."
+        },
+        "repositories": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1DigestRepository"
+          }
+        },
+        "prompt": {
+          "type": "string",
+          "description": "The person's instructions for what to tell and how."
+        },
+        "schedule": {
+          "$ref": "#/definitions/v1DigestSchedule"
+        },
+        "staleAfterSeconds": {
+          "type": "integer",
+          "format": "int32",
+          "description": "A pull request nobody reviewed for this long is stale. Default four days."
+        },
+        "remindEverySeconds": {
+          "type": "integer",
+          "format": "int32",
+          "description": "How often a state that still holds is said again. Default a day."
+        },
+        "webhookUrl": {
+          "type": "string",
+          "description": "Where the message goes. Empty means the digest is only shown here."
+        },
+        "webhookSecret": {
+          "type": "string",
+          "description": "Signs the request body (X-Reagent-Signature-256). Write-only; empty on\nupdate keeps the stored one."
+        },
+        "format": {
+          "$ref": "#/definitions/v1DigestFormat"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "description": "Everything a person sets on a digest."
     },
     "v1EventCheck": {
       "type": "object",
@@ -3595,6 +4147,42 @@
         "canCreateOrgConnection": {
           "type": "boolean",
           "description": "Whether the caller may create a connection owned by this organization."
+        }
+      }
+    },
+    "v1ListDigestDeliveriesResponse": {
+      "type": "object",
+      "properties": {
+        "deliveries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1DigestDelivery"
+          }
+        }
+      }
+    },
+    "v1ListDigestItemsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1DigestItem"
+          }
+        }
+      }
+    },
+    "v1ListDigestsResponse": {
+      "type": "object",
+      "properties": {
+        "digests": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Digest"
+          }
         }
       }
     },
@@ -4382,6 +4970,26 @@
             "type": "string"
           },
           "description": "Names of the runners picked for this run when it was started by hand.\nEmpty means any runner may take it."
+        },
+        "digestId": {
+          "type": "string",
+          "description": "The digest a KIND_DIGEST run is for, and its name."
+        },
+        "digestName": {
+          "type": "string"
+        }
+      }
+    },
+    "v1RunDigestResponse": {
+      "type": "object",
+      "properties": {
+        "run": {
+          "$ref": "#/definitions/v1Run",
+          "description": "The run producing the message, when there was something to say."
+        },
+        "message": {
+          "type": "string",
+          "description": "What happened instead, when run is unset."
         }
       }
     },
@@ -4420,10 +5028,11 @@
         "KIND_UNSPECIFIED",
         "KIND_REVIEW",
         "KIND_FOLLOW_UP",
-        "KIND_ITERATION"
+        "KIND_ITERATION",
+        "KIND_DIGEST"
       ],
       "default": "KIND_UNSPECIFIED",
-      "description": " - KIND_REVIEW: A review of the pull request.\n - KIND_FOLLOW_UP: The reviewer's answer to something said to it on a pull request: a\nreply in the thread of one of its comments, or a comment on the\nconversation, either mentioning it. It has no findings: summary holds\nthe answer and review_url links\nto it. When the answer was to open a pull request, that pull request\nis owned_pull_request_id.\n - KIND_ITERATION: Work on a pull request the reviewer opened: fixing failed checks,\nfindings of its own review, or what people asked for there."
+      "description": " - KIND_REVIEW: A review of the pull request.\n - KIND_FOLLOW_UP: The reviewer's answer to something said to it on a pull request: a\nreply in the thread of one of its comments, or a comment on the\nconversation, either mentioning it. It has no findings: summary holds\nthe answer and review_url links\nto it. When the answer was to open a pull request, that pull request\nis owned_pull_request_id.\n - KIND_ITERATION: Work on a pull request the reviewer opened: fixing failed checks,\nfindings of its own review, or what people asked for there.\n - KIND_DIGEST: A digest's message: what needs a person in the repositories a digest\nwatches. It has no repository, no commit and no findings: summary\nholds the message and digest_id names the digest."
     },
     "v1RunLogEntry": {
       "type": "object",

@@ -115,7 +115,7 @@ func (s *Server) cloneToken(ctx context.Context, t *store.RepositoryTarget) (str
 // setCheck creates or updates the status check of a run. A check is a
 // courtesy on the pull request; failing to set it never fails the run.
 func (s *Server) setCheck(ctx context.Context, t *store.RepositoryTarget, run *store.Run, check gh.CheckRun) {
-	if t.Connection.Kind == store.KindGitHubUser {
+	if t == nil || t.Connection.Kind == store.KindGitHubUser {
 		// GitHub lets only apps create checks.
 		return
 	}
@@ -158,6 +158,18 @@ func (s *Server) background(fn func(ctx context.Context)) {
 // tellNotRun says on the pull request that a run ended without doing its work:
 // on the status check for a review, in a comment for anything else.
 func (s *Server) tellNotRun(ctx context.Context, t *store.RepositoryTarget, run *store.Run, title, detail string) {
+	if run.Kind == store.KindDigest {
+		// Nothing on GitHub to tell; the digest's page shows it.
+		if run.DigestID != nil {
+			if err := s.store.SetDigestError(ctx, *run.DigestID, detail); err != nil {
+				s.log.Error("could not record that a digest did not run", "run", run.ID, "error", err)
+			}
+		}
+		return
+	}
+	if t == nil {
+		return
+	}
 	if run.Kind != store.KindReview {
 		if run.Kind == store.KindIteration && run.OwnedPRID != nil {
 			// Nothing else would take the pull request out of "working".
@@ -287,6 +299,10 @@ func (s *Server) expireQueuedRuns(ctx context.Context) {
 		s.log.Info("run expired in the queue", "run", run.ID, "repository", run.Repository, "pr", run.PRNumber)
 		_ = s.store.AppendRunLog(ctx, run.ID, "error", run.StatusDetail)
 		s.background(func(ctx context.Context) {
+			if run.Kind == store.KindDigest {
+				s.tellNotRun(ctx, nil, run, "Digest did not run", run.StatusDetail)
+				return
+			}
 			if t, err := s.store.RepositoryTarget(ctx, run.OrgID, run.RepositoryID); err == nil {
 				s.tellNotRun(ctx, t, run, "Review did not run", run.StatusDetail)
 			}
@@ -310,10 +326,14 @@ func (s *Server) executeRun(parent context.Context, run *store.Run) {
 		}
 	}
 
-	t, err := s.store.RepositoryTarget(bg, run.OrgID, run.RepositoryID)
-	if err != nil {
-		s.failRun(bg, nil, run, "the repository is no longer connected", err)
-		return
+	// A digest has no repository; everything it needs is in its prompt.
+	var t *store.RepositoryTarget
+	if run.Kind != store.KindDigest {
+		var err error
+		if t, err = s.store.RepositoryTarget(bg, run.OrgID, run.RepositoryID); err != nil {
+			s.failRun(bg, nil, run, "the repository is no longer connected", err)
+			return
+		}
 	}
 	fail := func(detail string, err error) { s.failRun(bg, t, run, detail, err) }
 	// requeue is for failures that are not the review's fault.
@@ -335,15 +355,20 @@ func (s *Server) executeRun(parent context.Context, run *store.Run) {
 		requeue("the runner disconnected before the review started")
 		return
 	}
-	cloneToken, err := s.cloneToken(ctx, t)
-	var tokenErr *gh.APIError
-	switch {
-	case errors.As(err, &tokenErr):
-		fail("GitHub did not issue an access token for the repository: "+errText(err), err)
-		return
-	case err != nil:
-		fail("the server could not read the connection's credentials", err)
-		return
+	cloneURL, cloneToken := "", ""
+	if t != nil {
+		cloneURL = t.Connection.BaseURL + "/" + t.Repository.FullName + ".git"
+		var err error
+		cloneToken, err = s.cloneToken(ctx, t)
+		var tokenErr *gh.APIError
+		switch {
+		case errors.As(err, &tokenErr):
+			fail("GitHub did not issue an access token for the repository: "+errText(err), err)
+			return
+		case err != nil:
+			fail("the server could not read the connection's credentials", err)
+			return
+		}
 	}
 
 	// Whether the reviewer may run code, and on which model account unless a
@@ -381,15 +406,18 @@ func (s *Server) executeRun(parent context.Context, run *store.Run) {
 	// answer, possibly by changing the code. What becomes of the change is
 	// decided here.
 	kind := reagentv1.JobKind_JOB_KIND_REVIEW
-	if run.Kind != store.KindReview {
+	switch run.Kind {
+	case store.KindFollowUp, store.KindIteration:
 		kind = reagentv1.JobKind_JOB_KIND_FOLLOW_UP
+	case store.KindDigest:
+		kind, deepDive = reagentv1.JobKind_JOB_KIND_DIGEST, false
 	}
 	stream, err := reagentv1.NewRunnerServiceClient(cc).Execute(ctx, &reagentv1.JobAssignment{
 		Kind:           kind,
-		MayChange:      run.Kind != store.KindReview,
+		MayChange:      kind == reagentv1.JobKind_JOB_KIND_FOLLOW_UP,
 		DeepDive:       deepDive,
 		RunId:          run.ID,
-		CloneUrl:       t.Connection.BaseURL + "/" + t.Repository.FullName + ".git",
+		CloneUrl:       cloneURL,
 		BaseSha:        run.BaseSHA,
 		HeadSha:        run.HeadSHA,
 		HeadRef:        run.HeadRef,
@@ -444,6 +472,9 @@ func (s *Server) executeRun(parent context.Context, run *store.Run) {
 		return
 	case store.KindIteration:
 		s.finishIteration(postCtx, t, run, result, logLine)
+		return
+	case store.KindDigest:
+		s.finishDigest(postCtx, run, result, logLine)
 		return
 	}
 	api, err := s.repoAPI(postCtx, t, postPermissions)
@@ -503,7 +534,7 @@ func (s *Server) failRun(ctx context.Context, t *store.RepositoryTarget, run *st
 		s.log.Error("could not record the failed run", "run", run.ID, "error", err)
 		return
 	}
-	if finished && t != nil {
+	if finished && (t != nil || run.Kind == store.KindDigest) {
 		s.tellNotRun(ctx, t, run, "Review could not run", detail)
 	}
 }
@@ -564,13 +595,15 @@ var runKindPB = map[string]reagentv1.Run_Kind{
 	store.KindReview:    reagentv1.Run_KIND_REVIEW,
 	store.KindFollowUp:  reagentv1.Run_KIND_FOLLOW_UP,
 	store.KindIteration: reagentv1.Run_KIND_ITERATION,
+	store.KindDigest:    reagentv1.Run_KIND_DIGEST,
 }
 
 var runTriggerPB = map[string]reagentv1.Run_Trigger{
-	store.TriggerWebhook: reagentv1.Run_TRIGGER_WEBHOOK,
-	store.TriggerManual:  reagentv1.Run_TRIGGER_MANUAL,
-	store.TriggerRetry:   reagentv1.Run_TRIGGER_RETRY,
-	store.TriggerComment: reagentv1.Run_TRIGGER_COMMENT,
+	store.TriggerWebhook:  reagentv1.Run_TRIGGER_WEBHOOK,
+	store.TriggerManual:   reagentv1.Run_TRIGGER_MANUAL,
+	store.TriggerRetry:    reagentv1.Run_TRIGGER_RETRY,
+	store.TriggerComment:  reagentv1.Run_TRIGGER_COMMENT,
+	store.TriggerSchedule: reagentv1.Run_TRIGGER_SCHEDULE,
 }
 
 func runPB(r *store.Run) *reagentv1.Run {
@@ -604,6 +637,8 @@ func runPB(r *store.Run) *reagentv1.Run {
 		ModelCredentialName: r.ModelCredentialName,
 		Kind:                runKindPB[r.Kind],
 		OwnedPullRequestId:  deref(r.OwnedPRID),
+		DigestId:            deref(r.DigestID),
+		DigestName:          r.DigestName,
 	}
 }
 
@@ -619,7 +654,12 @@ func (r *runService) ListRuns(ctx context.Context, req *reagentv1.ListRunsReques
 	if limit > 200 {
 		limit = 200
 	}
-	runs, err := r.s.store.ListRuns(ctx, org.ID, req.GetRepositoryId(), limit)
+	var runs []*store.Run
+	if req.GetDigestId() != "" {
+		runs, err = r.s.store.ListDigestRuns(ctx, org.ID, req.GetDigestId(), limit)
+	} else {
+		runs, err = r.s.store.ListRuns(ctx, org.ID, req.GetRepositoryId(), limit)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -782,6 +822,11 @@ func (r *runService) RetryRun(ctx context.Context, req *reagentv1.RetryRunReques
 	run, err := r.s.store.GetRun(ctx, org.ID, req.GetId())
 	if err != nil {
 		return nil, err
+	}
+	if run.Kind == store.KindDigest {
+		// A digest reads GitHub afresh each time; the next look says what
+		// this one would have.
+		return nil, status.Error(codes.FailedPrecondition, "a digest cannot be rerun; use \"Run now\" on the Digests page to look again")
 	}
 	if run.Kind == store.KindIteration {
 		// An iteration is started by what happens on the reviewer's own pull

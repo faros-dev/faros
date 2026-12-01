@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -47,7 +48,17 @@ type PullRequest struct {
 	Labels []struct {
 		Name string `json:"name"`
 	} `json:"labels"`
-	Head struct {
+	// User is the author. The rest of these come from the API, not from
+	// every webhook payload.
+	User               Actor   `json:"user"`
+	Assignees          []Actor `json:"assignees"`
+	RequestedReviewers []Actor `json:"requested_reviewers"`
+	RequestedTeams     []struct {
+		Slug string `json:"slug"`
+	} `json:"requested_teams"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Head      struct {
 		SHA  string `json:"sha"`
 		Ref  string `json:"ref"`
 		Repo *struct {

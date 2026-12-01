@@ -1,6 +1,6 @@
 # TODO
 
-Where the build stands against [DESIGN.md](DESIGN.md). Last updated 2026-11-27.
+Where the build stands against [DESIGN.md](DESIGN.md). Last updated 2026-12-01.
 
 **Status in one line:** the control plane, sign-in, orgs, runners and the
 tunnel work end to end. The GitHub App is created, installed and delivering
@@ -185,6 +185,32 @@ link (2026-11-27). No pull request has been opened on real GitHub yet.
 - [ ] Max attempts as an org setting (five, fixed)
 - [ ] Conflicts with the base branch: nothing rebases or merges the base in
 - [ ] The `pull_request` closed webhook path under test (the watcher's path is)
+
+## 6c. Digests
+
+Reminders about what needs a person in the repositories they name, mostly
+upstream ones read with a personal access token: a pull request or issue
+opened, a reply to them, a review asked of them, something of theirs stalled.
+The harness phrases them from the person's prompt and the server sends the
+message to a webhook on a schedule; see Digests in DESIGN.md. Written on
+2026-12-01 and tested against a fake GitHub, a fake harness and a local
+webhook; nothing has run against real GitHub or a real model yet.
+
+- [~] `digests`, `digest_items` and `digest_deliveries` tables, row-level security, `runs.kind = 'digest'` with `digest_id` and no repository
+- [~] `DigestService`: create, update, delete, list, run now, items, deliveries; repositories as `owner/name` with switches for new pull requests, new issues and unreviewed pull requests, without import; the webhook secret write-only; GitHub user connections only
+- [~] Reading: issues and pull requests updated since the cursor, comments and review comments, the open pull requests, and a bounded number of lookups for reviews, checks and a thread's earlier comments; a rate limit records itself and waits for the time GitHub gives
+- [~] Events: opened, review requested, mentioned, assigned, replied, pushed, checks failed, changes requested; waiting and stale (no review from anyone) as repeated states with `stale_after` and `remind_every`; `opened` for everything with the new-pull-requests and new-issues switches, `stale` for every pull request with the unreviewed switch; `digest_items` remembers what was said and what the server knows about each pull request
+- [~] Prompt with the fixed frame, the person's text, the events as JSON with when each was last said; answer as items keyed to events; unknown keys dropped
+- [~] Runner: `JOB_KIND_DIGEST` runs the harness in an empty directory with the digest schema, no checkout, no deep dive
+- [~] Scheduler: interval or times of day in a time zone, `next_due_at`, claimed with a lease, one active run per digest, no run when there is nothing to say, cursor moves only after a sent run
+- [~] Delivery: signed JSON POST, Slack format, three retries, each attempt recorded
+- [~] Webhook URL checked on save and at dial time (https, no private or local addresses, no redirects), `--webhook-allow-private` for self-hosters
+- [~] UI: Digests page with the form, what each digest said, its deliveries and its last run; digest runs on the Runs page with the message in place of findings (renders; not clicked through)
+- [~] CLI: `reagent digest list|run|delete`
+- [ ] A digest end to end against real GitHub with a personal access token and a Slack webhook
+- [ ] Reading through an app's installation token, for repositories an app is installed on
+- [ ] ETags on the lists, as polling has
+- [ ] Review requests through a team: the login's teams are not known, so only direct requests count
 
 ## 7. Org-owned GitHub Apps
 

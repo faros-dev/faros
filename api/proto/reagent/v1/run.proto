@@ -135,7 +135,8 @@ message Run {
     TRIGGER_RETRY = 3;
     // Asked for in a comment on the pull request: "/review", or for a
     // follow-up a comment that mentions the reviewer.
-    TRIGGER_COMMENT = 4;
+    TRIGGER_COMMENT = 4;    // A digest's schedule came round.
+    TRIGGER_SCHEDULE = 5;
   }
   enum Kind {
     KIND_UNSPECIFIED = 0;
@@ -151,6 +152,10 @@ message Run {
     // Work on a pull request the reviewer opened: fixing failed checks,
     // findings of its own review, or what people asked for there.
     KIND_ITERATION = 3;
+    // A digest's message: what needs a person in the repositories a digest
+    // watches. It has no repository, no commit and no findings: summary
+    // holds the message and digest_id names the digest.
+    KIND_DIGEST = 4;
   }
   string id = 1;
   string repository_id = 2;
@@ -196,6 +201,9 @@ message Run {
   // Names of the runners picked for this run when it was started by hand.
   // Empty means any runner may take it.
   repeated string picked_runner_names = 29;
+  // The digest a KIND_DIGEST run is for, and its name.
+  string digest_id = 30;
+  string digest_name = 31;
 }
 
 message RunFinding {
@@ -223,6 +231,8 @@ message ListRunsRequest {
   string org = 1;
   // Only runs of this repository.
   string repository_id = 2;
+  // Only runs of this digest.
+  string digest_id = 4;
   // Defaults to 50, at most 200.
   int32 page_size = 3;
 }

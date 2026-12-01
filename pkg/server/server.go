@@ -13,6 +13,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	// Digests have time zones; a container may have no zoneinfo of its own.
+	_ "time/tzdata"
 
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
@@ -65,6 +67,9 @@ type Config struct {
 	// installing runners: reagent_<os>_<arch>.tar.gz and checksums.txt. Empty
 	// means the server has none and /install.sh says so.
 	DownloadsDir string
+	// WebhookAllowPrivate lets digests be sent to http URLs and to private or
+	// local addresses, for a self-hoster whose chat relay is on the LAN.
+	WebhookAllowPrivate bool
 }
 
 func (c *Config) validate() error {
@@ -122,6 +127,8 @@ type Server struct {
 	// ownedWake nudges the watcher of the reviewer's own pull requests when
 	// one of them has something new to look at.
 	ownedWake chan struct{}
+	// webhookState is the client digests are delivered with.
+	webhookState
 }
 
 // Run starts the server and blocks until ctx is cancelled or it fails.
@@ -193,6 +200,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 	reagentv1.RegisterCodeProviderServiceServer(grpcSrv, &codeProviderService{s: s})
 	reagentv1.RegisterRunServiceServer(grpcSrv, &runService{s: s})
 	reagentv1.RegisterConfigServiceServer(grpcSrv, &configService{s: s})
+	reagentv1.RegisterDigestServiceServer(grpcSrv, &digestService{s: s})
 	reagentv1.RegisterRunnerRegistrationServiceServer(grpcSrv, &registrationService{s: s})
 
 	inproc := bufconn.Listen(1 << 20)
@@ -230,6 +238,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 		reagentv1.RegisterCodeProviderServiceHandler,
 		reagentv1.RegisterRunServiceHandler,
 		reagentv1.RegisterConfigServiceHandler,
+		reagentv1.RegisterDigestServiceHandler,
 	} {
 		if err := register(ctx, gw, gwConn); err != nil {
 			return err
@@ -295,6 +304,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 	go s.runDispatcher(ctx)
 	go s.runRepositoryPoller(ctx)
 	go s.runOwnedWatcher(ctx)
+	go s.runDigestScheduler(ctx)
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- httpSrv.ListenAndServe() }()

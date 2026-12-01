@@ -28,6 +28,8 @@ const (
 	// TriggerComment is a comment on the pull request: "/review" for a review,
 	// one that mentions the reviewer for a follow-up.
 	TriggerComment = "comment"
+	// TriggerSchedule is a digest's schedule coming round.
+	TriggerSchedule = "schedule"
 )
 
 // Run kinds.
@@ -42,6 +44,11 @@ const (
 	// KindIteration is work on a pull request the reviewer opened: see
 	// OwnedPullRequest. Its Summary and ReviewURL are a follow-up's.
 	KindIteration = "iteration"
+	// KindDigest is a message about what needs a person in the repositories
+	// a digest watches; see Digest. It has no repository and no checkout:
+	// DigestEvents is what the harness was given, Summary the message it
+	// wrote.
+	KindDigest = "digest"
 )
 
 // MaxRunAttempts is how many times a run is handed to a runner before it is
@@ -65,10 +72,18 @@ type Run struct {
 	// opened or worked on, if any.
 	OwnedPRID *string
 	// AskedBy is who asked for the run in a comment, as "@login".
-	AskedBy      string
-	OrgID        string
+	AskedBy string
+	OrgID   string
+	// RepositoryID and Repository are empty for a digest, which has none.
 	RepositoryID string
 	Repository   string // owner/name
+	// DigestID is the digest a KindDigest run produces a message for, and
+	// DigestName its name. DigestEvents is the JSON list of events the
+	// harness was given and DigestCursor how far they were read.
+	DigestID     *string
+	DigestName   string
+	DigestEvents []byte
+	DigestCursor *time.Time
 	PRNumber     int32
 	PRTitle      string
 	PRURL        string
@@ -115,16 +130,16 @@ type Run struct {
 // Active reports whether the run is still waiting or in progress.
 func (r *Run) Active() bool { return r.Status == RunQueued || r.Status == RunRunning }
 
-const runCols = `u.id, u.org_id, u.repository_id, p.full_name, u.pr_number, u.pr_title, u.pr_url, u.head_sha, u.base_sha,
+const runCols = `u.id, u.org_id, coalesce(u.repository_id::text, ''), coalesce(p.full_name, ''), u.pr_number, u.pr_title, u.pr_url, u.head_sha, u.base_sha,
 	u.head_ref, u.base_ref, u.trigger, u.status, u.status_detail, u.harness, u.prompt, u.runner_id, u.runner_name,
 	u.attempts, u.summary, u.review_url, u.check_run_id,
 	(SELECT count(*) FROM findings f WHERE f.run_id=u.id), u.rule_name, u.prompt_name, u.prompt_version,
 	u.skill_names, u.runner_labels, u.skills, u.model_credential_id, u.model_credential_name,
 	u.created_at, u.started_at, u.finished_at, u.kind, u.thread_comment_id, u.reply_comment_id,
 	u.conversation, u.owned_pr_id, u.asked_by, u.picked_runner_ids::text[], u.picked_runner_names,
-	u.model_credential_source`
+	u.model_credential_source, u.digest_id, coalesce(d.name, ''), u.digest_events, u.digest_cursor`
 
-const runFrom = ` FROM runs u JOIN repositories p ON p.id=u.repository_id `
+const runFrom = ` FROM runs u LEFT JOIN repositories p ON p.id=u.repository_id LEFT JOIN digests d ON d.id=u.digest_id `
 
 func scanRun(row pgx.Row) (*Run, error) {
 	var r Run
@@ -135,7 +150,7 @@ func scanRun(row pgx.Row) (*Run, error) {
 		&r.ModelCredentialName, &r.CreatedAt,
 		&r.StartedAt, &r.FinishedAt, &r.Kind, &r.ThreadCommentID, &r.ReplyCommentID,
 		&r.Conversation, &r.OwnedPRID, &r.AskedBy, &r.PickedRunnerIDs, &r.PickedRunnerNames,
-		&r.ModelCredentialSource); err != nil {
+		&r.ModelCredentialSource, &r.DigestID, &r.DigestName, &r.DigestEvents, &r.DigestCursor); err != nil {
 		return nil, mapErr(err)
 	}
 	return &r, nil
@@ -159,17 +174,22 @@ type NewRun struct {
 	OwnedPRID       *string
 	AskedBy         string
 	OrgID           string
-	RepositoryID    string
-	PRNumber        int32
-	PRTitle         string
-	PRURL           string
-	HeadSHA         string
-	BaseSHA         string
-	HeadRef         string
-	BaseRef         string
-	Trigger         string
-	Harness         string
-	Prompt          string
+	// RepositoryID is empty for a KindDigest run, which names a digest
+	// instead; see Run.
+	RepositoryID string
+	DigestID     *string
+	DigestEvents []byte
+	DigestCursor *time.Time
+	PRNumber     int32
+	PRTitle      string
+	PRURL        string
+	HeadSHA      string
+	BaseSHA      string
+	HeadRef      string
+	BaseRef      string
+	Trigger      string
+	Harness      string
+	Prompt       string
 	// Configuration snapshot; see Run.
 	RuleName      string
 	PromptName    string
@@ -207,16 +227,29 @@ func (s *Store) QueueRun(ctx context.Context, n NewRun) (run *Run, created bool,
 		replaced = "replaced by a follow-up for a newer reply in the thread"
 	case KindIteration:
 		replaced = "replaced by a newer iteration"
+	case KindDigest:
+		replaced = "replaced by a newer digest"
 	}
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
-		// Serialise queueing per pull request.
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, fmt.Sprintf("%s#%d", n.RepositoryID, n.PRNumber)); err != nil {
+		// Serialise queueing per pull request, or per digest.
+		lockKey := fmt.Sprintf("%s#%d", n.RepositoryID, n.PRNumber)
+		if n.DigestID != nil {
+			lockKey = "digest:" + *n.DigestID
+		}
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, lockKey); err != nil {
 			return err
 		}
-		active, err := collectRuns(tx.Query(ctx, `SELECT `+runCols+runFrom+
-			`WHERE u.repository_id=$1 AND u.pr_number=$2 AND u.kind=$3 AND u.thread_comment_id=$4
-				AND u.status IN ('queued','running') ORDER BY u.created_at`,
-			n.RepositoryID, n.PRNumber, n.Kind, n.ThreadCommentID))
+		var active []*Run
+		var err error
+		if n.DigestID != nil {
+			active, err = collectRuns(tx.Query(ctx, `SELECT `+runCols+runFrom+
+				`WHERE u.digest_id=$1 AND u.status IN ('queued','running') ORDER BY u.created_at`, *n.DigestID))
+		} else {
+			active, err = collectRuns(tx.Query(ctx, `SELECT `+runCols+runFrom+
+				`WHERE u.repository_id=$1 AND u.pr_number=$2 AND u.kind=$3 AND u.thread_comment_id=$4
+					AND u.status IN ('queued','running') ORDER BY u.created_at`,
+				n.RepositoryID, n.PRNumber, n.Kind, n.ThreadCommentID))
+		}
 		if err != nil {
 			return err
 		}
@@ -241,14 +274,15 @@ func (s *Store) QueueRun(ctx context.Context, n NewRun) (run *Run, created bool,
 				trigger, harness, prompt, status_detail, rule_name, prompt_name, prompt_version, skill_names,
 				runner_labels, skills, model_credential_id, model_credential_name, kind, thread_comment_id,
 				reply_comment_id, conversation, owned_pr_id, asked_by, picked_runner_ids, picked_runner_names,
-				model_credential_source)
+				model_credential_source, digest_id, digest_events, digest_cursor)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'waiting for a runner',$13,$14,$15,$16,$17,$18,$19,$20,
-				$21,$22,$23,$24,$25,$26,$27::uuid[],$28,$29) RETURNING id`,
-			n.OrgID, n.RepositoryID, n.PRNumber, n.PRTitle, n.PRURL, n.HeadSHA, n.BaseSHA, n.HeadRef, n.BaseRef,
+				$21,$22,$23,$24,$25,$26,$27::uuid[],$28,$29,$30,$31,$32) RETURNING id`,
+			n.OrgID, nullableID(n.RepositoryID), n.PRNumber, n.PRTitle, n.PRURL, n.HeadSHA, n.BaseSHA, n.HeadRef, n.BaseRef,
 			n.Trigger, n.Harness, n.Prompt, n.RuleName, n.PromptName, n.PromptVersion, skillNames(n.Skills),
 			nonNil(n.RunnerLabels), nonNilSkills(n.Skills), n.ModelCredentialID, n.ModelCredentialName,
 			n.Kind, n.ThreadCommentID, n.ReplyCommentID, n.Conversation, n.OwnedPRID, n.AskedBy,
-			nonNil(n.PickedRunnerIDs), nonNil(n.PickedRunnerNames), n.ModelCredentialSource).Scan(&id); err != nil {
+			nonNil(n.PickedRunnerIDs), nonNil(n.PickedRunnerNames), n.ModelCredentialSource, n.DigestID,
+			n.DigestEvents, n.DigestCursor).Scan(&id); err != nil {
 			return mapErr(err)
 		}
 		created = true
@@ -508,6 +542,20 @@ func (s *Store) SetRunCheck(ctx context.Context, id, checkRunID string) error {
 // GetRun returns one run of an org.
 func (s *Store) GetRun(ctx context.Context, orgID, id string) (*Run, error) {
 	return scanRun(s.pool.QueryRow(ctx, `SELECT `+runCols+runFrom+`WHERE u.org_id=$1 AND u.id=$2`, orgID, id))
+}
+
+// ListDigestRuns lists the runs of one digest of an org, newest first.
+func (s *Store) ListDigestRuns(ctx context.Context, orgID, digestID string, limit int) ([]*Run, error) {
+	return collectRuns(s.pool.Query(ctx, `SELECT `+runCols+runFrom+
+		`WHERE u.org_id=$1 AND u.digest_id=$2 ORDER BY u.created_at DESC LIMIT $3`, orgID, digestID, limit))
+}
+
+// nullableID is a uuid column's value for an ID that may be empty.
+func nullableID(id string) *string {
+	if id == "" {
+		return nil
+	}
+	return &id
 }
 
 // ListRuns lists an org's runs, newest first, optionally for one repository.

@@ -60,13 +60,17 @@ export type V1RunStatus =
  * is owned_pull_request_id.
  *  - KIND_ITERATION: Work on a pull request the reviewer opened: fixing failed checks,
  * findings of its own review, or what people asked for there.
+ *  - KIND_DIGEST: A digest's message: what needs a person in the repositories a digest
+ * watches. It has no repository, no commit and no findings: summary
+ * holds the message and digest_id names the digest.
  * @default "KIND_UNSPECIFIED"
  */
 export type V1RunKind =
   | "KIND_UNSPECIFIED"
   | "KIND_REVIEW"
   | "KIND_FOLLOW_UP"
-  | "KIND_ITERATION";
+  | "KIND_ITERATION"
+  | "KIND_DIGEST";
 
 /** @default "ROLE_UNSPECIFIED" */
 export type V1Role =
@@ -87,6 +91,18 @@ export type V1PollCLILoginResponseStatus =
  * @default "KIND_UNSPECIFIED"
  */
 export type V1ModelCredentialKind = "KIND_UNSPECIFIED" | "KIND_ANTHROPIC";
+
+/**
+ * How the message is sent to the webhook.
+ *
+ *  - DIGEST_FORMAT_JSON: A JSON document with the items, signed with the secret.
+ *  - DIGEST_FORMAT_SLACK: The shape Slack and Mattermost incoming webhooks take: {"text": ...}.
+ * @default "DIGEST_FORMAT_UNSPECIFIED"
+ */
+export type V1DigestFormat =
+  | "DIGEST_FORMAT_UNSPECIFIED"
+  | "DIGEST_FORMAT_JSON"
+  | "DIGEST_FORMAT_SLACK";
 
 /**
  *  - CONNECTION_SCOPE_INSTANCE: Shared by every organization on the instance.
@@ -113,6 +129,8 @@ export type V1CodeProviderKind =
  *  - TRIGGER_MANUAL: Started by a person.
  *  - TRIGGER_COMMENT: Asked for in a comment on the pull request: "/review", or for a
  * follow-up a comment that mentions the reviewer.
+ *
+ * A digest's schedule came round.
  * @default "TRIGGER_UNSPECIFIED"
  */
 export type RunTrigger =
@@ -120,7 +138,8 @@ export type RunTrigger =
   | "TRIGGER_WEBHOOK"
   | "TRIGGER_MANUAL"
   | "TRIGGER_RETRY"
-  | "TRIGGER_COMMENT";
+  | "TRIGGER_COMMENT"
+  | "TRIGGER_SCHEDULE";
 
 /**
  *  - PHASE_WORKING: The reviewer is writing the change or the next iteration.
@@ -325,6 +344,8 @@ export interface ConfigServiceUpdateSkillBody {
   description?: string;
   files?: V1SkillSource[];
 }
+
+export type DigestServiceRunDigestBody = object;
 
 export interface HarnessProviderServiceCreateModelCredentialBody {
   name?: string;
@@ -560,6 +581,8 @@ export type V1DeleteAPITokenResponse = object;
 
 export type V1DeleteConnectionResponse = object;
 
+export type V1DeleteDigestResponse = object;
+
 export type V1DeleteInstallationResponse = object;
 
 export type V1DeleteModelCredentialResponse = object;
@@ -577,6 +600,149 @@ export type V1DeleteRunResponse = object;
 export type V1DeleteRunnerResponse = object;
 
 export type V1DeleteSkillResponse = object;
+
+export interface V1Digest {
+  id?: string;
+  /** Everything a person sets on a digest. */
+  spec?: V1DigestSpec;
+  /** The connection's display name and, for a GitHub user, its account. */
+  connectionName?: string;
+  connectionLogin?: string;
+  hasWebhookSecret?: boolean;
+  /**
+   * Everything before this was read already.
+   * @format date-time
+   */
+  cursorAt?: string;
+  /** @format date-time */
+  nextDueAt?: string;
+  lastRunId?: string;
+  /** @format date-time */
+  lastSentAt?: string;
+  /** Why the last look failed; empty when it worked. */
+  lastError?: string;
+  /** @format date-time */
+  createdAt?: string;
+  /** @format date-time */
+  updatedAt?: string;
+}
+
+export interface V1DigestDelivery {
+  id?: string;
+  runId?: string;
+  /** @format int32 */
+  attempt?: number;
+  /**
+   * 0 when the webhook did not answer; error then says why.
+   * @format int32
+   */
+  statusCode?: number;
+  response?: string;
+  error?: string;
+  /** @format date-time */
+  sentAt?: string;
+}
+
+/** Something a digest said or is reminding about. */
+export interface V1DigestItem {
+  key?: string;
+  /**
+   * opened | review_requested | mentioned | assigned | replied | pushed |
+   * checks_failed | changes_requested | waiting | stale
+   */
+  kind?: string;
+  repository?: string;
+  /** @format int32 */
+  number?: number;
+  title?: string;
+  url?: string;
+  /** @format date-time */
+  firstSeenAt?: string;
+  /** @format date-time */
+  lastSentAt?: string;
+  /** What the digest last said about it. */
+  text?: string;
+}
+
+/**
+ * One repository a digest watches. It always tells about what involves the
+ * login there: asked to review, mentioned, assigned, author, or in a thread.
+ * The switches add what a maintainer wants to see too.
+ */
+export interface V1DigestRepository {
+  /** owner/name */
+  fullName?: string;
+  /** Every pull request opened, by anyone. */
+  allPullRequests?: boolean;
+  /** Every issue opened, by anyone. */
+  allIssues?: boolean;
+  /**
+   * Every pull request nobody has reviewed for the digest's stale period,
+   * not only the login's own.
+   */
+  unreviewedPullRequests?: boolean;
+}
+
+/** When a digest looks: an interval, or times of day on weekdays. */
+export interface V1DigestSchedule {
+  /**
+   * Every this many seconds, an hour or more. 0 means times of day instead.
+   * @format int32
+   */
+  intervalSeconds?: number;
+  /** "HH:MM", in time_zone. */
+  times?: string[];
+  /** 0 is Sunday, 6 Saturday. Defaults to Monday to Friday. */
+  weekdays?: number[];
+  /** An IANA name such as "Europe/Vilnius". Defaults to UTC. */
+  timeZone?: string;
+}
+
+/** Everything a person sets on a digest. */
+export interface V1DigestSpec {
+  name?: string;
+  /**
+   * The connection whose token reads the repositories. A GitHub user
+   * connection sees what the person sees, including repositories where no
+   * app is installed.
+   */
+  connectionId?: string;
+  /**
+   * The GitHub login the digest is about. Empty means the connection's own
+   * account, for a GitHub user connection.
+   */
+  login?: string;
+  repositories?: V1DigestRepository[];
+  /** The person's instructions for what to tell and how. */
+  prompt?: string;
+  /** When a digest looks: an interval, or times of day on weekdays. */
+  schedule?: V1DigestSchedule;
+  /**
+   * A pull request nobody reviewed for this long is stale. Default four days.
+   * @format int32
+   */
+  staleAfterSeconds?: number;
+  /**
+   * How often a state that still holds is said again. Default a day.
+   * @format int32
+   */
+  remindEverySeconds?: number;
+  /** Where the message goes. Empty means the digest is only shown here. */
+  webhookUrl?: string;
+  /**
+   * Signs the request body (X-Reagent-Signature-256). Write-only; empty on
+   * update keeps the stored one.
+   */
+  webhookSecret?: string;
+  /**
+   * How the message is sent to the webhook.
+   *
+   *  - DIGEST_FORMAT_JSON: A JSON document with the items, signed with the secret.
+   *  - DIGEST_FORMAT_SLACK: The shape Slack and Mattermost incoming webhooks take: {"text": ...}.
+   */
+  format?: V1DigestFormat;
+  enabled?: boolean;
+}
 
 export interface V1EventCheck {
   name?: string;
@@ -735,6 +901,18 @@ export interface V1ListConnectionsResponse {
   canCreateInstanceConnection?: boolean;
   /** Whether the caller may create a connection owned by this organization. */
   canCreateOrgConnection?: boolean;
+}
+
+export interface V1ListDigestDeliveriesResponse {
+  deliveries?: V1DigestDelivery[];
+}
+
+export interface V1ListDigestItemsResponse {
+  items?: V1DigestItem[];
+}
+
+export interface V1ListDigestsResponse {
+  digests?: V1Digest[];
 }
 
 export interface V1ListInstallationsResponse {
@@ -1122,6 +1300,8 @@ export interface V1Run {
    *  - TRIGGER_MANUAL: Started by a person.
    *  - TRIGGER_COMMENT: Asked for in a comment on the pull request: "/review", or for a
    * follow-up a comment that mentions the reviewer.
+   *
+   * A digest's schedule came round.
    */
   trigger?: RunTrigger;
   /**
@@ -1176,6 +1356,9 @@ export interface V1Run {
    * is owned_pull_request_id.
    *  - KIND_ITERATION: Work on a pull request the reviewer opened: fixing failed checks,
    * findings of its own review, or what people asked for there.
+   *  - KIND_DIGEST: A digest's message: what needs a person in the repositories a digest
+   * watches. It has no repository, no commit and no findings: summary
+   * holds the message and digest_id names the digest.
    */
   kind?: V1RunKind;
   /** The pull request of the reviewer's own this run opened or worked on. */
@@ -1185,6 +1368,16 @@ export interface V1Run {
    * Empty means any runner may take it.
    */
   pickedRunnerNames?: string[];
+  /** The digest a KIND_DIGEST run is for, and its name. */
+  digestId?: string;
+  digestName?: string;
+}
+
+export interface V1RunDigestResponse {
+  /** The run producing the message, when there was something to say. */
+  run?: V1Run;
+  /** What happened instead, when run is unset. */
+  message?: string;
 }
 
 export interface V1RunFinding {

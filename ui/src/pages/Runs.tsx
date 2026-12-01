@@ -4,7 +4,7 @@ import { api, type Run } from "../api";
 import { errorMessage } from "../api/client";
 import { useTableFilter } from "../components/filter";
 import { ConfirmButton, ErrorBanner, Loading, PageHeader } from "../components/ui";
-import { isActive, isFollowUp, kindLabel, RUN_KINDS, RUN_STATUSES, runDuration, RunStatusBadge, shortDetail, shortSha, triggerLabel, useNow } from "../lib/runs";
+import { isActive, isDigest, isFollowUp, kindLabel, RUN_KINDS, RUN_STATUSES, runDuration, RunStatusBadge, shortDetail, shortSha, triggerLabel, useNow } from "../lib/runs";
 import { formatDateTime, timeAgo } from "../lib/time";
 import { useLoad } from "../lib/useLoad";
 import { useOrg } from "../lib/useOrg";
@@ -158,7 +158,7 @@ export function Runs() {
   const list = runs.data ?? [];
   const filter = useTableFilter(list, {
     noun: "runs",
-    text: (r) => [r.repository, `#${r.pullRequestNumber}`, r.pullRequestTitle, r.headSha, r.runnerName, r.statusDetail],
+    text: (r) => [r.repository, `#${r.pullRequestNumber}`, r.pullRequestTitle, r.digestName, r.headSha, r.runnerName, r.statusDetail],
     facets: [
       {
         key: "status",
@@ -177,10 +177,13 @@ export function Runs() {
   const groups: RunGroup[] = [];
   const byKey = new Map<string, RunGroup>();
   for (const r of filter.rows) {
-    const key = `${r.repository ?? ""}#${r.pullRequestNumber ?? ""}`;
+    // A digest's runs group under the digest, which has no pull request.
+    const key = isDigest(r) ? `digest:${r.digestId ?? ""}` : `${r.repository ?? ""}#${r.pullRequestNumber ?? ""}`;
     let g = byKey.get(key);
     if (!g) {
-      g = { key, repository: r.repository ?? "", number: r.pullRequestNumber, title: r.pullRequestTitle, url: r.pullRequestUrl, runs: [] };
+      g = isDigest(r)
+        ? { key, repository: `Digest: ${r.digestName || "deleted"}`, number: undefined, title: undefined, url: undefined, runs: [] }
+        : { key, repository: r.repository ?? "", number: r.pullRequestNumber, title: r.pullRequestTitle, url: r.pullRequestUrl, runs: [] };
       byKey.set(key, g);
       groups.push(g);
     }
@@ -283,7 +286,7 @@ export function Runs() {
                   const all = expanded.has(g.key);
                   const shown = !open ? [] : all ? g.runs : g.runs.slice(0, GROUP_PREVIEW);
                   const hidden = open ? g.runs.length - shown.length : 0;
-                  const label = `${g.repository} #${g.number}`;
+                  const label = g.number === undefined ? g.repository : `${g.repository} #${g.number}`;
                   const latest = g.runs[0];
                   return (
                     <tbody key={g.key}>
