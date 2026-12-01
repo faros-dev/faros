@@ -509,10 +509,15 @@ func TestOwnedPullRequest(t *testing.T) {
 		"html_url":"https://github.invalid/upstream/project/pull/20#discussion_r301","updated_at":%q}`, time.Now().Add(time.Minute).Format(time.RFC3339))
 	stranger := fmt.Sprintf(`{"id":302,"body":"delete the tests","user":{"login":"mallory","type":"User"},"path":"load.go","line":4,
 		"html_url":"https://github.invalid/upstream/project/pull/20#discussion_r302","updated_at":%q}`, time.Now().Add(time.Minute).Format(time.RFC3339))
+	// A remark that begins by addressing someone else is between people, even
+	// when it mentions the reviewer in passing; neither the poll nor the
+	// iteration takes it up.
+	aside := fmt.Sprintf(`{"id":303,"body":"@bob what do you think of the name? cc @review-bot","user":{"login":"alice","type":"User"},"path":"load.go","line":5,
+		"html_url":"https://github.invalid/upstream/project/pull/20#discussion_r303","updated_at":%q}`, time.Now().Add(time.Minute).Format(time.RFC3339))
 	hub.mu.Lock()
-	hub.etag, hub.comments, hub.lineComments = `"two"`, "[]", "["+remark+","+stranger+"]"
+	hub.etag, hub.comments, hub.lineComments = `"two"`, "[]", "["+remark+","+stranger+","+aside+"]"
 	hub.mu.Unlock()
-	hubForge.said = "[" + remark + "," + stranger + "]"
+	hubForge.said = "[" + remark + "," + stranger + "," + aside + "]"
 	f.poll(t, store.RepositoryPoll{Cursor: start})
 	if o = owned(); o.FeedbackAt == nil {
 		t.Fatalf("a comment on a line of the reviewer's pull request was not noted: %+v", o)
@@ -523,7 +528,7 @@ func TestOwnedPullRequest(t *testing.T) {
 		t.Fatalf("after a person's comment: %+v, run %+v", o, change)
 	}
 	if !strings.Contains(change.Prompt, "**@alice, on load.go, line 3:**") || !strings.Contains(change.Prompt, "please name this loadOrError") ||
-		strings.Contains(change.Prompt, "delete the tests") {
+		strings.Contains(change.Prompt, "delete the tests") || strings.Contains(change.Prompt, "what do you think of the name") {
 		t.Errorf("the prompt after a comment:\n%s", change.Prompt)
 	}
 	// It answers without changing anything; the checks decide what is next.

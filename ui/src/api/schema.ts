@@ -53,8 +53,9 @@ export type V1RunStatus =
 /**
  *  - KIND_REVIEW: A review of the pull request.
  *  - KIND_FOLLOW_UP: The reviewer's answer to something said to it on a pull request: a
- * reply in the thread of one of its comments, or a comment that mentions
- * it. It has no findings: summary holds the answer and review_url links
+ * reply in the thread of one of its comments, or a comment on the
+ * conversation, either mentioning it. It has no findings: summary holds
+ * the answer and review_url links
  * to it. When the answer was to open a pull request, that pull request
  * is owned_pull_request_id.
  *  - KIND_ITERATION: Work on a pull request the reviewer opened: fixing failed checks,
@@ -111,7 +112,7 @@ export type V1CodeProviderKind =
  *  - TRIGGER_WEBHOOK: A pull request was opened or updated.
  *  - TRIGGER_MANUAL: Started by a person.
  *  - TRIGGER_COMMENT: Asked for in a comment on the pull request: "/review", or for a
- * follow-up a reply to one of the reviewer's comments.
+ * follow-up a comment that mentions the reviewer.
  * @default "TRIGGER_UNSPECIFIED"
  */
 export type RunTrigger =
@@ -1120,7 +1121,7 @@ export interface V1Run {
    *  - TRIGGER_WEBHOOK: A pull request was opened or updated.
    *  - TRIGGER_MANUAL: Started by a person.
    *  - TRIGGER_COMMENT: Asked for in a comment on the pull request: "/review", or for a
-   * follow-up a reply to one of the reviewer's comments.
+   * follow-up a comment that mentions the reviewer.
    */
   trigger?: RunTrigger;
   /**
@@ -1168,8 +1169,9 @@ export interface V1Run {
   /**
    *  - KIND_REVIEW: A review of the pull request.
    *  - KIND_FOLLOW_UP: The reviewer's answer to something said to it on a pull request: a
-   * reply in the thread of one of its comments, or a comment that mentions
-   * it. It has no findings: summary holds the answer and review_url links
+   * reply in the thread of one of its comments, or a comment on the
+   * conversation, either mentioning it. It has no findings: summary holds
+   * the answer and review_url links
    * to it. When the answer was to open a pull request, that pull request
    * is owned_pull_request_id.
    *  - KIND_ITERATION: Work on a pull request the reviewer opened: fixing failed checks,

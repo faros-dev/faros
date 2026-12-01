@@ -791,7 +791,7 @@ func (r *runService) RetryRun(ctx context.Context, req *reagentv1.RetryRunReques
 	if run.Kind == store.KindFollowUp && run.Status != store.RunFailed && run.Status != store.RunCancelled {
 		// An answered question is not answered twice, and one still waiting
 		// needs no second run.
-		return nil, status.Error(codes.FailedPrecondition, "only a follow-up that failed or was cancelled can be rerun; reply in the thread to ask again")
+		return nil, status.Error(codes.FailedPrecondition, "only a follow-up that failed or was cancelled can be rerun; reply in the thread, mentioning the reviewer, to ask again")
 	}
 	// A retry stays on the runners the run was started for, as far as they
 	// still exist.

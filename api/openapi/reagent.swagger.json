@@ -3046,7 +3046,7 @@
         "TRIGGER_COMMENT"
       ],
       "default": "TRIGGER_UNSPECIFIED",
-      "description": " - TRIGGER_WEBHOOK: A pull request was opened or updated.\n - TRIGGER_MANUAL: Started by a person.\n - TRIGGER_COMMENT: Asked for in a comment on the pull request: \"/review\", or for a\nfollow-up a reply to one of the reviewer's comments."
+      "description": " - TRIGGER_WEBHOOK: A pull request was opened or updated.\n - TRIGGER_MANUAL: Started by a person.\n - TRIGGER_COMMENT: Asked for in a comment on the pull request: \"/review\", or for a\nfollow-up a comment that mentions the reviewer."
     },
     "googleRpcStatus": {
       "type": "object",
@@ -4423,7 +4423,7 @@
         "KIND_ITERATION"
       ],
       "default": "KIND_UNSPECIFIED",
-      "description": " - KIND_REVIEW: A review of the pull request.\n - KIND_FOLLOW_UP: The reviewer's answer to something said to it on a pull request: a\nreply in the thread of one of its comments, or a comment that mentions\nit. It has no findings: summary holds the answer and review_url links\nto it. When the answer was to open a pull request, that pull request\nis owned_pull_request_id.\n - KIND_ITERATION: Work on a pull request the reviewer opened: fixing failed checks,\nfindings of its own review, or what people asked for there."
+      "description": " - KIND_REVIEW: A review of the pull request.\n - KIND_FOLLOW_UP: The reviewer's answer to something said to it on a pull request: a\nreply in the thread of one of its comments, or a comment on the\nconversation, either mentioning it. It has no findings: summary holds\nthe answer and review_url links\nto it. When the answer was to open a pull request, that pull request\nis owned_pull_request_id.\n - KIND_ITERATION: Work on a pull request the reviewer opened: fixing failed checks,\nfindings of its own review, or what people asked for there."
     },
     "v1RunLogEntry": {
       "type": "object",

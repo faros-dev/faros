@@ -38,6 +38,37 @@ func TestAddressedElsewhere(t *testing.T) {
 	}
 }
 
+func TestMentionedIn(t *testing.T) {
+	for body, want := range map[string]bool{
+		"@review-bot are you sure?":                                     true,
+		"are you sure, @Review-Bot?":                                    true,
+		"I think @review-bot is wrong here":                             true,
+		"(@review-bot)":                                                 true,
+		"@review-bot[bot] look again":                                   true,
+		"@bob what do you think? cc @review-bot":                        true,
+		"> @bob said so\n\n@review-bot is that right?":                  true,
+		"@review-bot's comment is wrong":                                true,
+		"> @review-bot is this still a problem?\n\n@bob yes, see above": false,
+		"see `@review-bot` in the docs":                                 false,
+		"```\n@review-bot\n```\nlooks fine to me":                       false,
+		"```go\n// @review-bot\nx := 1":                                 false,
+		"this is handled in run()":                                      false,
+		"@bob what do you think?":                                       false,
+		"@review-bot-two look at this":                                  false,
+		"@review-bot/team can someone confirm?":                         false,
+		"mail me at alice@review-bot.example":                           false,
+		"review-bot is wrong":                                           false,
+		"":                                                              false,
+	} {
+		if got := mentionedIn(body, "review-bot"); got != want {
+			t.Errorf("mentionedIn(%q) = %v, want %v", body, got, want)
+		}
+	}
+	if mentionedIn("@ anything", "") {
+		t.Error("an empty reviewer is mentioned by nothing")
+	}
+}
+
 func lineComment(id int64, login, body string) gh.Comment {
 	c := gh.Comment{ID: id, Body: body}
 	c.User.Login, c.User.Type = login, "User"
@@ -208,15 +239,16 @@ func TestFollowUp(t *testing.T) {
 		100: finding,
 		200: `{"id":200,"body":"why not a map?","user":{"login":"bob","type":"User"},"pull_request_review_id":777,"path":"main.go","line":3}`,
 	}
-	first := reply(101, "alice", 9, 100, at(1), "load() never returns nil, see its doc comment")
+	first := reply(101, "alice", 9, 100, at(1), "load() never returns nil, see its doc comment. @review-bot is this still a problem?")
 	hub.thread = "[" + finding + "," + first + "]"
 	hub.lineComments = "[" + strings.Join([]string{
 		first,
-		reply(102, "mallory", 9, 100, at(2), "I disagree as well"),
-		reply(103, "alice", 9, 200, at(3), "a slice keeps the order"),
+		reply(102, "mallory", 9, 100, at(2), "@review-bot I disagree as well"),
+		reply(103, "alice", 9, 200, at(3), "@review-bot a slice keeps the order"),
 		reply(104, "review-bot", 9, 100, at(4), replyBody("It can: see load.go:8.")),
 		reply(105, "alice", 9, 100, at(5), "@bob what do you think?"),
-		reply(106, "alice", 10, 300, at(6), "is this one right?"),
+		reply(106, "alice", 10, 300, at(6), "@review-bot is this one right?"),
+		reply(107, "alice", 9, 100, at(7), "fixed in the next push"),
 	}, ",") + "]"
 
 	f.poll(t, store.RepositoryPoll{Cursor: start})
@@ -262,8 +294,8 @@ func TestFollowUp(t *testing.T) {
 			t.Errorf("delivery = %+v", d)
 		}
 	}
-	// Replies that are not to the reviewer, its own replies, and replies
-	// addressed to someone else leave no trace.
+	// Replies that are not to the reviewer, its own replies, and replies that
+	// do not mention it leave no trace.
 	want := map[string]string{
 		"review_comment:101": "processed: pull request #9: follow-up queued for @alice",
 		"review_comment:102": "ignored: pull request #9: @mallory is not among the people who may ask review-bot",
@@ -299,7 +331,7 @@ func TestFollowUp(t *testing.T) {
 
 	// A second reply in the thread, before the first was answered, replaces
 	// the follow-up that was waiting: its run is given the whole thread.
-	second := reply(107, "alice", 9, 100, at(7), "and the caller checks anyway")
+	second := reply(108, "alice", 9, 100, at(8), "and the caller checks anyway, @review-bot")
 	hub.mu.Lock()
 	hub.etag, hub.lineComments = `"two"`, "["+second+"]"
 	hub.thread = "[" + finding + "," + first + "," + second + "]"
@@ -310,7 +342,7 @@ func TestFollowUp(t *testing.T) {
 	}
 	f.poll(t, *next)
 	got = followUps()
-	if len(got) != 2 || got[0].ReplyCommentID != 107 || got[0].Status != store.RunQueued || got[1].Status != store.RunSuperseded {
+	if len(got) != 2 || got[0].ReplyCommentID != 108 || got[0].Status != store.RunQueued || got[1].Status != store.RunSuperseded {
 		t.Fatalf("after a second reply: %+v", got)
 	}
 	if !strings.Contains(got[0].Prompt, "load() never returns nil") || !strings.Contains(got[0].Prompt, "and the caller checks anyway") {
@@ -462,12 +494,14 @@ func TestFollowUpFromWebhook(t *testing.T) {
 		body      string
 		want      string
 	}{
-		{101, "mallory", "User", 100, "this is wrong", "ignored: pull request #9: @mallory cannot ask the reviewer; it takes write access to the repository"},
+		{101, "mallory", "User", 100, "@reagent this is wrong", "ignored: pull request #9: @mallory cannot ask the reviewer; it takes write access to the repository"},
 		{102, "reagent[bot]", "Bot", 100, "It can.", "ignored: pull request #9: comments written by a bot are not answered"},
-		{103, "alice", "User", 200, "a slice keeps the order", "ignored: pull request #9: the reply is not to a comment of the reviewer"},
-		{104, "alice", "User", 100, "@bob do you agree?", "ignored: pull request #9: the comment is addressed to @bob"},
+		{103, "alice", "User", 200, "@reagent a slice keeps the order", "ignored: pull request #9: the reply is not to a comment of the reviewer"},
+		{104, "alice", "User", 100, "@bob do you agree?", "ignored: pull request #9: the reply does not mention the reviewer"},
 		{105, "alice", "User", 0, "looks fine", "ignored: pull request #9: the comment does not start with /review"},
-		{106, "alice", "User", 100, "@reagent it cannot, load() panics instead", "processed: pull request #9: follow-up queued for @alice"},
+		{107, "alice", "User", 100, "this is wrong, load() panics", "ignored: pull request #9: the reply does not mention the reviewer"},
+		{108, "alice", "User", 100, "@bob and @reagent-two: a slice keeps the order", "ignored: pull request #9: the reply does not mention the reviewer"},
+		{106, "alice", "User", 100, "it cannot, @reagent: load() panics instead", "processed: pull request #9: follow-up queued for @alice"},
 	} {
 		if got := deliver(tc.id, tc.login, tc.userType, tc.inReplyTo, tc.body); got != tc.want {
 			t.Errorf("comment %d: %q, want %q", tc.id, got, tc.want)

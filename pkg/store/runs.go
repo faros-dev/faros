@@ -26,7 +26,7 @@ const (
 	TriggerManual  = "manual"
 	TriggerRetry   = "retry"
 	// TriggerComment is a comment on the pull request: "/review" for a review,
-	// a reply to one of the reviewer's comments for a follow-up.
+	// one that mentions the reviewer for a follow-up.
 	TriggerComment = "comment"
 )
 
@@ -36,7 +36,7 @@ const (
 	KindReview = "review"
 	// KindFollowUp is the reviewer's answer to something said to it on a pull
 	// request: a reply in the thread of one of its comments, or a comment on
-	// the conversation that mentions it. It has no findings and no status
+	// the conversation, either mentioning it. It has no findings and no status
 	// check: Summary holds the answer and ReviewURL the link to it.
 	KindFollowUp = "follow_up"
 	// KindIteration is work on a pull request the reviewer opened: see
