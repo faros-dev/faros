@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
 	"github.com/railgrid/reagent/pkg/store"
@@ -143,7 +144,8 @@ func renderDigestPayload(d *store.Digest, lines []digestLine, note string, now t
 	case store.FormatSlack:
 		return json.Marshal(map[string]string{"text": renderDigestSlack(d, lines, note)})
 	case store.FormatDiscord:
-		return json.Marshal(map[string]string{"content": renderDigestDiscord(d, lines, note)})
+		// No mention of any kind pings anyone, whatever the text says.
+		return json.Marshal(discordMessage{Content: renderDigestDiscord(d, lines, note), AllowedMentions: discordMentions{Parse: []string{}}})
 	}
 	p := digestPayload{Digest: d.Name, Login: d.Login, At: now.UTC(), RunURL: runURL, Note: note, Items: []digestPayloadItem{}}
 	for _, l := range lines {
@@ -178,8 +180,19 @@ func renderDigestSlack(d *store.Digest, lines []digestLine, note string) string 
 	return strings.TrimRight(b.String(), "\n")
 }
 
+// discordMessage is the body a Discord webhook takes.
+type discordMessage struct {
+	Content         string          `json:"content"`
+	AllowedMentions discordMentions `json:"allowed_mentions"`
+}
+
+type discordMentions struct {
+	Parse []string `json:"parse"`
+}
+
 // renderDigestDiscord is the message in Discord's Markdown, within what one
-// webhook message may hold: lines that do not fit are counted instead.
+// webhook message may hold, counted in characters as Discord counts: lines
+// that do not fit are counted instead.
 func renderDigestDiscord(d *store.Digest, lines []digestLine, note string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "**%s**", discordEscape(d.Name))
@@ -195,22 +208,30 @@ func renderDigestDiscord(d *store.Digest, lines []digestLine, note string) strin
 	if note != "" {
 		tail = "_" + discordEscape(note) + "_\n"
 	}
+	used := utf8.RuneCountInString(b.String()) + utf8.RuneCountInString(tail)
 	for i, l := range lines {
 		line := fmt.Sprintf("• [%s#%d](%s) %s\n", discordEscape(l.Event.Repository), l.Event.Number, l.Event.URL, discordEscape(l.Text))
+		// Room for the count is kept while a line could still follow.
 		more := fmt.Sprintf("…and %d more; see the run.\n", len(lines)-i)
-		if b.Len()+len(line)+len(tail)+len(more) > maxDiscordContent {
+		reserve := utf8.RuneCountInString(more)
+		if i == len(lines)-1 {
+			reserve = 0
+		}
+		if used+utf8.RuneCountInString(line)+reserve > maxDiscordContent {
 			b.WriteString(more)
 			break
 		}
 		b.WriteString(line)
+		used += utf8.RuneCountInString(line)
 	}
 	b.WriteString(tail)
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// discordEscape keeps text from being read as Markdown or as a mention.
+// discordEscape keeps text from being read as Markdown. The backslash goes
+// first, so an escape the model wrote stays an escaped character.
 func discordEscape(s string) string {
-	return strings.NewReplacer("*", "\\*", "_", "\\_", "`", "\\`", "~", "\\~", "|", "\\|", ">", "\\>", "[", "\\[", "]", "\\]", "@", "@\u200b").Replace(s)
+	return strings.NewReplacer("\\", "\\\\", "*", "\\*", "_", "\\_", "`", "\\`", "~", "\\~", "|", "\\|", ">", "\\>", "[", "\\[", "]", "\\]").Replace(s)
 }
 
 // slackEscape keeps text from being read as mrkdwn control characters.

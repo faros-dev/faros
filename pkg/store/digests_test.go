@@ -54,7 +54,7 @@ func TestDigests(t *testing.T) {
 	}
 	later := time.Now().Add(time.Hour)
 	cursor := time.Now().Truncate(time.Second)
-	if err := s.SetDigestLooked(ctx, d.ID, &later, &cursor, "GitHub rate limited the token"); err != nil {
+	if err := s.SetDigestLooked(ctx, d.ID, &later, &cursor, "GitHub rate limited the token", ""); err != nil {
 		t.Fatal(err)
 	}
 	d, _ = s.GetDigest(ctx, f.org.ID, d.ID)
@@ -88,7 +88,7 @@ func TestDigests(t *testing.T) {
 	if err != nil || len(superseded) != 1 || superseded[0].ID != run.ID {
 		t.Fatalf("second run: superseded %+v, %v", superseded, err)
 	}
-	if err := s.SetDigestLooked(ctx, d.ID, &next, nil, ""); err != nil {
+	if err := s.SetDigestLooked(ctx, d.ID, &next, nil, "", "run queued"); err != nil {
 		t.Fatal(err)
 	}
 	if due, _ := s.ClaimDueDigests(ctx, time.Minute, 10); len(due) != 0 {
@@ -210,6 +210,18 @@ func TestDigestRunsNeedANewRunner(t *testing.T) {
 		}
 	}
 	seen("v0.0.15")
+	// A runner that reports nonsense neither breaks dispatch nor fits.
+	_, token2, err := s.CreateRunner(ctx, f.org.ID, "odd", nil, 1, false, nil, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	odd, _, _, err := s.RegisterRunner(ctx, token2, "host", "v99999999999.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RunnerSeen(ctx, odd.ID, "host", "v99999999999.0.0", nil); err != nil {
+		t.Fatal(err)
+	}
 
 	// A look outside the schedule is claimed once; a second claim waits.
 	if ok, err := s.ClaimDigest(ctx, d.ID, time.Minute); err != nil || !ok {
@@ -218,13 +230,31 @@ func TestDigestRunsNeedANewRunner(t *testing.T) {
 	if ok, _ := s.ClaimDigest(ctx, d.ID, time.Minute); ok {
 		t.Error("claimed twice within the lease")
 	}
+	// Recording the look's outcome releases the claim.
+	later := time.Now().Add(time.Hour)
+	if err := s.SetDigestLooked(ctx, d.ID, &later, nil, "", "nothing new to say"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetDigest(ctx, f.org.ID, d.ID); got.LookedAt == nil || got.LastOutcome != "nothing new to say" {
+		t.Errorf("after a look: %+v", got)
+	}
+	if ok, err := s.ClaimDigest(ctx, d.ID, time.Minute); err != nil || !ok {
+		t.Fatalf("claim after the look was recorded = %t, %v", ok, err)
+	}
+	if err := s.SetDigestLooked(ctx, d.ID, &later, nil, "", "run queued"); err != nil {
+		t.Fatal(err)
+	}
 
 	run, _, _, err := s.QueueRun(ctx, NewRun{Kind: KindDigest, OrgID: f.org.ID, DigestID: &d.ID, Trigger: TriggerManual, Harness: "claude-code", Prompt: "p"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A run in flight keeps the digest from being looked at again.
+	if ok, _ := s.ClaimDigest(ctx, d.ID, time.Minute); ok {
+		t.Error("claimed while a run is queued")
+	}
 	// A runner from before digests existed would fail the run; it waits.
-	if claimed, err := s.ClaimRun(ctx, []string{r.ID}); err != nil || claimed != nil {
+	if claimed, err := s.ClaimRun(ctx, []string{r.ID, odd.ID}); err != nil || claimed != nil {
 		t.Fatalf("an old runner took a digest run: %+v, %v", claimed, err)
 	}
 	waiting, _ := s.GetRun(ctx, f.org.ID, run.ID)

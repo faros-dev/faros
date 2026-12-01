@@ -137,6 +137,10 @@ message Digest {
   string last_error = 10;
   google.protobuf.Timestamp created_at = 11;
   google.protobuf.Timestamp updated_at = 12;
+  // When the digest was last looked at, and what came of it: a run queued,
+  // nothing new to say, or the problem.
+  google.protobuf.Timestamp looked_at = 13;
+  string last_outcome = 14;
 }
 
 // Something a digest said or is reminding about.

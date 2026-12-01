@@ -62,10 +62,16 @@ func formatForWebhook(webhookURL, format string) error {
 		return nil
 	}
 	host := strings.ToLower(u.Hostname())
+	discord := host == "discord.com" || host == "discordapp.com" || strings.HasSuffix(host, ".discord.com") || strings.HasSuffix(host, ".discordapp.com")
+	// Discord also offers a Slack-compatible endpoint, the webhook URL with
+	// "/slack" appended, which takes the Slack shape.
+	slackCompatible := strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/slack")
 	switch {
 	case host == "hooks.slack.com" && format != store.FormatSlack:
 		return invalid("a Slack incoming webhook takes the Slack format; pick it under Format")
-	case (host == "discord.com" || host == "discordapp.com" || strings.HasSuffix(host, ".discord.com")) && format != store.FormatDiscord:
+	case discord && slackCompatible && format != store.FormatSlack:
+		return invalid("a Discord webhook URL ending in /slack takes the Slack format; pick it under Format, or drop the /slack and pick Discord")
+	case discord && !slackCompatible && format != store.FormatDiscord:
 		return invalid("a Discord webhook takes the Discord format; pick it under Format")
 	}
 	return nil
@@ -96,6 +102,7 @@ func digestPB(d *store.Digest, full bool) *reagentv1.Digest {
 		Id: d.ID, Spec: spec, ConnectionName: d.ConnectionName, ConnectionLogin: d.ConnectionLogin,
 		HasWebhookSecret: len(d.EncWebhookSecret) > 0, CursorAt: ts(d.CursorAt), NextDueAt: tsPtr(d.NextDueAt),
 		LastRunId: deref(d.LastRunID), LastSentAt: tsPtr(d.LastSentAt), LastError: d.LastError,
+		LookedAt: tsPtr(d.LookedAt), LastOutcome: d.LastOutcome,
 		CreatedAt: ts(d.CreatedAt), UpdatedAt: ts(d.UpdatedAt),
 	}
 }
@@ -434,7 +441,9 @@ func (x *digestService) RunDigest(ctx context.Context, req *reagentv1.RunDigestR
 	}
 	by := currentUser(ctx).Login
 	go func() {
-		ctx, cancel := context.WithTimeout(store.AsSystem(context.Background()), digestLease)
+		// Detached from the request, which is answered now, but not from the
+		// server: shutting down ends the look like the schedule's.
+		ctx, cancel := context.WithTimeout(store.AsSystem(x.s.baseContext()), digestLease)
 		defer cancel()
 		run, message, err := x.s.lookDigest(ctx, d, store.TriggerManual)
 		switch {

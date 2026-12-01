@@ -62,9 +62,13 @@ type Digest struct {
 	LastRunID        *string
 	LastSentAt       *time.Time
 	LastError        string
-	CreatedBy        *string
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	// LookedAt is when the digest was last looked at and LastOutcome what
+	// came of it: a run queued, nothing new to say, or the problem.
+	LookedAt    *time.Time
+	LastOutcome string
+	CreatedBy   *string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // Location is the digest's time zone, UTC when it cannot be loaded.
@@ -78,7 +82,7 @@ func (d *Digest) Location() *time.Location {
 const digestCols = `d.id, d.org_id, d.connection_id, c.name, c.kind, c.slug, d.name, d.login, d.repositories, d.prompt,
 	d.interval_seconds, d.times, d.weekdays, d.time_zone, d.stale_after_seconds, d.remind_every_seconds,
 	d.webhook_url, d.enc_webhook_secret, d.format, d.enabled, d.cursor_at, d.next_due_at, d.checked_at,
-	d.last_run_id, d.last_sent_at, d.last_error, d.created_by, d.created_at, d.updated_at`
+	d.last_run_id, d.last_sent_at, d.last_error, d.created_by, d.created_at, d.updated_at, d.looked_at, d.last_outcome`
 
 const digestFrom = ` FROM digests d JOIN code_provider_connections c ON c.id=d.connection_id `
 
@@ -89,7 +93,7 @@ func scanDigest(row pgx.Row) (*Digest, error) {
 		&d.Name, &d.Login, &repos, &d.Prompt, &d.IntervalSeconds, &d.Times, &d.Weekdays, &d.TimeZone,
 		&d.StaleAfterSeconds, &d.RemindEverySeconds, &d.WebhookURL, &d.EncWebhookSecret, &d.Format, &d.Enabled,
 		&d.CursorAt, &d.NextDueAt, &d.CheckedAt, &d.LastRunID, &d.LastSentAt, &d.LastError, &d.CreatedBy,
-		&d.CreatedAt, &d.UpdatedAt); err != nil {
+		&d.CreatedAt, &d.UpdatedAt, &d.LookedAt, &d.LastOutcome); err != nil {
 		return nil, mapErr(err)
 	}
 	if len(repos) > 0 {
@@ -249,11 +253,12 @@ func (s *Store) ClaimDigest(ctx context.Context, id string, lease time.Duration)
 }
 
 // SetDigestLooked records the outcome of a look: when the next one is due,
-// how far was read when nothing had to be said (nil keeps the cursor), and
-// what went wrong, if anything.
-func (s *Store) SetDigestLooked(ctx context.Context, id string, nextDue *time.Time, cursor *time.Time, lastError string) error {
+// how far was read when nothing had to be said (nil keeps the cursor), what
+// went wrong, if anything, and in a word what came of it. It also releases
+// the claim on the digest.
+func (s *Store) SetDigestLooked(ctx context.Context, id string, nextDue *time.Time, cursor *time.Time, lastError, outcome string) error {
 	_, err := s.pool.Exec(ctx, `UPDATE digests SET next_due_at=$2, cursor_at=coalesce($3, cursor_at), last_error=$4,
-		checked_at=NULL WHERE id=$1`, id, nextDue, cursor, lastError)
+		looked_at=now(), last_outcome=$5, checked_at=NULL WHERE id=$1`, id, nextDue, cursor, lastError, outcome)
 	return mapErr(err)
 }
 

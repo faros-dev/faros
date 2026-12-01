@@ -738,24 +738,28 @@ func (s *Server) digestAPI(conn *store.Connection) (*gh.API, error) {
 func (s *Server) lookDigest(ctx context.Context, d *store.Digest, trigger string) (*store.Run, string, error) {
 	now := time.Now()
 	next := nextDigestDue(d, now)
-	record := func(cursor *time.Time, problem string) {
-		if err := s.store.SetDigestLooked(context.WithoutCancel(ctx), d.ID, &next, cursor, problem); err != nil {
+	// record keeps the look's outcome on the digest, for the page to show.
+	record := func(cursor *time.Time, problem, outcome string) {
+		if outcome == "" {
+			outcome = problem
+		}
+		if err := s.store.SetDigestLooked(context.WithoutCancel(ctx), d.ID, &next, cursor, problem, outcome); err != nil {
 			s.log.Error("could not record the digest look", "digest", d.ID, "error", err)
 		}
 	}
 	conn, err := s.store.Connection(ctx, d.ConnectionID)
 	if err != nil {
-		record(nil, "the connection is gone")
+		record(nil, "the connection is gone", "")
 		return nil, "the connection is gone", err
 	}
 	api, err := s.digestAPI(conn)
 	if err != nil {
-		record(nil, err.Error())
+		record(nil, err.Error(), "")
 		return nil, err.Error(), err
 	}
 	items, err := s.store.ListDigestItems(ctx, d.ID)
 	if err != nil {
-		record(nil, "the digest's memory could not be read")
+		record(nil, "the digest's memory could not be read", "")
 		return nil, "the digest's memory could not be read", err
 	}
 	look, err := lookAtDigest(ctx, d, api, now, items, s.log.With("digest", d.Name))
@@ -775,7 +779,7 @@ func (s *Server) lookDigest(ctx context.Context, d *store.Digest, trigger string
 				problem = "GitHub rate limited the connection's token; trying again at " + retry.UTC().Format(time.RFC3339)
 			}
 		}
-		record(nil, problem)
+		record(nil, problem, "")
 		return nil, problem, err
 	}
 	bg := context.WithoutCancel(ctx)
@@ -789,7 +793,7 @@ func (s *Server) lookDigest(ctx context.Context, d *store.Digest, trigger string
 		if err := s.store.UpsertDigestItems(bg, look.Memory); err != nil {
 			s.log.Error("could not remember what the digest saw", "digest", d.ID, "error", err)
 		}
-		record(&look.Cursor, "")
+		record(&look.Cursor, "", "nothing new to say")
 		return nil, "nothing new to say", nil
 	}
 	events, err := json.Marshal(look.Events)
@@ -815,7 +819,7 @@ func (s *Server) lookDigest(ctx context.Context, d *store.Digest, trigger string
 	}
 	run, _, superseded, err := s.store.QueueRun(bg, n)
 	if err != nil {
-		record(nil, "the run could not be queued")
+		record(nil, "the run could not be queued", "")
 		return nil, "", err
 	}
 	for _, old := range superseded {
@@ -824,7 +828,7 @@ func (s *Server) lookDigest(ctx context.Context, d *store.Digest, trigger string
 	if err := s.store.SetDigestRun(bg, d.ID, run.ID); err != nil {
 		s.log.Error("could not record the digest's run", "digest", d.ID, "error", err)
 	}
-	record(nil, "")
+	record(nil, "", fmt.Sprintf("run queued with %d event(s)", len(look.Events)))
 	line := fmt.Sprintf("Found %d event(s) in %d repositories", len(look.Events), len(d.Repositories))
 	if look.Dropped > 0 {
 		line += fmt.Sprintf("; the %d oldest were left out", look.Dropped)

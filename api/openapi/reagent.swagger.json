@@ -3708,6 +3708,14 @@
         "updatedAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "lookedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the digest was last looked at, and what came of it: a run queued,\nnothing new to say, or the problem."
+        },
+        "lastOutcome": {
+          "type": "string"
         }
       }
     },

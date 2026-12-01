@@ -389,9 +389,13 @@ type Digest struct {
 	LastRunId  string                 `protobuf:"bytes,8,opt,name=last_run_id,json=lastRunId,proto3" json:"last_run_id,omitempty"`
 	LastSentAt *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=last_sent_at,json=lastSentAt,proto3" json:"last_sent_at,omitempty"`
 	// Why the last look failed; empty when it worked.
-	LastError     string                 `protobuf:"bytes,10,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	LastError string                 `protobuf:"bytes,10,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	// When the digest was last looked at, and what came of it: a run queued,
+	// nothing new to say, or the problem.
+	LookedAt      *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=looked_at,json=lookedAt,proto3" json:"looked_at,omitempty"`
+	LastOutcome   string                 `protobuf:"bytes,14,opt,name=last_outcome,json=lastOutcome,proto3" json:"last_outcome,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -508,6 +512,20 @@ func (x *Digest) GetUpdatedAt() *timestamppb.Timestamp {
 		return x.UpdatedAt
 	}
 	return nil
+}
+
+func (x *Digest) GetLookedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LookedAt
+	}
+	return nil
+}
+
+func (x *Digest) GetLastOutcome() string {
+	if x != nil {
+		return x.LastOutcome
+	}
+	return ""
 }
 
 // Something a digest said or is reminding about.
@@ -1386,7 +1404,7 @@ const file_reagent_v1_digest_proto_rawDesc = "" +
 	"\x0ewebhook_secret\x18\n" +
 	" \x01(\tR\rwebhookSecret\x120\n" +
 	"\x06format\x18\v \x01(\x0e2\x18.reagent.v1.DigestFormatR\x06format\x12\x18\n" +
-	"\aenabled\x18\f \x01(\bR\aenabled\"\xae\x04\n" +
+	"\aenabled\x18\f \x01(\bR\aenabled\"\x8a\x05\n" +
 	"\x06Digest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12*\n" +
 	"\x04spec\x18\x02 \x01(\v2\x16.reagent.v1.DigestSpecR\x04spec\x12'\n" +
@@ -1404,7 +1422,9 @@ const file_reagent_v1_digest_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
-	"updated_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\xa4\x02\n" +
+	"updated_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x127\n" +
+	"\tlooked_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\blookedAt\x12!\n" +
+	"\flast_outcome\x18\x0e \x01(\tR\vlastOutcome\"\xa4\x02\n" +
 	"\n" +
 	"DigestItem\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
@@ -1527,36 +1547,37 @@ var file_reagent_v1_digest_proto_depIdxs = []int32{
 	20, // 6: reagent.v1.Digest.last_sent_at:type_name -> google.protobuf.Timestamp
 	20, // 7: reagent.v1.Digest.created_at:type_name -> google.protobuf.Timestamp
 	20, // 8: reagent.v1.Digest.updated_at:type_name -> google.protobuf.Timestamp
-	20, // 9: reagent.v1.DigestItem.first_seen_at:type_name -> google.protobuf.Timestamp
-	20, // 10: reagent.v1.DigestItem.last_sent_at:type_name -> google.protobuf.Timestamp
-	20, // 11: reagent.v1.DigestDelivery.sent_at:type_name -> google.protobuf.Timestamp
-	4,  // 12: reagent.v1.ListDigestsResponse.digests:type_name -> reagent.v1.Digest
-	3,  // 13: reagent.v1.CreateDigestRequest.spec:type_name -> reagent.v1.DigestSpec
-	3,  // 14: reagent.v1.UpdateDigestRequest.spec:type_name -> reagent.v1.DigestSpec
-	21, // 15: reagent.v1.RunDigestResponse.run:type_name -> reagent.v1.Run
-	5,  // 16: reagent.v1.ListDigestItemsResponse.items:type_name -> reagent.v1.DigestItem
-	6,  // 17: reagent.v1.ListDigestDeliveriesResponse.deliveries:type_name -> reagent.v1.DigestDelivery
-	7,  // 18: reagent.v1.DigestService.ListDigests:input_type -> reagent.v1.ListDigestsRequest
-	9,  // 19: reagent.v1.DigestService.GetDigest:input_type -> reagent.v1.GetDigestRequest
-	10, // 20: reagent.v1.DigestService.CreateDigest:input_type -> reagent.v1.CreateDigestRequest
-	11, // 21: reagent.v1.DigestService.UpdateDigest:input_type -> reagent.v1.UpdateDigestRequest
-	12, // 22: reagent.v1.DigestService.DeleteDigest:input_type -> reagent.v1.DeleteDigestRequest
-	14, // 23: reagent.v1.DigestService.RunDigest:input_type -> reagent.v1.RunDigestRequest
-	16, // 24: reagent.v1.DigestService.ListDigestItems:input_type -> reagent.v1.ListDigestItemsRequest
-	18, // 25: reagent.v1.DigestService.ListDigestDeliveries:input_type -> reagent.v1.ListDigestDeliveriesRequest
-	8,  // 26: reagent.v1.DigestService.ListDigests:output_type -> reagent.v1.ListDigestsResponse
-	4,  // 27: reagent.v1.DigestService.GetDigest:output_type -> reagent.v1.Digest
-	4,  // 28: reagent.v1.DigestService.CreateDigest:output_type -> reagent.v1.Digest
-	4,  // 29: reagent.v1.DigestService.UpdateDigest:output_type -> reagent.v1.Digest
-	13, // 30: reagent.v1.DigestService.DeleteDigest:output_type -> reagent.v1.DeleteDigestResponse
-	15, // 31: reagent.v1.DigestService.RunDigest:output_type -> reagent.v1.RunDigestResponse
-	17, // 32: reagent.v1.DigestService.ListDigestItems:output_type -> reagent.v1.ListDigestItemsResponse
-	19, // 33: reagent.v1.DigestService.ListDigestDeliveries:output_type -> reagent.v1.ListDigestDeliveriesResponse
-	26, // [26:34] is the sub-list for method output_type
-	18, // [18:26] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	20, // 9: reagent.v1.Digest.looked_at:type_name -> google.protobuf.Timestamp
+	20, // 10: reagent.v1.DigestItem.first_seen_at:type_name -> google.protobuf.Timestamp
+	20, // 11: reagent.v1.DigestItem.last_sent_at:type_name -> google.protobuf.Timestamp
+	20, // 12: reagent.v1.DigestDelivery.sent_at:type_name -> google.protobuf.Timestamp
+	4,  // 13: reagent.v1.ListDigestsResponse.digests:type_name -> reagent.v1.Digest
+	3,  // 14: reagent.v1.CreateDigestRequest.spec:type_name -> reagent.v1.DigestSpec
+	3,  // 15: reagent.v1.UpdateDigestRequest.spec:type_name -> reagent.v1.DigestSpec
+	21, // 16: reagent.v1.RunDigestResponse.run:type_name -> reagent.v1.Run
+	5,  // 17: reagent.v1.ListDigestItemsResponse.items:type_name -> reagent.v1.DigestItem
+	6,  // 18: reagent.v1.ListDigestDeliveriesResponse.deliveries:type_name -> reagent.v1.DigestDelivery
+	7,  // 19: reagent.v1.DigestService.ListDigests:input_type -> reagent.v1.ListDigestsRequest
+	9,  // 20: reagent.v1.DigestService.GetDigest:input_type -> reagent.v1.GetDigestRequest
+	10, // 21: reagent.v1.DigestService.CreateDigest:input_type -> reagent.v1.CreateDigestRequest
+	11, // 22: reagent.v1.DigestService.UpdateDigest:input_type -> reagent.v1.UpdateDigestRequest
+	12, // 23: reagent.v1.DigestService.DeleteDigest:input_type -> reagent.v1.DeleteDigestRequest
+	14, // 24: reagent.v1.DigestService.RunDigest:input_type -> reagent.v1.RunDigestRequest
+	16, // 25: reagent.v1.DigestService.ListDigestItems:input_type -> reagent.v1.ListDigestItemsRequest
+	18, // 26: reagent.v1.DigestService.ListDigestDeliveries:input_type -> reagent.v1.ListDigestDeliveriesRequest
+	8,  // 27: reagent.v1.DigestService.ListDigests:output_type -> reagent.v1.ListDigestsResponse
+	4,  // 28: reagent.v1.DigestService.GetDigest:output_type -> reagent.v1.Digest
+	4,  // 29: reagent.v1.DigestService.CreateDigest:output_type -> reagent.v1.Digest
+	4,  // 30: reagent.v1.DigestService.UpdateDigest:output_type -> reagent.v1.Digest
+	13, // 31: reagent.v1.DigestService.DeleteDigest:output_type -> reagent.v1.DeleteDigestResponse
+	15, // 32: reagent.v1.DigestService.RunDigest:output_type -> reagent.v1.RunDigestResponse
+	17, // 33: reagent.v1.DigestService.ListDigestItems:output_type -> reagent.v1.ListDigestItemsResponse
+	19, // 34: reagent.v1.DigestService.ListDigestDeliveries:output_type -> reagent.v1.ListDigestDeliveriesResponse
+	27, // [27:35] is the sub-list for method output_type
+	19, // [19:27] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_reagent_v1_digest_proto_init() }

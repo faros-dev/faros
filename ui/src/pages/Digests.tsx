@@ -586,7 +586,11 @@ export function Digests() {
                           {d.spec?.webhookUrl ? ` · ${FORMAT_LABEL[d.spec.format ?? ""] ?? "JSON"} webhook` : " · shown here only"}
                         </span>
                       </span>
-                      {d.lastError && <div className="status-detail status-detail-failed">{d.lastError}</div>}
+                      {d.lookedAt && (
+                        <div className={`status-detail${d.lastError ? " status-detail-failed" : ""}`}>
+                          Last look {timeAgo(d.lookedAt)}: {d.lastOutcome || d.lastError || "done"}
+                        </div>
+                      )}
                     </th>
                     <td>
                       {repos.length} {repos.length === 1 ? "repository" : "repositories"}

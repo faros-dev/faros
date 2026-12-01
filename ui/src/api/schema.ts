@@ -627,6 +627,13 @@ export interface V1Digest {
   createdAt?: string;
   /** @format date-time */
   updatedAt?: string;
+  /**
+   * When the digest was last looked at, and what came of it: a run queued,
+   * nothing new to say, or the problem.
+   * @format date-time
+   */
+  lookedAt?: string;
+  lastOutcome?: string;
 }
 
 export interface V1DigestDelivery {
