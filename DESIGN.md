@@ -461,8 +461,8 @@ reviews before writing any configuration.
 5. The runner clones, checks out the head, runs the harness and streams events.
 6. The control plane validates the findings against the diff, posts one review
    with inline comments, and completes the check run.
-7. A reply to one of the review's comments creates a follow-up run with the
-   thread as context; see Follow-ups.
+7. A reply to one of the review's comments that mentions the reviewer
+   creates a follow-up run with the thread as context; see Follow-ups.
 
 Fork PRs do not run automatically. A member comments `/review` to approve a
 specific head SHA.
@@ -476,7 +476,8 @@ the thread, checks the code as it is now, and answers in the thread.
 - **What counts as a reply to the reviewer.** A comment on a line whose
   `in_reply_to_id` names a comment that came with a review a run posted, and
   that mentions the reviewer (the app's slug, or the account's login)
-  anywhere in its text. People reply in the reviewer's threads to each other
+  anywhere in its own words: quoted lines and code are not looked at. People
+  reply in the reviewer's threads to each other
   too; a reply without the mention is left alone, whoever it begins by
   addressing. Only a mention makes the server read the first comment from
   GitHub and look its review up among the runs' `review_url`s, so no comment

@@ -40,19 +40,25 @@ func TestAddressedElsewhere(t *testing.T) {
 
 func TestMentionedIn(t *testing.T) {
 	for body, want := range map[string]bool{
-		"@review-bot are you sure?":              true,
-		"are you sure, @Review-Bot?":             true,
-		"I think @review-bot is wrong here":      true,
-		"(@review-bot)":                          true,
-		"@review-bot[bot] look again":            true,
-		"@bob what do you think? cc @review-bot": true,
-		"this is handled in run()":               false,
-		"@bob what do you think?":                false,
-		"@review-bot-two look at this":           false,
-		"@review-bot/team can someone confirm?":  false,
-		"mail me at alice@review-bot.example":    false,
-		"review-bot is wrong":                    false,
-		"":                                       false,
+		"@review-bot are you sure?":                                     true,
+		"are you sure, @Review-Bot?":                                    true,
+		"I think @review-bot is wrong here":                             true,
+		"(@review-bot)":                                                 true,
+		"@review-bot[bot] look again":                                   true,
+		"@bob what do you think? cc @review-bot":                        true,
+		"> @bob said so\n\n@review-bot is that right?":                  true,
+		"@review-bot's comment is wrong":                                true,
+		"> @review-bot is this still a problem?\n\n@bob yes, see above": false,
+		"see `@review-bot` in the docs":                                 false,
+		"```\n@review-bot\n```\nlooks fine to me":                       false,
+		"```go\n// @review-bot\nx := 1":                                 false,
+		"this is handled in run()":                                      false,
+		"@bob what do you think?":                                       false,
+		"@review-bot-two look at this":                                  false,
+		"@review-bot/team can someone confirm?":                         false,
+		"mail me at alice@review-bot.example":                           false,
+		"review-bot is wrong":                                           false,
+		"":                                                              false,
 	} {
 		if got := mentionedIn(body, "review-bot"); got != want {
 			t.Errorf("mentionedIn(%q) = %v, want %v", body, got, want)

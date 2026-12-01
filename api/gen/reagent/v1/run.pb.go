@@ -159,7 +159,7 @@ const (
 	Run_TRIGGER_MANUAL Run_Trigger = 2
 	Run_TRIGGER_RETRY  Run_Trigger = 3
 	// Asked for in a comment on the pull request: "/review", or for a
-	// follow-up a reply to one of the reviewer's comments.
+	// follow-up a comment that mentions the reviewer.
 	Run_TRIGGER_COMMENT Run_Trigger = 4
 )
 
@@ -215,8 +215,9 @@ const (
 	// A review of the pull request.
 	Run_KIND_REVIEW Run_Kind = 1
 	// The reviewer's answer to something said to it on a pull request: a
-	// reply in the thread of one of its comments, or a comment that mentions
-	// it. It has no findings: summary holds the answer and review_url links
+	// reply in the thread of one of its comments, or a comment on the
+	// conversation, either mentioning it. It has no findings: summary holds
+	// the answer and review_url links
 	// to it. When the answer was to open a pull request, that pull request
 	// is owned_pull_request_id.
 	Run_KIND_FOLLOW_UP Run_Kind = 2

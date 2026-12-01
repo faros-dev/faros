@@ -245,8 +245,8 @@ ordinary GitHub account instead:
 GitHub sends no webhooks for these repositories, so nothing is reviewed on its
 own. A review starts when one of the named people comments `/review` or
 `@<account> review` on a pull request, or from **Review a pull request** on
-the Runs page. The same people can reply to the reviewer's comments to
-[ask about them](#ask-the-reviewer-about-one-of-its-comments). Reviews are posted as the account, without a status check,
+the Runs page. The same people can reply to the reviewer's comments, mentioning the
+account, to [ask about them](#ask-the-reviewer-about-one-of-its-comments). Reviews are posted as the account, without a status check,
 since only apps can set one.
 
 Comments are read once a minute unless the account's **Edit** form says
@@ -288,12 +288,12 @@ The reviewer answers in the same thread. It checks out the pull request as it
 is now, reads the whole thread and checks before it answers: it withdraws a
 comment that turns out to be wrong, confirms a fix or says what is left, and
 explains or shows the code when asked how. On a runner with deep dive switched
-on it can also build and run things to settle the question. Reply again to go
-on; each answer sees everything said before it.
+on it can also build and run things to settle the question. Reply again,
+mentioning it, to go on; each answer sees everything said before it.
 
 - Only a reply that mentions the reviewer is for it; the mention can be
-  anywhere in the reply (`I think @reagent-dev is wrong here`). Replies between
-  people in its thread are left alone.
+  anywhere in the reply (`I think @reagent-dev is wrong here`), but not in a
+  quoted line or in code. Replies between people in its thread are left alone.
 - The same people who can ask for a review can ask: those with write access
   to the repository, or with a GitHub account, the logins named on it. Replies
   from anyone else are part of what the reviewer reads but do not start it.

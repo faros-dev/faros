@@ -140,12 +140,12 @@ inline comment and a status check. Not yet seen: a review started by a
 ## 6a. Follow-ups
 
 Saying something to the reviewer makes it answer: a reply in the thread of
-one of its comments, or a comment on the conversation that starts by
-mentioning it. Written and tested against a fake GitHub and a fake harness
+one of its comments that mentions it, or a comment on the conversation that
+starts by mentioning it. Written and tested against a fake GitHub and a fake harness
 (webhook and polling, the queue, the runner, posting). Nothing of it has run
 against real GitHub or a real model yet.
 
-- [~] A reply in the thread of a reviewer's comment queues a follow-up run (kind `follow_up`), from write access with an app or the connection's list with a GitHub user
+- [~] A reply in the thread of a reviewer's comment, mentioning it, queues a follow-up run (kind `follow_up`), from write access with an app or the connection's list with a GitHub user
 - [~] A comment on the conversation that starts with a mention of the reviewer does the same, answered there
 - [~] The thread is recognised as the reviewer's through the review a run posted, without stored comment IDs
 - [~] Follow-up prompt with a fixed frame: thread, diff hunk, what changed since the reviewed commit

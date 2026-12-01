@@ -90,17 +90,42 @@ func mentionsReviewer(body, reviewer string) bool {
 	return reviewer != "" && strings.EqualFold(leadingMention(body), reviewer)
 }
 
-// mentionedIn reports whether a comment mentions the reviewer anywhere. In the
-// reviewer's own thread that is enough to address it: people reply there to
-// each other too, and tag the reviewer when they want it to speak, wherever
-// in the sentence that falls. "@reviewer-two" and "@reviewer/team" name
+// mentionsRE finds every mention in a text: the name, and the team when it
+// names one ("@org/team").
+var mentionsRE = regexp.MustCompile(`(?:^|[^A-Za-z0-9-])@([A-Za-z0-9][A-Za-z0-9-]*)(/[A-Za-z0-9._-]+)?`)
+
+// What a comment repeats rather than says: lines quoted from an earlier
+// comment, fenced code blocks and code spans.
+var (
+	fencedCodeRE = regexp.MustCompile("(?s)```.*?(?:```|$)")
+	codeSpanRE   = regexp.MustCompile("`[^`\n]*`")
+	quotedLineRE = regexp.MustCompile(`(?m)^[ \t]*>.*$`)
+)
+
+// prose is a comment in its own words: without the lines it quotes from an
+// earlier comment and without code, which say what someone else wrote.
+func prose(body string) string {
+	body = fencedCodeRE.ReplaceAllString(body, " ")
+	body = codeSpanRE.ReplaceAllString(body, " ")
+	return quotedLineRE.ReplaceAllString(body, " ")
+}
+
+// mentionedIn reports whether a comment mentions the reviewer anywhere in its
+// own words. In the reviewer's thread that is enough to address it: people
+// reply there to each other too, and tag the reviewer when they want it to
+// speak, wherever in the sentence that falls. A mention in a quoted line or
+// in code is someone else's. "@reviewer-two" and "@reviewer/team" name
 // someone else; "@reviewer[bot]" is still the reviewer.
 func mentionedIn(body, reviewer string) bool {
 	if reviewer == "" {
 		return false
 	}
-	re := regexp.MustCompile(`(?i)(^|[^A-Za-z0-9-])@` + regexp.QuoteMeta(reviewer) + `($|[^A-Za-z0-9-/])`)
-	return re.MatchString(body)
+	for _, m := range mentionsRE.FindAllStringSubmatch(prose(body), -1) {
+		if m[2] == "" && strings.EqualFold(m[1], reviewer) {
+			return true
+		}
+	}
+	return false
 }
 
 // said is a comment on a pull request that is not a review command.
@@ -157,17 +182,19 @@ func (s *Server) queueSaid(ctx context.Context, t *store.RepositoryTarget, in sa
 		return ignore(false, "comments written by a bot are not answered")
 	}
 	reviewer := t.Connection.Slug
-	// On the conversation the mention comes first, as a command does. In a
-	// thread the reviewer is already party to the exchange, so a mention
-	// anywhere in the reply addresses it.
-	mentioned := mentionsReviewer(c.Body, reviewer)
-	if in.OnLine && c.InReplyToID != 0 {
-		mentioned = mentionedIn(c.Body, reviewer)
-	}
-
 	owned, err := s.store.OwnedPullRequestByNumber(ctx, t.Repository.ID, int32(number))
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return false, "", "", err
+	}
+	// On the conversation the mention comes first, as a command does. In the
+	// thread of one of its review comments the reviewer is already party to
+	// the exchange, so a mention anywhere in the reply addresses it. On a
+	// line of a pull request of its own every remark is for it unless the
+	// remark begins by addressing someone else; feedback in ownedpr.go reads
+	// those comments by the same rule, and the two must agree.
+	mentioned := mentionsReviewer(c.Body, reviewer)
+	if owned == nil && in.OnLine && c.InReplyToID != 0 {
+		mentioned = mentionedIn(c.Body, reviewer)
 	}
 	switch {
 	case owned != nil && !in.OnLine && !mentioned:
