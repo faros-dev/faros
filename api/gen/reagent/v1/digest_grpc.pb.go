@@ -51,9 +51,10 @@ type DigestServiceClient interface {
 	// Removes a digest with its runs, what it remembers and its deliveries.
 	// Admins only.
 	DeleteDigest(ctx context.Context, in *DeleteDigestRequest, opts ...grpc.CallOption) (*DeleteDigestResponse, error)
-	// Looks now, outside the schedule. When there is something to say, a run
-	// is queued and returned; otherwise the response says that nothing was
-	// found. Admins only.
+	// Looks now, outside the schedule. The look runs in the background, since
+	// reading every repository can take a while: the response says it
+	// started, and a run appears when there is something to say. Refused
+	// while a look or a run of this digest is in progress. Admins only.
 	RunDigest(ctx context.Context, in *RunDigestRequest, opts ...grpc.CallOption) (*RunDigestResponse, error)
 	// What the digest has said and is still reminding about.
 	ListDigestItems(ctx context.Context, in *ListDigestItemsRequest, opts ...grpc.CallOption) (*ListDigestItemsResponse, error)
@@ -171,9 +172,10 @@ type DigestServiceServer interface {
 	// Removes a digest with its runs, what it remembers and its deliveries.
 	// Admins only.
 	DeleteDigest(context.Context, *DeleteDigestRequest) (*DeleteDigestResponse, error)
-	// Looks now, outside the schedule. When there is something to say, a run
-	// is queued and returned; otherwise the response says that nothing was
-	// found. Admins only.
+	// Looks now, outside the schedule. The look runs in the background, since
+	// reading every repository can take a while: the response says it
+	// started, and a run appears when there is something to say. Refused
+	// while a look or a run of this digest is in progress. Admins only.
 	RunDigest(context.Context, *RunDigestRequest) (*RunDigestResponse, error)
 	// What the digest has said and is still reminding about.
 	ListDigestItems(context.Context, *ListDigestItemsRequest) (*ListDigestItemsResponse, error)

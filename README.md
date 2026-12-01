@@ -156,8 +156,8 @@ once; what is still waiting on you, or still unreviewed, is said again once
 a day.
 
 The message is written by the reviewer on one of your runners, from your
-prompt, and sent to a webhook as signed JSON or in the shape Slack and
-Mattermost incoming webhooks take. Without a webhook it is shown on the
+prompt, and sent to a webhook as signed JSON, in the shape Slack and
+Mattermost incoming webhooks take, or as a Discord message. Without a webhook it is shown on the
 Digests page and under Runs. A webhook must be an https address on the
 public internet; start the server with `--webhook-allow-private` to send to
 a relay on your own network.

@@ -1066,18 +1066,21 @@ func (a *app) digestCmd() *cobra.Command {
 			RunE: func(cmd *cobra.Command, _ []string) error {
 				return digests(cmd, func(_ context.Context, _ string, _ reagentv1.DigestServiceClient, list []*reagentv1.Digest) error {
 					return a.print(&reagentv1.ListDigestsResponse{Digests: list}, func(w *tabwriter.Writer) {
-						fmt.Fprintln(w, "NAME\tLOGIN\tREPOSITORIES\tENABLED\tNEXT\tLAST SENT\tPROBLEM\tID")
+						fmt.Fprintln(w, "NAME\tLOGIN\tREPOSITORIES\tENABLED\tNEXT\tLAST LOOK\tOUTCOME\tLAST SENT\tID")
 						for _, d := range list {
 							spec := d.GetSpec()
-							next, last := "-", "never"
+							next, looked, last := "-", "never", "never"
 							if d.GetNextDueAt() != nil {
 								next = d.GetNextDueAt().AsTime().Local().Format(time.RFC3339)
+							}
+							if d.GetLookedAt() != nil {
+								looked = d.GetLookedAt().AsTime().Local().Format(time.RFC3339)
 							}
 							if d.GetLastSentAt() != nil {
 								last = d.GetLastSentAt().AsTime().Local().Format(time.RFC3339)
 							}
-							fmt.Fprintf(w, "%s\t%s\t%d\t%t\t%s\t%s\t%s\t%s\n", spec.GetName(), spec.GetLogin(), len(spec.GetRepositories()),
-								spec.GetEnabled(), next, last, orDash(d.GetLastError()), d.GetId())
+							fmt.Fprintf(w, "%s\t%s\t%d\t%t\t%s\t%s\t%s\t%s\t%s\n", spec.GetName(), spec.GetLogin(), len(spec.GetRepositories()),
+								spec.GetEnabled(), next, looked, orDash(d.GetLastOutcome()), last, d.GetId())
 						}
 					})
 				})
@@ -1098,11 +1101,8 @@ func (a *app) digestCmd() *cobra.Command {
 						return err
 					}
 					return a.print(resp, func(w *tabwriter.Writer) {
-						if run := resp.GetRun(); run != nil {
-							fmt.Fprintf(w, "Queued run %s for digest %s.\n", run.GetId(), d.GetSpec().GetName())
-							return
-						}
 						fmt.Fprintf(w, "Digest %s: %s.\n", d.GetSpec().GetName(), resp.GetMessage())
+						fmt.Fprintln(w, "`reagent digest list` shows what came of it.")
 					})
 				})
 			},

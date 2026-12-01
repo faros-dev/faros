@@ -129,6 +129,17 @@ type Server struct {
 	ownedWake chan struct{}
 	// webhookState is the client digests are delivered with.
 	webhookState
+	// base is the context the server runs under; work that outlives a
+	// request hangs off it, so shutting down ends it. Nil in tests.
+	base context.Context
+}
+
+// baseContext is the context for work detached from a request.
+func (s *Server) baseContext() context.Context {
+	if s.base == nil {
+		return context.Background()
+	}
+	return s.base
 }
 
 // Run starts the server and blocks until ctx is cancelled or it fails.
@@ -150,7 +161,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 	}
 
 	s := &Server{
-		cfg: cfg, store: st, tunnels: newTunnelRegistry(), log: log,
+		cfg: cfg, store: st, tunnels: newTunnelRegistry(), log: log, base: ctx,
 		runs: newRunTracker(), dispatchWake: make(chan struct{}, 1), ownedWake: make(chan struct{}, 1),
 	}
 

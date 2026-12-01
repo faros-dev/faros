@@ -487,10 +487,15 @@ func (p *providerService) ListRunners(ctx context.Context, req *reagentv1.ListRu
 	if err != nil {
 		return nil, err
 	}
+	active, err := p.s.store.ActiveRunCounts(ctx, org.ID)
+	if err != nil {
+		return nil, err
+	}
 	resp := &reagentv1.ListRunnersResponse{ServerVersion: version.Version, UpgradeCommand: p.s.runnerUpgradeCommand()}
 	for _, r := range runners {
 		pb := runnerPB(r)
 		pb.UpgradeAvailable = olderVersion(r.Version, version.Version)
+		pb.ActiveRuns = active[r.ID]
 		resp.Runners = append(resp.Runners, pb)
 	}
 	return resp, nil

@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/railgrid/reagent/pkg/version"
@@ -70,27 +69,9 @@ func (s *Server) runnerUpgradeCommand() string {
 	return install + " && ~/.local/bin/reagent runner restart"
 }
 
-var releaseRE = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)`)
-
 // olderVersion reports whether a runner's version is a release older than
-// the server's. Only the release numbers count: a build a few commits past a
-// tag, or with local changes, is as new as that tag. A version that is not a
-// release, such as "dev", is never called older, and neither is anything when
-// the server itself is not a release.
-func olderVersion(runner, server string) bool {
-	r, s := releaseRE.FindStringSubmatch(runner), releaseRE.FindStringSubmatch(server)
-	if r == nil || s == nil {
-		return false
-	}
-	for i := 1; i <= 3; i++ {
-		a, _ := strconv.Atoi(r[i])
-		b, _ := strconv.Atoi(s[i])
-		if a != b {
-			return a < b
-		}
-	}
-	return false
-}
+// the server's; see version.Older.
+func olderVersion(runner, server string) bool { return version.Older(runner, server) }
 
 func (s *Server) handleInstallScript(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")

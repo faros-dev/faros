@@ -60,6 +60,27 @@ func (s *Store) ListRunners(ctx context.Context, orgID string) ([]*Runner, error
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (*Runner, error) { return scanRunner(row) })
 }
 
+// ActiveRunCounts is how many runs are in progress on each of an org's
+// runners, by runner ID; runners with none are absent.
+func (s *Store) ActiveRunCounts(ctx context.Context, orgID string) (map[string]int32, error) {
+	rows, err := s.pool.Query(ctx, `SELECT runner_id, count(*) FROM runs
+		WHERE org_id=$1 AND status='running' AND runner_id IS NOT NULL GROUP BY runner_id`, orgID)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	defer rows.Close()
+	counts := map[string]int32{}
+	for rows.Next() {
+		var id string
+		var n int32
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		counts[id] = n
+	}
+	return counts, rows.Err()
+}
+
 // GetRunner returns one runner of an org.
 func (s *Store) GetRunner(ctx context.Context, orgID, id string) (*Runner, error) {
 	return scanRunner(s.pool.QueryRow(ctx, `SELECT `+runnerCols+` FROM runners WHERE org_id=$1 AND id=$2`, orgID, id))

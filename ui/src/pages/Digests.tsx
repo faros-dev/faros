@@ -17,6 +17,11 @@ const INTERVALS = [
   { hours: 24, label: "Every day" },
 ];
 const DAY = 24 * 3600;
+const FORMAT_LABEL: Record<string, string> = {
+  DIGEST_FORMAT_JSON: "JSON",
+  DIGEST_FORMAT_SLACK: "Slack",
+  DIGEST_FORMAT_DISCORD: "Discord",
+};
 
 /** What a new digest starts with: a prompt that works as it is and shows what can be said. */
 const DEFAULT_PROMPT = `Tell me what needs me, one line each, most urgent first.
@@ -125,7 +130,9 @@ function DigestForm({
   const [remindHours, setRemindHours] = useState(spec?.remindEverySeconds ? spec.remindEverySeconds / 3600 : 24);
   const [webhookUrl, setWebhookUrl] = useState(spec?.webhookUrl ?? "");
   const [webhookSecret, setWebhookSecret] = useState("");
-  const [format, setFormat] = useState<DigestFormat>(spec?.format === "DIGEST_FORMAT_SLACK" ? "DIGEST_FORMAT_SLACK" : "DIGEST_FORMAT_JSON");
+  const [format, setFormat] = useState<DigestFormat>(
+    spec?.format === "DIGEST_FORMAT_SLACK" || spec?.format === "DIGEST_FORMAT_DISCORD" ? spec.format : "DIGEST_FORMAT_JSON",
+  );
   const [enabled, setEnabled] = useState(spec?.enabled ?? true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -295,7 +302,7 @@ function DigestForm({
           type="url"
           value={webhookUrl}
           onChange={(e) => setWebhookUrl(e.target.value)}
-          placeholder="https://hooks.slack.com/services/…"
+          placeholder="https://hooks.slack.com/services/… or https://discord.com/api/webhooks/…"
           autoCapitalize="none"
           spellCheck={false}
         />
@@ -313,6 +320,12 @@ function DigestForm({
           <input type="radio" name="format" checked={format === "DIGEST_FORMAT_SLACK"} onChange={() => setFormat("DIGEST_FORMAT_SLACK")} />
           <span>
             Slack <span className="muted">(also Mattermost incoming webhooks)</span>
+          </span>
+        </label>
+        <label className="choice">
+          <input type="radio" name="format" checked={format === "DIGEST_FORMAT_DISCORD"} onChange={() => setFormat("DIGEST_FORMAT_DISCORD")} />
+          <span>
+            Discord <span className="muted">(one message of at most 2000 characters)</span>
           </span>
         </label>
       </fieldset>
@@ -474,7 +487,9 @@ export function Digests() {
   async function runNow(d: Digest) {
     await act(d.id ?? "", `run ${d.spec?.name}`, async () => {
       const resp = await api.runDigest(org.slug, d.id ?? "");
-      setNotice(resp.run?.id ? `Queued a run for ${d.spec?.name}; see Runs.` : `${d.spec?.name}: ${resp.message}.`);
+      // The look goes on in the background; this list polls and shows its
+      // outcome as the digest's last run or last error.
+      setNotice(`${d.spec?.name}: ${resp.message ?? "looking"}.`);
     });
   }
 
@@ -568,10 +583,14 @@ export function Digests() {
                         </span>
                         <span className="run-title-text muted">
                           about {d.spec?.login}
-                          {d.spec?.webhookUrl ? ` · ${d.spec.format === "DIGEST_FORMAT_SLACK" ? "Slack" : "JSON"} webhook` : " · shown here only"}
+                          {d.spec?.webhookUrl ? ` · ${FORMAT_LABEL[d.spec.format ?? ""] ?? "JSON"} webhook` : " · shown here only"}
                         </span>
                       </span>
-                      {d.lastError && <div className="status-detail status-detail-failed">{d.lastError}</div>}
+                      {d.lookedAt && (
+                        <div className={`status-detail${d.lastError ? " status-detail-failed" : ""}`}>
+                          Last look {timeAgo(d.lookedAt)}: {d.lastOutcome || d.lastError || "done"}
+                        </div>
+                      )}
                     </th>
                     <td>
                       {repos.length} {repos.length === 1 ? "repository" : "repositories"}

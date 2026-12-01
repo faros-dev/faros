@@ -740,8 +740,10 @@ type Runner struct {
 	// decides a review names another. Empty means the organization's default,
 	// or the runner's own login when there is none.
 	ModelCredentialId string `protobuf:"bytes,15,opt,name=model_credential_id,json=modelCredentialId,proto3" json:"model_credential_id,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Runs in progress on this runner right now, out of max_parallel.
+	ActiveRuns    int32 `protobuf:"varint,16,opt,name=active_runs,json=activeRuns,proto3" json:"active_runs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Runner) Reset() {
@@ -870,6 +872,13 @@ func (x *Runner) GetModelCredentialId() string {
 		return x.ModelCredentialId
 	}
 	return ""
+}
+
+func (x *Runner) GetActiveRuns() int32 {
+	if x != nil {
+		return x.ActiveRuns
+	}
+	return 0
 }
 
 type ListRunnersRequest struct {
@@ -1510,7 +1519,7 @@ const file_reagent_v1_harness_provider_proto_rawDesc = "" +
 	"\x1cDeleteModelCredentialRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"\x1f\n" +
-	"\x1dDeleteModelCredentialResponse\"\x98\x05\n" +
+	"\x1dDeleteModelCredentialResponse\"\xb9\x05\n" +
 	"\x06Runner\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
@@ -1528,7 +1537,9 @@ const file_reagent_v1_harness_provider_proto_rawDesc = "" +
 	"\x17registration_expires_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\x15registrationExpiresAt\x12+\n" +
 	"\x11upgrade_available\x18\r \x01(\bR\x10upgradeAvailable\x12\x1b\n" +
 	"\tdeep_dive\x18\x0e \x01(\bR\bdeepDive\x12.\n" +
-	"\x13model_credential_id\x18\x0f \x01(\tR\x11modelCredentialId\"[\n" +
+	"\x13model_credential_id\x18\x0f \x01(\tR\x11modelCredentialId\x12\x1f\n" +
+	"\vactive_runs\x18\x10 \x01(\x05R\n" +
+	"activeRuns\"[\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eSTATUS_PENDING\x10\x01\x12\x11\n" +

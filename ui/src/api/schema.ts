@@ -97,12 +97,15 @@ export type V1ModelCredentialKind = "KIND_UNSPECIFIED" | "KIND_ANTHROPIC";
  *
  *  - DIGEST_FORMAT_JSON: A JSON document with the items, signed with the secret.
  *  - DIGEST_FORMAT_SLACK: The shape Slack and Mattermost incoming webhooks take: {"text": ...}.
+ *  - DIGEST_FORMAT_DISCORD: The shape Discord webhooks take: {"content": ...}, at most 2000
+ * characters.
  * @default "DIGEST_FORMAT_UNSPECIFIED"
  */
 export type V1DigestFormat =
   | "DIGEST_FORMAT_UNSPECIFIED"
   | "DIGEST_FORMAT_JSON"
-  | "DIGEST_FORMAT_SLACK";
+  | "DIGEST_FORMAT_SLACK"
+  | "DIGEST_FORMAT_DISCORD";
 
 /**
  *  - CONNECTION_SCOPE_INSTANCE: Shared by every organization on the instance.
@@ -624,6 +627,13 @@ export interface V1Digest {
   createdAt?: string;
   /** @format date-time */
   updatedAt?: string;
+  /**
+   * When the digest was last looked at, and what came of it: a run queued,
+   * nothing new to say, or the problem.
+   * @format date-time
+   */
+  lookedAt?: string;
+  lastOutcome?: string;
 }
 
 export interface V1DigestDelivery {
@@ -742,6 +752,8 @@ export interface V1DigestSpec {
    *
    *  - DIGEST_FORMAT_JSON: A JSON document with the items, signed with the secret.
    *  - DIGEST_FORMAT_SLACK: The shape Slack and Mattermost incoming webhooks take: {"text": ...}.
+   *  - DIGEST_FORMAT_DISCORD: The shape Discord webhooks take: {"content": ...}, at most 2000
+   * characters.
    */
   format?: V1DigestFormat;
   enabled?: boolean;
@@ -1376,9 +1388,12 @@ export interface V1Run {
 }
 
 export interface V1RunDigestResponse {
-  /** The run producing the message, when there was something to say. */
+  /**
+   * Unset: the look runs in the background and its run, if any, shows up
+   * under the digest and on the Runs page.
+   */
   run?: V1Run;
-  /** What happened instead, when run is unset. */
+  /** What was started. */
   message?: string;
 }
 
@@ -1453,6 +1468,11 @@ export interface V1Runner {
    * or the runner's own login when there is none.
    */
   modelCredentialId?: string;
+  /**
+   * Runs in progress on this runner right now, out of max_parallel.
+   * @format int32
+   */
+  activeRuns?: number;
 }
 
 /**

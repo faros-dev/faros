@@ -16,6 +16,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
 	gh "github.com/railgrid/reagent/pkg/codeprovider/github"
@@ -321,6 +325,145 @@ func newDigestForge() *digestForge {
 	}
 }
 
+func TestRenderDigestDiscord(t *testing.T) {
+	d := &store.Digest{Name: "Up*stream", Format: store.FormatDiscord}
+	var lines []digestLine
+	for i := 1; i <= 40; i++ {
+		lines = append(lines, digestLine{
+			Event: digestEvent{Repository: "a/b", Number: i, URL: fmt.Sprintf("https://github.invalid/a/b/pull/%d", i)},
+			Text:  fmt.Sprintf("line %d with @everyone and some_text that is long enough to count, really it is", i),
+		})
+	}
+	body, err := renderDigestPayload(d, lines, "a note", time.Unix(0, 0), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var msg discordMessage
+	if err := json.Unmarshal(body, &msg); err != nil {
+		t.Fatal(err)
+	}
+	content := msg.Content
+	if n := utf8.RuneCountInString(content); n > maxDiscordContent {
+		t.Errorf("content is %d characters, over Discord's %d", n, maxDiscordContent)
+	}
+	if !strings.HasPrefix(content, "**Up\\*stream** · 40 items\n• [a/b#1](https://github.invalid/a/b/pull/1) line 1 with @everyone and some\\_text") {
+		t.Errorf("content starts %q", content[:120])
+	}
+	if !strings.Contains(content, "…and ") || !strings.Contains(content, " more; see the run.\n_a note_") {
+		t.Errorf("content ends %q", content[len(content)-80:])
+	}
+	if msg.AllowedMentions.Parse == nil || len(msg.AllowedMentions.Parse) != 0 || !strings.Contains(string(body), `"allowed_mentions":{"parse":[]}`) {
+		t.Errorf("mentions are not switched off: %s", body)
+	}
+	if discordEscape(`a \* b`) != `a \\\* b` {
+		t.Errorf("an escape the model wrote is not kept: %q", discordEscape(`a \* b`))
+	}
+	// Everything that fits is sent, counted in characters, and a last line
+	// that fits is not replaced by a count.
+	short := lines[:2]
+	short[1].Text = strings.Repeat("ž", 1700)
+	body, _ = renderDigestPayload(d, short, "", time.Unix(0, 0), "")
+	_ = json.Unmarshal(body, &msg)
+	if strings.Contains(msg.Content, "more; see the run") || utf8.RuneCountInString(msg.Content) > maxDiscordContent {
+		t.Errorf("two lines that fit in characters were cut: %d characters, %d bytes", utf8.RuneCountInString(msg.Content), len(msg.Content))
+	}
+}
+
+func TestRunDigest(t *testing.T) {
+	s := testServer(t)
+	ctx := store.AsSystem(context.Background())
+	forge := newDigestForge()
+	srv := httptest.NewServer(forge.handler())
+	defer srv.Close()
+	org, d := newDigestFixture(t, s, srv.URL, "")
+	user, err := s.store.UserByLogin(ctx, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asBob := context.WithValue(context.WithValue(ctx, scopedOrgKey{}, &scopedOrg{requested: org.Slug, org: org}), identityKey{}, &identity{user: user})
+	svc := &digestService{s: s}
+
+	// The answer comes at once; the look goes on behind it.
+	resp, err := svc.RunDigest(asBob, &reagentv1.RunDigestRequest{Org: org.Slug, Id: d.ID})
+	if err != nil || resp.GetRun() != nil || !strings.Contains(resp.GetMessage(), "looking at 1 repositories") {
+		t.Fatalf("RunDigest = %+v, %v", resp, err)
+	}
+	// Meanwhile the digest is taken.
+	if _, err := svc.RunDigest(asBob, &reagentv1.RunDigestRequest{Org: org.Slug, Id: d.ID}); status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("a second Run now while the first looks: %v", err)
+	}
+	waitLook := func(after *time.Time) *store.Digest {
+		deadline := time.Now().Add(15 * time.Second)
+		for time.Now().Before(deadline) {
+			got, err := s.store.GetDigest(ctx, org.ID, d.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.LookedAt != nil && (after == nil || got.LookedAt.After(*after)) {
+				return got
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatal("the look did not finish")
+		return nil
+	}
+	// The fixture itself recorded a look, so wait for one after it.
+	after := waitLook(d.LookedAt)
+	if !strings.HasPrefix(after.LastOutcome, "run queued") || after.LastRunID == nil {
+		t.Errorf("after the look: %+v", after)
+	}
+	runs, _ := s.store.ListDigestRuns(ctx, org.ID, d.ID, 10)
+	if len(runs) != 1 || runs[0].Trigger != store.TriggerManual {
+		t.Fatalf("runs = %+v", runs)
+	}
+	// With a run in flight, Run now is refused; once it is gone and GitHub
+	// is quiet, a look says so where the page can see it.
+	if _, err := svc.RunDigest(asBob, &reagentv1.RunDigestRequest{Org: org.Slug, Id: d.ID}); status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("Run now with a run queued: %v", err)
+	}
+	if _, err := s.store.CancelRun(ctx, org.ID, runs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	forge.mu.Lock()
+	forge.issues, forge.comments, forge.line, forge.pulls = "[]", "[]", "[]", "[]"
+	forge.mu.Unlock()
+	if _, err := svc.RunDigest(asBob, &reagentv1.RunDigestRequest{Org: org.Slug, Id: d.ID}); err != nil {
+		t.Fatal(err)
+	}
+	quiet := waitLook(after.LookedAt)
+	if quiet.LastOutcome != "nothing new to say" || quiet.LastError != "" {
+		t.Errorf("after a quiet look: %+v", quiet)
+	}
+	if runs, _ := s.store.ListDigestRuns(ctx, org.ID, d.ID, 10); len(runs) != 1 {
+		t.Errorf("a quiet look queued a run: %+v", runs)
+	}
+}
+
+func TestFormatForWebhook(t *testing.T) {
+	tests := []struct {
+		url, format string
+		ok          bool
+	}{
+		{"", store.FormatJSON, true},
+		{"https://hooks.slack.com/services/T/B/x", store.FormatSlack, true},
+		{"https://hooks.slack.com/services/T/B/x", store.FormatJSON, false},
+		{"https://discord.com/api/webhooks/1/x", store.FormatDiscord, true},
+		{"https://discord.com/api/webhooks/1/x", store.FormatSlack, false},
+		{"https://ptb.discord.com/api/webhooks/1/x", store.FormatJSON, false},
+		{"https://canary.discordapp.com/api/webhooks/1/x", store.FormatJSON, false},
+		{"https://discord.com/api/webhooks/1/x/slack", store.FormatSlack, true},
+		{"https://discord.com/api/webhooks/1/x/slack/", store.FormatSlack, true},
+		{"https://discord.com/api/webhooks/1/x/slack", store.FormatDiscord, false},
+		{"https://mattermost.example.com/hooks/x", store.FormatSlack, true},
+		{"https://example.com/hook", store.FormatDiscord, true},
+	}
+	for _, tc := range tests {
+		if err := formatForWebhook(tc.url, tc.format); (err == nil) != tc.ok {
+			t.Errorf("formatForWebhook(%q, %s) = %v, want ok=%t", tc.url, tc.format, err, tc.ok)
+		}
+	}
+}
+
 func TestLookAtDigest(t *testing.T) {
 	now, cursor := digestFixtureNow, digestFixtureCursor
 	forge := newDigestForge()
@@ -532,7 +675,7 @@ func newDigestFixture(t *testing.T, s *Server, apiURL, webhookURL string) (*stor
 	}
 	next := time.Now().Add(time.Hour)
 	cursor := digestFixtureCursor
-	if err := s.store.SetDigestLooked(ctx, d.ID, &next, &cursor, ""); err != nil {
+	if err := s.store.SetDigestLooked(ctx, d.ID, &next, &cursor, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	d, err = s.store.GetDigest(ctx, org.ID, d.ID)
