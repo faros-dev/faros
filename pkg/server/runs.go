@@ -684,6 +684,7 @@ func (r *runService) GetRun(ctx context.Context, req *reagentv1.GetRunRequest) (
 		return nil, err
 	}
 	pb := runPB(run)
+	pb.DigestMessage = digestMessagePB(run.DigestMessage)
 	for _, f := range findings {
 		pb.Findings = append(pb.Findings, &reagentv1.RunFinding{
 			Path: f.Path, StartLine: f.StartLine, EndLine: f.EndLine, Severity: severityPB(f.Severity),

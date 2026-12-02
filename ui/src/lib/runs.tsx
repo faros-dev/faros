@@ -43,6 +43,20 @@ const TRIGGER: Record<string, string> = {
   TRIGGER_SCHEDULE: "Schedule",
 };
 
+/** What a digest's event kinds are called. */
+export const DIGEST_KIND_LABEL: Record<string, string> = {
+  opened: "Opened",
+  review_requested: "Review requested",
+  mentioned: "Mentioned",
+  assigned: "Assigned",
+  replied: "Reply",
+  pushed: "Pushed",
+  checks_failed: "Checks failed",
+  changes_requested: "Changes requested",
+  waiting: "Waiting on you",
+  stale: "No review",
+};
+
 /** A run that writes a digest's message: no repository, no findings, a message in place of the summary. */
 export function isDigest(run: Run): boolean {
   return run.kind === "KIND_DIGEST";

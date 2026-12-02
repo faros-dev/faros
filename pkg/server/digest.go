@@ -931,6 +931,11 @@ func (s *Server) finishDigest(ctx context.Context, run *store.Run, result *reage
 		return
 	}
 	message := renderDigestText(lines, note)
+	if kept, err := renderDigestMessage(lines, note); err == nil {
+		if err := s.store.SetRunDigestMessage(ctx, run.ID, kept); err != nil {
+			s.log.Error("could not keep the digest's message", "run", run.ID, "error", err)
+		}
+	}
 	if d.WebhookURL != "" {
 		runURL := fmt.Sprintf("%s/orgs/%s/runs/%s", s.cfg.ExternalURL, orgSlugOf(ctx, s, run.OrgID), run.ID)
 		body, err := renderDigestPayload(d, lines, note, now, runURL)

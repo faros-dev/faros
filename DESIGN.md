@@ -712,7 +712,11 @@ on GitHub by a digest.
   every secret. `format = slack` sends the same rendered as a Slack message
   (`text` in mrkdwn with a link per item) for Slack and Mattermost incoming
   webhooks, and `format = discord` as one Discord message (`content`, at most
-  2000 characters; lines that do not fit are counted). A format a webhook's
+  2000 characters; lines that do not fit are counted). Every rendering groups
+  the lines by repository, owners together, in the reviewer's order within a
+  repository; the run keeps the lines with what each is about
+  (`runs.digest_message`), and its page shows them that way with a link per
+  line. A format a webhook's
   host is known not to take is refused when the digest is saved, not on
   every delivery. A failed POST is retried three
   times with backoff; each attempt is kept (`digest_deliveries`, with status

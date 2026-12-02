@@ -3798,6 +3798,61 @@
       },
       "description": "Something a digest said or is reminding about."
     },
+    "v1DigestMessage": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1DigestMessageLine"
+          }
+        },
+        "note": {
+          "type": "string",
+          "description": "One optional sentence about the whole."
+        }
+      },
+      "description": "A digest's message with what each line is about, for showing it grouped\nby repository with links."
+    },
+    "v1DigestMessageLine": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "title": "opened | review_requested | mentioned | assigned | replied | pushed |\nchecks_failed | changes_requested | waiting | stale"
+        },
+        "repository": {
+          "type": "string",
+          "title": "owner/name"
+        },
+        "number": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "issue": {
+          "type": "boolean",
+          "description": "True for an issue, false for a pull request."
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string",
+          "description": "The line the reviewer wrote."
+        },
+        "repeat": {
+          "type": "boolean",
+          "description": "A reminder said before."
+        }
+      }
+    },
     "v1DigestRepository": {
       "type": "object",
       "properties": {
@@ -4986,6 +5041,10 @@
         },
         "digestName": {
           "type": "string"
+        },
+        "digestMessage": {
+          "$ref": "#/definitions/v1DigestMessage",
+          "description": "The message a digest run wrote, line by line. Set by GetRun only; summary\ncarries the same message as plain text."
         }
       }
     },

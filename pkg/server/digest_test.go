@@ -115,8 +115,20 @@ func TestValidateDigestAnswer(t *testing.T) {
 		t.Errorf("lines = %+v", lines)
 	}
 	text := renderDigestText(lines, note)
-	if !strings.Contains(text, "- still no review after 6 days\n  https://github.invalid/a/b/pull/2\n") || !strings.HasSuffix(text, "\n\ntwo lines") {
+	if !strings.HasPrefix(text, "a/b\n- still no review after 6 days\n  https://github.invalid/a/b/pull/2\n") || !strings.HasSuffix(text, "\n\ntwo lines") {
 		t.Errorf("text = %q", text)
+	}
+	kept, err := renderDigestMessage(lines, note)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pb := digestMessagePB(kept)
+	if pb == nil || pb.GetNote() != "two lines" || len(pb.GetLines()) != 2 || pb.GetLines()[0].GetKey() != "stale:a/b#2" ||
+		!pb.GetLines()[0].GetRepeat() || pb.GetLines()[1].GetUrl() != "https://github.invalid/a/b/pull/1" || pb.GetLines()[1].GetNumber() != 1 {
+		t.Errorf("kept message = %+v", pb)
+	}
+	if digestMessagePB(nil) != nil || digestMessagePB([]byte("nonsense")) != nil {
+		t.Error("a run without a kept message got one")
 	}
 	d := &store.Digest{Name: "Up & coming", Login: "bob", Format: store.FormatSlack}
 	slack, err := renderDigestPayload(d, lines, note, time.Unix(0, 0), "")
@@ -127,7 +139,7 @@ func TestValidateDigestAnswer(t *testing.T) {
 	if err := json.Unmarshal(slack, &msg); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(msg["text"], "*Up &amp; coming* · 2 items\n• <https://github.invalid/a/b/pull/2|a/b#2> still no review after 6 days\n• <https://github.invalid/a/b/pull/1|a/b#1> alice opened &lt;#1&gt;\n_two lines_") {
+	if !strings.HasPrefix(msg["text"], "*Up &amp; coming* · 2 items\n*a/b*\n• <https://github.invalid/a/b/pull/2|#2> still no review after 6 days\n• <https://github.invalid/a/b/pull/1|#1> alice opened &lt;#1&gt;\n_two lines_") {
 		t.Errorf("slack text = %q", msg["text"])
 	}
 	d.Format = store.FormatJSON
@@ -325,6 +337,24 @@ func newDigestForge() *digestForge {
 	}
 }
 
+func TestGroupByRepository(t *testing.T) {
+	line := func(repo string, n int) digestLine {
+		return digestLine{Event: digestEvent{Repository: repo, Number: n}, Text: fmt.Sprint(n)}
+	}
+	groups := groupByRepository([]digestLine{line("platform-mesh/platform-mesh", 1), line("kcp-dev/kcp", 2), line("Kcp-dev/api-syncagent", 3), line("kcp-dev/kcp", 4)})
+	var got []string
+	for _, g := range groups {
+		var ns []string
+		for _, l := range g.Lines {
+			ns = append(ns, l.Text)
+		}
+		got = append(got, g.Repository+":"+strings.Join(ns, ","))
+	}
+	if want := "Kcp-dev/api-syncagent:3|kcp-dev/kcp:2,4|platform-mesh/platform-mesh:1"; strings.Join(got, "|") != want {
+		t.Errorf("groups = %v, want %s", got, want)
+	}
+}
+
 func TestRenderDigestDiscord(t *testing.T) {
 	d := &store.Digest{Name: "Up*stream", Format: store.FormatDiscord}
 	var lines []digestLine
@@ -346,7 +376,7 @@ func TestRenderDigestDiscord(t *testing.T) {
 	if n := utf8.RuneCountInString(content); n > maxDiscordContent {
 		t.Errorf("content is %d characters, over Discord's %d", n, maxDiscordContent)
 	}
-	if !strings.HasPrefix(content, "**Up\\*stream** · 40 items\n• [a/b#1](https://github.invalid/a/b/pull/1) line 1 with @everyone and some\\_text") {
+	if !strings.HasPrefix(content, "**Up\\*stream** · 40 items\n**a/b**\n• [#1](https://github.invalid/a/b/pull/1) line 1 with @everyone and some\\_text") {
 		t.Errorf("content starts %q", content[:120])
 	}
 	if !strings.Contains(content, "…and ") || !strings.Contains(content, " more; see the run.\n_a note_") {
@@ -883,6 +913,9 @@ func TestFinishDigest(t *testing.T) {
 	}
 	if finished.Status != store.RunSucceeded || !strings.Contains(finished.Summary, "alice opened #3") || !strings.Contains(finished.Summary, "quiet otherwise") {
 		t.Fatalf("run = %s %q (%s)", finished.Status, finished.Summary, finished.StatusDetail)
+	}
+	if kept := digestMessagePB(finished.DigestMessage); kept == nil || len(kept.GetLines()) != 1 || kept.GetLines()[0].GetUrl() != "https://github.invalid/upstream/project/pull/3" || kept.GetNote() != "quiet otherwise" {
+		t.Errorf("the run keeps the message as %+v", kept)
 	}
 	got.mu.Lock()
 	if len(got.bodies) != 1 {

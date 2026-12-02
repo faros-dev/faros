@@ -1694,3 +1694,23 @@ fieldset.field {
     padding-left: 34px;
   }
 }
+
+/* A digest's message on a run: one panel per repository, one line per item. */
+.digest-group {
+  margin-bottom: 0.75rem;
+}
+.digest-group-title {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+.digest-lines {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+.digest-lines li {
+  margin: 0.4rem 0;
+  line-height: 1.5;
+}
+.digest-lines .chip {
+  margin-right: 0.25rem;
+}

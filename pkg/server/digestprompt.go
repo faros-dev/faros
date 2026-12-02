@@ -93,12 +93,49 @@ func validateDigestAnswer(events []digestEvent, answer *reagentv1.DigestAnswer) 
 	return lines, note, dropped
 }
 
-// renderDigestText is the message as plain text, for the run and for the
-// person reading it here.
+// digestGroup is the lines about one repository, in the order the reviewer
+// put them.
+type digestGroup struct {
+	Repository string
+	Lines      []digestLine
+}
+
+// groupByRepository orders the lines by repository, owners together, keeping
+// the reviewer's order within each.
+func groupByRepository(lines []digestLine) []digestGroup {
+	byRepo := map[string]*digestGroup{}
+	var groups []*digestGroup
+	for _, l := range lines {
+		g := byRepo[l.Event.Repository]
+		if g == nil {
+			g = &digestGroup{Repository: l.Event.Repository}
+			byRepo[l.Event.Repository] = g
+			groups = append(groups, g)
+		}
+		g.Lines = append(g.Lines, l)
+	}
+	sort.SliceStable(groups, func(i, j int) bool {
+		return strings.ToLower(groups[i].Repository) < strings.ToLower(groups[j].Repository)
+	})
+	out := make([]digestGroup, 0, len(groups))
+	for _, g := range groups {
+		out = append(out, *g)
+	}
+	return out
+}
+
+// renderDigestText is the message as plain text, grouped by repository, for
+// the run and for the person reading it here.
 func renderDigestText(lines []digestLine, note string) string {
 	var b strings.Builder
-	for _, l := range lines {
-		fmt.Fprintf(&b, "- %s\n  %s\n", l.Text, l.Event.URL)
+	for _, g := range groupByRepository(lines) {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(g.Repository + "\n")
+		for _, l := range g.Lines {
+			fmt.Fprintf(&b, "- %s\n  %s\n", l.Text, l.Event.URL)
+		}
 	}
 	if note != "" {
 		if b.Len() > 0 {
@@ -108,6 +145,57 @@ func renderDigestText(lines []digestLine, note string) string {
 		b.WriteString("\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// digestMessage is the message as kept on the run, line by line.
+type digestMessage struct {
+	Lines []digestMessageLine `json:"lines"`
+	Note  string              `json:"note,omitempty"`
+}
+
+type digestMessageLine struct {
+	Key        string `json:"key"`
+	Kind       string `json:"kind"`
+	Repository string `json:"repository"`
+	Number     int    `json:"number"`
+	Issue      bool   `json:"issue,omitempty"`
+	Title      string `json:"title,omitempty"`
+	URL        string `json:"url"`
+	Text       string `json:"text"`
+	Repeat     bool   `json:"repeat,omitempty"`
+}
+
+// renderDigestMessage is the message as the run keeps it, for the page to
+// show with links.
+func renderDigestMessage(lines []digestLine, note string) ([]byte, error) {
+	m := digestMessage{Lines: []digestMessageLine{}, Note: note}
+	for _, l := range lines {
+		m.Lines = append(m.Lines, digestMessageLine{
+			Key: l.Event.Key, Kind: l.Event.Kind, Repository: l.Event.Repository, Number: l.Event.Number, Issue: l.Event.Issue,
+			Title: l.Event.Title, URL: l.Event.URL, Text: l.Text, Repeat: l.Event.Repeat,
+		})
+	}
+	return json.Marshal(m)
+}
+
+// digestMessagePB reads a run's kept message for the API; nil when the run
+// has none.
+func digestMessagePB(data []byte) *reagentv1.DigestMessage {
+	if len(data) == 0 {
+		return nil
+	}
+	var m digestMessage
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil
+	}
+	pb := &reagentv1.DigestMessage{Note: m.Note}
+	for _, l := range m.Lines {
+		pb.Lines = append(pb.Lines, &reagentv1.DigestMessageLine{
+			Key: l.Key, Kind: l.Kind, Repository: l.Repository, Number: int32(l.Number), Issue: l.Issue, Title: l.Title,
+			Url: l.URL, Text: l.Text, Repeat: l.Repeat,
+		})
+	}
+	return pb
 }
 
 // digestPayloadItem is one item as the webhook gets it.
@@ -171,8 +259,11 @@ func renderDigestSlack(d *store.Digest, lines []digestLine, note string) string 
 		fmt.Fprintf(&b, " · %d items", len(lines))
 	}
 	b.WriteString("\n")
-	for _, l := range lines {
-		fmt.Fprintf(&b, "• <%s|%s#%d> %s\n", l.Event.URL, slackEscape(l.Event.Repository), l.Event.Number, slackEscape(l.Text))
+	for _, g := range groupByRepository(lines) {
+		fmt.Fprintf(&b, "*%s*\n", slackEscape(g.Repository))
+		for _, l := range g.Lines {
+			fmt.Fprintf(&b, "• <%s|#%d> %s\n", l.Event.URL, l.Event.Number, slackEscape(l.Text))
+		}
 	}
 	if note != "" {
 		b.WriteString("_" + slackEscape(note) + "_\n")
@@ -209,20 +300,29 @@ func renderDigestDiscord(d *store.Digest, lines []digestLine, note string) strin
 		tail = "_" + discordEscape(note) + "_\n"
 	}
 	used := utf8.RuneCountInString(b.String()) + utf8.RuneCountInString(tail)
-	for i, l := range lines {
-		line := fmt.Sprintf("• [%s#%d](%s) %s\n", discordEscape(l.Event.Repository), l.Event.Number, l.Event.URL, discordEscape(l.Text))
-		// Room for the count is kept while a line could still follow.
-		more := fmt.Sprintf("…and %d more; see the run.\n", len(lines)-i)
-		reserve := utf8.RuneCountInString(more)
-		if i == len(lines)-1 {
-			reserve = 0
+	i := 0
+	for _, g := range groupByRepository(lines) {
+		head := fmt.Sprintf("**%s**\n", discordEscape(g.Repository))
+		for j, l := range g.Lines {
+			line := fmt.Sprintf("• [#%d](%s) %s\n", l.Event.Number, l.Event.URL, discordEscape(l.Text))
+			if j == 0 {
+				line = head + line
+			}
+			// Room for the count is kept while a line could still follow.
+			more := fmt.Sprintf("…and %d more; see the run.\n", len(lines)-i)
+			reserve := utf8.RuneCountInString(more)
+			if i == len(lines)-1 {
+				reserve = 0
+			}
+			if used+utf8.RuneCountInString(line)+reserve > maxDiscordContent {
+				b.WriteString(more)
+				b.WriteString(tail)
+				return strings.TrimRight(b.String(), "\n")
+			}
+			b.WriteString(line)
+			used += utf8.RuneCountInString(line)
+			i++
 		}
-		if used+utf8.RuneCountInString(line)+reserve > maxDiscordContent {
-			b.WriteString(more)
-			break
-		}
-		b.WriteString(line)
-		used += utf8.RuneCountInString(line)
 	}
 	b.WriteString(tail)
 	return strings.TrimRight(b.String(), "\n")

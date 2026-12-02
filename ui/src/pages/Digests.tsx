@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api, type Connection, type Digest, type DigestFormat, type DigestRepository, type DigestSpec } from "../api";
 import { errorMessage } from "../api/client";
 import { ConfirmButton, ErrorBanner, Loading, PageHeader } from "../components/ui";
+import { DIGEST_KIND_LABEL } from "../lib/runs";
 import { formatDateTime, timeAgo } from "../lib/time";
 import { useLoad } from "../lib/useLoad";
 import { useOrg } from "../lib/useOrg";
@@ -32,18 +33,6 @@ New issues: only when they describe a bug, a crash or a regression; skip questio
 Reminders: say how long something has been waiting. Stale pull requests once a day, not more often.
 Style: plain English, name people by their login, no praise, no summary of the change itself.`;
 
-const KIND_LABEL: Record<string, string> = {
-  opened: "Opened",
-  review_requested: "Review requested",
-  mentioned: "Mentioned",
-  assigned: "Assigned",
-  replied: "Reply",
-  pushed: "Pushed",
-  checks_failed: "Checks failed",
-  changes_requested: "Changes requested",
-  waiting: "Waiting on you",
-  stale: "No review",
-};
 
 /**
  * The repositories as the form edits them: one per line, "owner/name" followed
@@ -394,7 +383,7 @@ function DigestDetails({ org, digest, orgPath }: { org: string; digest: Digest; 
               {said.slice(0, 50).map((i) => (
                 <tr key={i.key}>
                   <td>
-                    <span className="chip">{KIND_LABEL[i.kind ?? ""] ?? i.kind}</span>
+                    <span className="chip">{DIGEST_KIND_LABEL[i.kind ?? ""] ?? i.kind}</span>
                   </td>
                   <th scope="row">
                     <a href={i.url} target="_blank" rel="noreferrer">

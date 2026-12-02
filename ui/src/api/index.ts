@@ -57,6 +57,7 @@ import type {
 
 export type {
   V1Digest as Digest,
+  V1DigestMessageLine as DigestMessageLine,
   V1DigestSpec as DigestSpec,
   V1DigestItem as DigestItem,
   V1DigestDelivery as DigestDelivery,

@@ -691,8 +691,11 @@ type Run struct {
 	// Empty means any runner may take it.
 	PickedRunnerNames []string `protobuf:"bytes,29,rep,name=picked_runner_names,json=pickedRunnerNames,proto3" json:"picked_runner_names,omitempty"`
 	// The digest a KIND_DIGEST run is for, and its name.
-	DigestId      string `protobuf:"bytes,30,opt,name=digest_id,json=digestId,proto3" json:"digest_id,omitempty"`
-	DigestName    string `protobuf:"bytes,31,opt,name=digest_name,json=digestName,proto3" json:"digest_name,omitempty"`
+	DigestId   string `protobuf:"bytes,30,opt,name=digest_id,json=digestId,proto3" json:"digest_id,omitempty"`
+	DigestName string `protobuf:"bytes,31,opt,name=digest_name,json=digestName,proto3" json:"digest_name,omitempty"`
+	// The message a digest run wrote, line by line. Set by GetRun only; summary
+	// carries the same message as plain text.
+	DigestMessage *DigestMessage `protobuf:"bytes,32,opt,name=digest_message,json=digestMessage,proto3" json:"digest_message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -944,6 +947,182 @@ func (x *Run) GetDigestName() string {
 	return ""
 }
 
+func (x *Run) GetDigestMessage() *DigestMessage {
+	if x != nil {
+		return x.DigestMessage
+	}
+	return nil
+}
+
+// A digest's message with what each line is about, for showing it grouped
+// by repository with links.
+type DigestMessage struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Lines []*DigestMessageLine   `protobuf:"bytes,1,rep,name=lines,proto3" json:"lines,omitempty"`
+	// One optional sentence about the whole.
+	Note          string `protobuf:"bytes,2,opt,name=note,proto3" json:"note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DigestMessage) Reset() {
+	*x = DigestMessage{}
+	mi := &file_reagent_v1_run_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DigestMessage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DigestMessage) ProtoMessage() {}
+
+func (x *DigestMessage) ProtoReflect() protoreflect.Message {
+	mi := &file_reagent_v1_run_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DigestMessage.ProtoReflect.Descriptor instead.
+func (*DigestMessage) Descriptor() ([]byte, []int) {
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *DigestMessage) GetLines() []*DigestMessageLine {
+	if x != nil {
+		return x.Lines
+	}
+	return nil
+}
+
+func (x *DigestMessage) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+type DigestMessageLine struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Key   string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// opened | review_requested | mentioned | assigned | replied | pushed |
+	// checks_failed | changes_requested | waiting | stale
+	Kind string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	// owner/name
+	Repository string `protobuf:"bytes,3,opt,name=repository,proto3" json:"repository,omitempty"`
+	Number     int32  `protobuf:"varint,4,opt,name=number,proto3" json:"number,omitempty"`
+	// True for an issue, false for a pull request.
+	Issue bool   `protobuf:"varint,5,opt,name=issue,proto3" json:"issue,omitempty"`
+	Title string `protobuf:"bytes,6,opt,name=title,proto3" json:"title,omitempty"`
+	Url   string `protobuf:"bytes,7,opt,name=url,proto3" json:"url,omitempty"`
+	// The line the reviewer wrote.
+	Text string `protobuf:"bytes,8,opt,name=text,proto3" json:"text,omitempty"`
+	// A reminder said before.
+	Repeat        bool `protobuf:"varint,9,opt,name=repeat,proto3" json:"repeat,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DigestMessageLine) Reset() {
+	*x = DigestMessageLine{}
+	mi := &file_reagent_v1_run_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DigestMessageLine) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DigestMessageLine) ProtoMessage() {}
+
+func (x *DigestMessageLine) ProtoReflect() protoreflect.Message {
+	mi := &file_reagent_v1_run_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DigestMessageLine.ProtoReflect.Descriptor instead.
+func (*DigestMessageLine) Descriptor() ([]byte, []int) {
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *DigestMessageLine) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *DigestMessageLine) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *DigestMessageLine) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *DigestMessageLine) GetNumber() int32 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *DigestMessageLine) GetIssue() bool {
+	if x != nil {
+		return x.Issue
+	}
+	return false
+}
+
+func (x *DigestMessageLine) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *DigestMessageLine) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *DigestMessageLine) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *DigestMessageLine) GetRepeat() bool {
+	if x != nil {
+		return x.Repeat
+	}
+	return false
+}
+
 type RunFinding struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	Path       string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
@@ -962,7 +1141,7 @@ type RunFinding struct {
 
 func (x *RunFinding) Reset() {
 	*x = RunFinding{}
-	mi := &file_reagent_v1_run_proto_msgTypes[6]
+	mi := &file_reagent_v1_run_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -974,7 +1153,7 @@ func (x *RunFinding) String() string {
 func (*RunFinding) ProtoMessage() {}
 
 func (x *RunFinding) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[6]
+	mi := &file_reagent_v1_run_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -987,7 +1166,7 @@ func (x *RunFinding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunFinding.ProtoReflect.Descriptor instead.
 func (*RunFinding) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{6}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *RunFinding) GetPath() string {
@@ -1052,7 +1231,7 @@ type RunLogEntry struct {
 
 func (x *RunLogEntry) Reset() {
 	*x = RunLogEntry{}
-	mi := &file_reagent_v1_run_proto_msgTypes[7]
+	mi := &file_reagent_v1_run_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1064,7 +1243,7 @@ func (x *RunLogEntry) String() string {
 func (*RunLogEntry) ProtoMessage() {}
 
 func (x *RunLogEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[7]
+	mi := &file_reagent_v1_run_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1077,7 +1256,7 @@ func (x *RunLogEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunLogEntry.ProtoReflect.Descriptor instead.
 func (*RunLogEntry) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{7}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *RunLogEntry) GetSeq() int64 {
@@ -1123,7 +1302,7 @@ type ListRunsRequest struct {
 
 func (x *ListRunsRequest) Reset() {
 	*x = ListRunsRequest{}
-	mi := &file_reagent_v1_run_proto_msgTypes[8]
+	mi := &file_reagent_v1_run_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1135,7 +1314,7 @@ func (x *ListRunsRequest) String() string {
 func (*ListRunsRequest) ProtoMessage() {}
 
 func (x *ListRunsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[8]
+	mi := &file_reagent_v1_run_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1148,7 +1327,7 @@ func (x *ListRunsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunsRequest.ProtoReflect.Descriptor instead.
 func (*ListRunsRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{8}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ListRunsRequest) GetOrg() string {
@@ -1188,7 +1367,7 @@ type ListRunsResponse struct {
 
 func (x *ListRunsResponse) Reset() {
 	*x = ListRunsResponse{}
-	mi := &file_reagent_v1_run_proto_msgTypes[9]
+	mi := &file_reagent_v1_run_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1200,7 +1379,7 @@ func (x *ListRunsResponse) String() string {
 func (*ListRunsResponse) ProtoMessage() {}
 
 func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[9]
+	mi := &file_reagent_v1_run_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1213,7 +1392,7 @@ func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunsResponse.ProtoReflect.Descriptor instead.
 func (*ListRunsResponse) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{9}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ListRunsResponse) GetRuns() []*Run {
@@ -1233,7 +1412,7 @@ type GetRunRequest struct {
 
 func (x *GetRunRequest) Reset() {
 	*x = GetRunRequest{}
-	mi := &file_reagent_v1_run_proto_msgTypes[10]
+	mi := &file_reagent_v1_run_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1245,7 +1424,7 @@ func (x *GetRunRequest) String() string {
 func (*GetRunRequest) ProtoMessage() {}
 
 func (x *GetRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[10]
+	mi := &file_reagent_v1_run_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1258,7 +1437,7 @@ func (x *GetRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRunRequest.ProtoReflect.Descriptor instead.
 func (*GetRunRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{10}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *GetRunRequest) GetOrg() string {
@@ -1287,7 +1466,7 @@ type ListRunLogRequest struct {
 
 func (x *ListRunLogRequest) Reset() {
 	*x = ListRunLogRequest{}
-	mi := &file_reagent_v1_run_proto_msgTypes[11]
+	mi := &file_reagent_v1_run_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1299,7 +1478,7 @@ func (x *ListRunLogRequest) String() string {
 func (*ListRunLogRequest) ProtoMessage() {}
 
 func (x *ListRunLogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[11]
+	mi := &file_reagent_v1_run_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1312,7 +1491,7 @@ func (x *ListRunLogRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunLogRequest.ProtoReflect.Descriptor instead.
 func (*ListRunLogRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{11}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ListRunLogRequest) GetOrg() string {
@@ -1345,7 +1524,7 @@ type ListRunLogResponse struct {
 
 func (x *ListRunLogResponse) Reset() {
 	*x = ListRunLogResponse{}
-	mi := &file_reagent_v1_run_proto_msgTypes[12]
+	mi := &file_reagent_v1_run_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1357,7 +1536,7 @@ func (x *ListRunLogResponse) String() string {
 func (*ListRunLogResponse) ProtoMessage() {}
 
 func (x *ListRunLogResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[12]
+	mi := &file_reagent_v1_run_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1370,7 +1549,7 @@ func (x *ListRunLogResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunLogResponse.ProtoReflect.Descriptor instead.
 func (*ListRunLogResponse) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{12}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ListRunLogResponse) GetEntries() []*RunLogEntry {
@@ -1394,7 +1573,7 @@ type CreateRunRequest struct {
 
 func (x *CreateRunRequest) Reset() {
 	*x = CreateRunRequest{}
-	mi := &file_reagent_v1_run_proto_msgTypes[13]
+	mi := &file_reagent_v1_run_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1406,7 +1585,7 @@ func (x *CreateRunRequest) String() string {
 func (*CreateRunRequest) ProtoMessage() {}
 
 func (x *CreateRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[13]
+	mi := &file_reagent_v1_run_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1419,7 +1598,7 @@ func (x *CreateRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRunRequest.ProtoReflect.Descriptor instead.
 func (*CreateRunRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{13}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *CreateRunRequest) GetOrg() string {
@@ -1460,7 +1639,7 @@ type CancelRunRequest struct {
 
 func (x *CancelRunRequest) Reset() {
 	*x = CancelRunRequest{}
-	mi := &file_reagent_v1_run_proto_msgTypes[14]
+	mi := &file_reagent_v1_run_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1472,7 +1651,7 @@ func (x *CancelRunRequest) String() string {
 func (*CancelRunRequest) ProtoMessage() {}
 
 func (x *CancelRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[14]
+	mi := &file_reagent_v1_run_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1485,7 +1664,7 @@ func (x *CancelRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRunRequest.ProtoReflect.Descriptor instead.
 func (*CancelRunRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{14}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *CancelRunRequest) GetOrg() string {
@@ -1512,7 +1691,7 @@ type DeleteRunRequest struct {
 
 func (x *DeleteRunRequest) Reset() {
 	*x = DeleteRunRequest{}
-	mi := &file_reagent_v1_run_proto_msgTypes[15]
+	mi := &file_reagent_v1_run_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1524,7 +1703,7 @@ func (x *DeleteRunRequest) String() string {
 func (*DeleteRunRequest) ProtoMessage() {}
 
 func (x *DeleteRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[15]
+	mi := &file_reagent_v1_run_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1537,7 +1716,7 @@ func (x *DeleteRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRunRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRunRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{15}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *DeleteRunRequest) GetOrg() string {
@@ -1562,7 +1741,7 @@ type DeleteRunResponse struct {
 
 func (x *DeleteRunResponse) Reset() {
 	*x = DeleteRunResponse{}
-	mi := &file_reagent_v1_run_proto_msgTypes[16]
+	mi := &file_reagent_v1_run_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1574,7 +1753,7 @@ func (x *DeleteRunResponse) String() string {
 func (*DeleteRunResponse) ProtoMessage() {}
 
 func (x *DeleteRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[16]
+	mi := &file_reagent_v1_run_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1587,7 +1766,7 @@ func (x *DeleteRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRunResponse.ProtoReflect.Descriptor instead.
 func (*DeleteRunResponse) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{16}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{18}
 }
 
 type RetryRunRequest struct {
@@ -1600,7 +1779,7 @@ type RetryRunRequest struct {
 
 func (x *RetryRunRequest) Reset() {
 	*x = RetryRunRequest{}
-	mi := &file_reagent_v1_run_proto_msgTypes[17]
+	mi := &file_reagent_v1_run_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1612,7 +1791,7 @@ func (x *RetryRunRequest) String() string {
 func (*RetryRunRequest) ProtoMessage() {}
 
 func (x *RetryRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_reagent_v1_run_proto_msgTypes[17]
+	mi := &file_reagent_v1_run_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1625,7 +1804,7 @@ func (x *RetryRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryRunRequest.ProtoReflect.Descriptor instead.
 func (*RetryRunRequest) Descriptor() ([]byte, []int) {
-	return file_reagent_v1_run_proto_rawDescGZIP(), []int{17}
+	return file_reagent_v1_run_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RetryRunRequest) GetOrg() string {
@@ -1686,7 +1865,7 @@ const file_reagent_v1_run_proto_rawDesc = "" +
 	"\x1eReleaseOwnedPullRequestRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"!\n" +
-	"\x1fReleaseOwnedPullRequestResponse\"\xde\f\n" +
+	"\x1fReleaseOwnedPullRequestResponse\"\xa0\r\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1e\n" +
@@ -1729,7 +1908,8 @@ const file_reagent_v1_run_proto_rawDesc = "" +
 	"\x13picked_runner_names\x18\x1d \x03(\tR\x11pickedRunnerNames\x12\x1b\n" +
 	"\tdigest_id\x18\x1e \x01(\tR\bdigestId\x12\x1f\n" +
 	"\vdigest_name\x18\x1f \x01(\tR\n" +
-	"digestName\"\x9d\x01\n" +
+	"digestName\x12@\n" +
+	"\x0edigest_message\x18  \x01(\v2\x19.reagent.v1.DigestMessageR\rdigestMessage\"\x9d\x01\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rSTATUS_QUEUED\x10\x01\x12\x12\n" +
@@ -1750,7 +1930,22 @@ const file_reagent_v1_run_proto_rawDesc = "" +
 	"\vKIND_REVIEW\x10\x01\x12\x12\n" +
 	"\x0eKIND_FOLLOW_UP\x10\x02\x12\x12\n" +
 	"\x0eKIND_ITERATION\x10\x03\x12\x0f\n" +
-	"\vKIND_DIGEST\x10\x04\"\xe0\x01\n" +
+	"\vKIND_DIGEST\x10\x04\"X\n" +
+	"\rDigestMessage\x123\n" +
+	"\x05lines\x18\x01 \x03(\v2\x1d.reagent.v1.DigestMessageLineR\x05lines\x12\x12\n" +
+	"\x04note\x18\x02 \x01(\tR\x04note\"\xdb\x01\n" +
+	"\x11DigestMessageLine\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x03 \x01(\tR\n" +
+	"repository\x12\x16\n" +
+	"\x06number\x18\x04 \x01(\x05R\x06number\x12\x14\n" +
+	"\x05issue\x18\x05 \x01(\bR\x05issue\x12\x14\n" +
+	"\x05title\x18\x06 \x01(\tR\x05title\x12\x10\n" +
+	"\x03url\x18\a \x01(\tR\x03url\x12\x12\n" +
+	"\x04text\x18\b \x01(\tR\x04text\x12\x16\n" +
+	"\x06repeat\x18\t \x01(\bR\x06repeat\"\xe0\x01\n" +
 	"\n" +
 	"RunFinding\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
@@ -1827,7 +2022,7 @@ func file_reagent_v1_run_proto_rawDescGZIP() []byte {
 }
 
 var file_reagent_v1_run_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_reagent_v1_run_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_reagent_v1_run_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_reagent_v1_run_proto_goTypes = []any{
 	(OwnedPullRequest_Phase)(0),             // 0: reagent.v1.OwnedPullRequest.Phase
 	(Run_Status)(0),                         // 1: reagent.v1.Run.Status
@@ -1839,60 +2034,64 @@ var file_reagent_v1_run_proto_goTypes = []any{
 	(*ReleaseOwnedPullRequestRequest)(nil),  // 7: reagent.v1.ReleaseOwnedPullRequestRequest
 	(*ReleaseOwnedPullRequestResponse)(nil), // 8: reagent.v1.ReleaseOwnedPullRequestResponse
 	(*Run)(nil),                             // 9: reagent.v1.Run
-	(*RunFinding)(nil),                      // 10: reagent.v1.RunFinding
-	(*RunLogEntry)(nil),                     // 11: reagent.v1.RunLogEntry
-	(*ListRunsRequest)(nil),                 // 12: reagent.v1.ListRunsRequest
-	(*ListRunsResponse)(nil),                // 13: reagent.v1.ListRunsResponse
-	(*GetRunRequest)(nil),                   // 14: reagent.v1.GetRunRequest
-	(*ListRunLogRequest)(nil),               // 15: reagent.v1.ListRunLogRequest
-	(*ListRunLogResponse)(nil),              // 16: reagent.v1.ListRunLogResponse
-	(*CreateRunRequest)(nil),                // 17: reagent.v1.CreateRunRequest
-	(*CancelRunRequest)(nil),                // 18: reagent.v1.CancelRunRequest
-	(*DeleteRunRequest)(nil),                // 19: reagent.v1.DeleteRunRequest
-	(*DeleteRunResponse)(nil),               // 20: reagent.v1.DeleteRunResponse
-	(*RetryRunRequest)(nil),                 // 21: reagent.v1.RetryRunRequest
-	(*timestamppb.Timestamp)(nil),           // 22: google.protobuf.Timestamp
-	(Finding_Severity)(0),                   // 23: reagent.v1.Finding.Severity
+	(*DigestMessage)(nil),                   // 10: reagent.v1.DigestMessage
+	(*DigestMessageLine)(nil),               // 11: reagent.v1.DigestMessageLine
+	(*RunFinding)(nil),                      // 12: reagent.v1.RunFinding
+	(*RunLogEntry)(nil),                     // 13: reagent.v1.RunLogEntry
+	(*ListRunsRequest)(nil),                 // 14: reagent.v1.ListRunsRequest
+	(*ListRunsResponse)(nil),                // 15: reagent.v1.ListRunsResponse
+	(*GetRunRequest)(nil),                   // 16: reagent.v1.GetRunRequest
+	(*ListRunLogRequest)(nil),               // 17: reagent.v1.ListRunLogRequest
+	(*ListRunLogResponse)(nil),              // 18: reagent.v1.ListRunLogResponse
+	(*CreateRunRequest)(nil),                // 19: reagent.v1.CreateRunRequest
+	(*CancelRunRequest)(nil),                // 20: reagent.v1.CancelRunRequest
+	(*DeleteRunRequest)(nil),                // 21: reagent.v1.DeleteRunRequest
+	(*DeleteRunResponse)(nil),               // 22: reagent.v1.DeleteRunResponse
+	(*RetryRunRequest)(nil),                 // 23: reagent.v1.RetryRunRequest
+	(*timestamppb.Timestamp)(nil),           // 24: google.protobuf.Timestamp
+	(Finding_Severity)(0),                   // 25: reagent.v1.Finding.Severity
 }
 var file_reagent_v1_run_proto_depIdxs = []int32{
 	0,  // 0: reagent.v1.OwnedPullRequest.phase:type_name -> reagent.v1.OwnedPullRequest.Phase
-	22, // 1: reagent.v1.OwnedPullRequest.created_at:type_name -> google.protobuf.Timestamp
-	22, // 2: reagent.v1.OwnedPullRequest.updated_at:type_name -> google.protobuf.Timestamp
+	24, // 1: reagent.v1.OwnedPullRequest.created_at:type_name -> google.protobuf.Timestamp
+	24, // 2: reagent.v1.OwnedPullRequest.updated_at:type_name -> google.protobuf.Timestamp
 	4,  // 3: reagent.v1.ListOwnedPullRequestsResponse.pull_requests:type_name -> reagent.v1.OwnedPullRequest
 	2,  // 4: reagent.v1.Run.trigger:type_name -> reagent.v1.Run.Trigger
 	1,  // 5: reagent.v1.Run.status:type_name -> reagent.v1.Run.Status
-	10, // 6: reagent.v1.Run.findings:type_name -> reagent.v1.RunFinding
-	22, // 7: reagent.v1.Run.created_at:type_name -> google.protobuf.Timestamp
-	22, // 8: reagent.v1.Run.started_at:type_name -> google.protobuf.Timestamp
-	22, // 9: reagent.v1.Run.finished_at:type_name -> google.protobuf.Timestamp
+	12, // 6: reagent.v1.Run.findings:type_name -> reagent.v1.RunFinding
+	24, // 7: reagent.v1.Run.created_at:type_name -> google.protobuf.Timestamp
+	24, // 8: reagent.v1.Run.started_at:type_name -> google.protobuf.Timestamp
+	24, // 9: reagent.v1.Run.finished_at:type_name -> google.protobuf.Timestamp
 	3,  // 10: reagent.v1.Run.kind:type_name -> reagent.v1.Run.Kind
-	23, // 11: reagent.v1.RunFinding.severity:type_name -> reagent.v1.Finding.Severity
-	22, // 12: reagent.v1.RunLogEntry.created_at:type_name -> google.protobuf.Timestamp
-	9,  // 13: reagent.v1.ListRunsResponse.runs:type_name -> reagent.v1.Run
-	11, // 14: reagent.v1.ListRunLogResponse.entries:type_name -> reagent.v1.RunLogEntry
-	12, // 15: reagent.v1.RunService.ListRuns:input_type -> reagent.v1.ListRunsRequest
-	14, // 16: reagent.v1.RunService.GetRun:input_type -> reagent.v1.GetRunRequest
-	15, // 17: reagent.v1.RunService.ListRunLog:input_type -> reagent.v1.ListRunLogRequest
-	17, // 18: reagent.v1.RunService.CreateRun:input_type -> reagent.v1.CreateRunRequest
-	18, // 19: reagent.v1.RunService.CancelRun:input_type -> reagent.v1.CancelRunRequest
-	21, // 20: reagent.v1.RunService.RetryRun:input_type -> reagent.v1.RetryRunRequest
-	19, // 21: reagent.v1.RunService.DeleteRun:input_type -> reagent.v1.DeleteRunRequest
-	5,  // 22: reagent.v1.RunService.ListOwnedPullRequests:input_type -> reagent.v1.ListOwnedPullRequestsRequest
-	7,  // 23: reagent.v1.RunService.ReleaseOwnedPullRequest:input_type -> reagent.v1.ReleaseOwnedPullRequestRequest
-	13, // 24: reagent.v1.RunService.ListRuns:output_type -> reagent.v1.ListRunsResponse
-	9,  // 25: reagent.v1.RunService.GetRun:output_type -> reagent.v1.Run
-	16, // 26: reagent.v1.RunService.ListRunLog:output_type -> reagent.v1.ListRunLogResponse
-	9,  // 27: reagent.v1.RunService.CreateRun:output_type -> reagent.v1.Run
-	9,  // 28: reagent.v1.RunService.CancelRun:output_type -> reagent.v1.Run
-	9,  // 29: reagent.v1.RunService.RetryRun:output_type -> reagent.v1.Run
-	20, // 30: reagent.v1.RunService.DeleteRun:output_type -> reagent.v1.DeleteRunResponse
-	6,  // 31: reagent.v1.RunService.ListOwnedPullRequests:output_type -> reagent.v1.ListOwnedPullRequestsResponse
-	8,  // 32: reagent.v1.RunService.ReleaseOwnedPullRequest:output_type -> reagent.v1.ReleaseOwnedPullRequestResponse
-	24, // [24:33] is the sub-list for method output_type
-	15, // [15:24] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	10, // 11: reagent.v1.Run.digest_message:type_name -> reagent.v1.DigestMessage
+	11, // 12: reagent.v1.DigestMessage.lines:type_name -> reagent.v1.DigestMessageLine
+	25, // 13: reagent.v1.RunFinding.severity:type_name -> reagent.v1.Finding.Severity
+	24, // 14: reagent.v1.RunLogEntry.created_at:type_name -> google.protobuf.Timestamp
+	9,  // 15: reagent.v1.ListRunsResponse.runs:type_name -> reagent.v1.Run
+	13, // 16: reagent.v1.ListRunLogResponse.entries:type_name -> reagent.v1.RunLogEntry
+	14, // 17: reagent.v1.RunService.ListRuns:input_type -> reagent.v1.ListRunsRequest
+	16, // 18: reagent.v1.RunService.GetRun:input_type -> reagent.v1.GetRunRequest
+	17, // 19: reagent.v1.RunService.ListRunLog:input_type -> reagent.v1.ListRunLogRequest
+	19, // 20: reagent.v1.RunService.CreateRun:input_type -> reagent.v1.CreateRunRequest
+	20, // 21: reagent.v1.RunService.CancelRun:input_type -> reagent.v1.CancelRunRequest
+	23, // 22: reagent.v1.RunService.RetryRun:input_type -> reagent.v1.RetryRunRequest
+	21, // 23: reagent.v1.RunService.DeleteRun:input_type -> reagent.v1.DeleteRunRequest
+	5,  // 24: reagent.v1.RunService.ListOwnedPullRequests:input_type -> reagent.v1.ListOwnedPullRequestsRequest
+	7,  // 25: reagent.v1.RunService.ReleaseOwnedPullRequest:input_type -> reagent.v1.ReleaseOwnedPullRequestRequest
+	15, // 26: reagent.v1.RunService.ListRuns:output_type -> reagent.v1.ListRunsResponse
+	9,  // 27: reagent.v1.RunService.GetRun:output_type -> reagent.v1.Run
+	18, // 28: reagent.v1.RunService.ListRunLog:output_type -> reagent.v1.ListRunLogResponse
+	9,  // 29: reagent.v1.RunService.CreateRun:output_type -> reagent.v1.Run
+	9,  // 30: reagent.v1.RunService.CancelRun:output_type -> reagent.v1.Run
+	9,  // 31: reagent.v1.RunService.RetryRun:output_type -> reagent.v1.Run
+	22, // 32: reagent.v1.RunService.DeleteRun:output_type -> reagent.v1.DeleteRunResponse
+	6,  // 33: reagent.v1.RunService.ListOwnedPullRequests:output_type -> reagent.v1.ListOwnedPullRequestsResponse
+	8,  // 34: reagent.v1.RunService.ReleaseOwnedPullRequest:output_type -> reagent.v1.ReleaseOwnedPullRequestResponse
+	26, // [26:35] is the sub-list for method output_type
+	17, // [17:26] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_reagent_v1_run_proto_init() }
@@ -1907,7 +2106,7 @@ func file_reagent_v1_run_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_reagent_v1_run_proto_rawDesc), len(file_reagent_v1_run_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   18,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
