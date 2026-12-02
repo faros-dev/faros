@@ -722,11 +722,13 @@ on GitHub by a digest.
   2000 characters each, so a long digest is split between repositories, or
   between lines where it must, and posted in order; past ten messages the
   rest is counted). A webhook that answers 429 with Retry-After is retried
-  after the time it gave. Every rendering groups
+  after the time it gave. The text, Slack and Discord renderings group
   the lines by repository, owners together, in the reviewer's order within a
-  repository; the run keeps the lines with what each is about
-  (`runs.digest_message`), and its page shows them that way with a link per
-  line. A format a webhook's
+  repository. `format = json` keeps the reviewer's order: each item names
+  its repository, so a receiver can group them itself. The run keeps the
+  lines with what each is about (`runs.digest_message`), and its page shows
+  them grouped with a link per line. The run keeps them even when delivery
+  fails, so a message that never arrived can still be read there. A format a webhook's
   host is known not to take is refused when the digest is saved, not on
   every delivery. A failed POST is retried three
   times with backoff; each attempt is kept (`digest_deliveries`, with status

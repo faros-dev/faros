@@ -1073,6 +1073,10 @@ func TestFinishDigest(t *testing.T) {
 	if failed.Status != store.RunFailed || !strings.Contains(failed.StatusDetail, "could not be delivered") {
 		t.Fatalf("run = %s %q", failed.Status, failed.StatusDetail)
 	}
+	// The message that never arrived can still be read on the run.
+	if !strings.Contains(string(failed.DigestMessage), "#8 has no review") {
+		t.Errorf("a failed delivery's run keeps message %s", failed.DigestMessage)
+	}
 	after, _ = s.store.GetDigest(ctx, org.ID, d.ID)
 	if !after.CursorAt.Equal(cursorNow) || after.LastError == "" {
 		t.Errorf("digest after a failed delivery: cursor %s (was %s), error %q", after.CursorAt, cursorNow, after.LastError)
