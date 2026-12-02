@@ -931,15 +931,26 @@ func (s *Server) finishDigest(ctx context.Context, run *store.Run, result *reage
 		return
 	}
 	message := renderDigestText(lines, note)
+	// The message is kept before it is delivered, so that a run whose
+	// delivery fails still shows what it would have said.
+	if kept, err := renderDigestMessage(lines, note); err == nil {
+		if err := s.store.SetRunDigestMessage(ctx, run.ID, kept); err != nil {
+			s.log.Error("could not keep the digest's message", "run", run.ID, "error", err)
+		}
+	}
 	if d.WebhookURL != "" {
 		runURL := fmt.Sprintf("%s/orgs/%s/runs/%s", s.cfg.ExternalURL, orgSlugOf(ctx, s, run.OrgID), run.ID)
-		body, err := renderDigestPayload(d, lines, note, now, runURL)
+		bodies, err := renderDigestPayloads(d, lines, note, now, runURL)
 		if err != nil {
 			fail("the message could not be rendered", err)
 			return
 		}
-		logLine("phase", fmt.Sprintf("Sending %d item(s) to the webhook", len(lines)))
-		if err := s.deliverDigest(ctx, d, run, body); err != nil {
+		if len(bodies) > 1 {
+			logLine("phase", fmt.Sprintf("Sending %d item(s) to the webhook in %d messages", len(lines), len(bodies)))
+		} else {
+			logLine("phase", fmt.Sprintf("Sending %d item(s) to the webhook", len(lines)))
+		}
+		if err := s.deliverDigest(ctx, d, run, bodies); err != nil {
 			fail("the message was written but could not be delivered: "+err.Error(), err)
 			return
 		}

@@ -205,6 +205,35 @@ message Run {
   // The digest a KIND_DIGEST run is for, and its name.
   string digest_id = 30;
   string digest_name = 31;
+  // The message a digest run wrote, line by line. Set by GetRun only; summary
+  // carries the same message as plain text.
+  DigestMessage digest_message = 32;
+}
+
+// A digest's message with what each line is about, for showing it grouped
+// by repository with links.
+message DigestMessage {
+  repeated DigestMessageLine lines = 1;
+  // One optional sentence about the whole.
+  string note = 2;
+}
+
+message DigestMessageLine {
+  string key = 1;
+  // opened | review_requested | mentioned | assigned | replied | pushed |
+  // checks_failed | changes_requested | waiting | stale
+  string kind = 2;
+  // owner/name
+  string repository = 3;
+  int32 number = 4;
+  // True for an issue, false for a pull request.
+  bool issue = 5;
+  string title = 6;
+  string url = 7;
+  // The line the reviewer wrote.
+  string text = 8;
+  // A reminder said before.
+  bool repeat = 9;
 }
 
 message RunFinding {

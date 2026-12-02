@@ -674,6 +674,37 @@ export interface V1DigestItem {
 }
 
 /**
+ * A digest's message with what each line is about, for showing it grouped
+ * by repository with links.
+ */
+export interface V1DigestMessage {
+  lines?: V1DigestMessageLine[];
+  /** One optional sentence about the whole. */
+  note?: string;
+}
+
+export interface V1DigestMessageLine {
+  key?: string;
+  /**
+   * opened | review_requested | mentioned | assigned | replied | pushed |
+   * checks_failed | changes_requested | waiting | stale
+   */
+  kind?: string;
+  /** owner/name */
+  repository?: string;
+  /** @format int32 */
+  number?: number;
+  /** True for an issue, false for a pull request. */
+  issue?: boolean;
+  title?: string;
+  url?: string;
+  /** The line the reviewer wrote. */
+  text?: string;
+  /** A reminder said before. */
+  repeat?: boolean;
+}
+
+/**
  * One repository a digest watches. It always tells about what involves the
  * login there: asked to review, mentioned, assigned, author, or in a thread.
  * The switches add what a maintainer wants to see too.
@@ -1385,6 +1416,11 @@ export interface V1Run {
   /** The digest a KIND_DIGEST run is for, and its name. */
   digestId?: string;
   digestName?: string;
+  /**
+   * The message a digest run wrote, line by line. Set by GetRun only; summary
+   * carries the same message as plain text.
+   */
+  digestMessage?: V1DigestMessage;
 }
 
 export interface V1RunDigestResponse {

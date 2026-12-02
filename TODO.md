@@ -211,7 +211,6 @@ webhook; nothing has run against real GitHub or a real model yet.
 - [ ] Reading through an app's installation token, for repositories an app is installed on
 - [ ] ETags on the lists, as polling has
 - [ ] Review requests through a team: the login's teams are not known, so only direct requests count
-- [ ] A Discord message longer than 2000 characters is cut with a count; send several messages instead
 - [~] The dispatcher leaves digest runs to runners from v0.0.16 on, with a queue reason; "Run now" looks in the background; runners show how many runs they have in progress
 
 ## 7. Org-owned GitHub Apps

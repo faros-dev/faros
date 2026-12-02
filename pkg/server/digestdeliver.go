@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -147,10 +148,17 @@ func (s *Server) webhookClient() *http.Client {
 	return s.webhooks
 }
 
-// deliverDigest POSTs a message to the digest's webhook, trying a few times,
-// and records every attempt. It returns the last attempt's error when none
-// succeeded.
-func (s *Server) deliverDigest(ctx context.Context, d *store.Digest, run *store.Run, body []byte) error {
+// digestPartGap is the pause between the messages of one digest, which
+// keeps a burst within what Discord lets a webhook post.
+var digestPartGap = 500 * time.Millisecond
+
+// maxRetryAfter bounds how long a webhook's "come back later" is honoured.
+const maxRetryAfter = 30 * time.Second
+
+// deliverDigest POSTs a digest's messages to its webhook in order, each tried
+// a few times, and records every attempt. It stops at the first message that
+// cannot be delivered and returns that attempt's error.
+func (s *Server) deliverDigest(ctx context.Context, d *store.Digest, run *store.Run, bodies [][]byte) error {
 	var secret []byte
 	if len(d.EncWebhookSecret) > 0 {
 		if s.box == nil {
@@ -167,18 +175,37 @@ func (s *Server) deliverDigest(ctx context.Context, d *store.Digest, run *store.
 	if err != nil {
 		return err
 	}
+	for i, body := range bodies {
+		if i > 0 && !sleep(ctx, digestPartGap) {
+			return ctx.Err()
+		}
+		if err := s.deliverOne(ctx, d, run, target, secret, body); err != nil {
+			if len(bodies) > 1 {
+				return fmt.Errorf("message %d of %d: %w", i+1, len(bodies), err)
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+// deliverOne POSTs one message, trying a few times.
+func (s *Server) deliverOne(ctx context.Context, d *store.Digest, run *store.Run, target string, secret, body []byte) error {
 	var lastErr error
+	var retryAfter time.Duration
 	for attempt := 1; attempt <= digestDeliveryAttempts; attempt++ {
 		if attempt > 1 {
 			wait := time.Duration(1<<(attempt-1)) * 2 * time.Second
-			select {
-			case <-ctx.Done():
+			if retryAfter > 0 {
+				// The webhook said when; that beats guessing.
+				wait = retryAfter
+			}
+			if !sleep(ctx, wait) {
 				return lastErr
-			case <-time.After(wait):
 			}
 		}
 		delivery := &store.DigestDelivery{DigestID: d.ID, OrgID: d.OrgID, RunID: &run.ID, Attempt: int32(attempt)}
-		lastErr = s.postDigest(ctx, target, secret, run.ID, body, delivery)
+		lastErr, retryAfter = s.postDigest(ctx, target, secret, run.ID, body, delivery)
 		if err := s.store.InsertDigestDelivery(context.WithoutCancel(ctx), delivery); err != nil {
 			s.log.Error("could not record a digest delivery", "digest", d.ID, "error", err)
 		}
@@ -192,12 +219,24 @@ func (s *Server) deliverDigest(ctx context.Context, d *store.Digest, run *store.
 	return lastErr
 }
 
+// sleep waits for d, or reports false when ctx ends first.
+func sleep(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(d):
+		return true
+	}
+}
+
 // postDigest makes one attempt and fills in what the webhook answered.
-func (s *Server) postDigest(ctx context.Context, target string, secret []byte, runID string, body []byte, delivery *store.DigestDelivery) error {
+// retryAfter is how long the webhook asked to wait before trying again, when
+// it was rate limiting.
+func (s *Server) postDigest(ctx context.Context, target string, secret []byte, runID string, body []byte, delivery *store.DigestDelivery) (err error, retryAfter time.Duration) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader(string(body)))
 	if err != nil {
 		delivery.Error = err.Error()
-		return err
+		return err, 0
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "reagent")
@@ -211,7 +250,7 @@ func (s *Server) postDigest(ctx context.Context, target string, secret []byte, r
 	resp, err := s.webhookClient().Do(req)
 	if err != nil {
 		delivery.Error = clip(err.Error(), digestResponseKept)
-		return fmt.Errorf("the webhook could not be reached: %s", delivery.Error)
+		return fmt.Errorf("the webhook could not be reached: %s", delivery.Error), 0
 	}
 	defer resp.Body.Close()
 	answer, _ := io.ReadAll(io.LimitReader(resp.Body, digestResponseKept))
@@ -219,9 +258,26 @@ func (s *Server) postDigest(ctx context.Context, target string, secret []byte, r
 	delivery.Response = strings.ToValidUTF8(string(answer), "")
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		delivery.Error = "the webhook answered " + resp.Status
-		return errors.New(delivery.Error)
+		if resp.StatusCode == http.StatusTooManyRequests {
+			retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"))
+		}
+		return errors.New(delivery.Error), retryAfter
 	}
-	return nil
+	return nil, 0
+}
+
+// parseRetryAfter reads a Retry-After header in seconds, which Discord may
+// give with a fraction, bounded; 0 when there is none to read.
+func parseRetryAfter(v string) time.Duration {
+	secs, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+	if err != nil || secs <= 0 {
+		return 0
+	}
+	d := time.Duration(secs * float64(time.Second))
+	if d > maxRetryAfter {
+		d = maxRetryAfter
+	}
+	return d
 }
 
 // webhookState is what Server keeps for deliveries.

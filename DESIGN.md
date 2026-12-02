@@ -518,6 +518,13 @@ the thread, checks the code as it is now, and answers in the thread.
   answered with a comment there. Its prompt carries the latest review's
   summary and findings in place of a thread. This is how findings that are
   only in a review's summary are asked about.
+- **On a line, in a new thread.** A comment on a line with no
+  `in_reply_to_id` that starts with a mention of the reviewer is a question
+  about that line. It is answered with a reply under that comment. Its prompt
+  carries the comment's path, line and diff hunk, and, like a comment on the
+  conversation, the latest review's summary and findings. As on the
+  conversation, no earlier review is needed. A mention later in such a
+  comment does not count: it may be someone pointing at the reviewer.
 
 ## Pull requests the reviewer opens
 
@@ -711,8 +718,17 @@ on GitHub by a digest.
   (`X-Reagent-Signature-256: sha256=<hmac>`), the secret write-only like
   every secret. `format = slack` sends the same rendered as a Slack message
   (`text` in mrkdwn with a link per item) for Slack and Mattermost incoming
-  webhooks, and `format = discord` as one Discord message (`content`, at most
-  2000 characters; lines that do not fit are counted). A format a webhook's
+  webhooks, and `format = discord` as Discord messages (`content`, at most
+  2000 characters each, so a long digest is split between repositories, or
+  between lines where it must, and posted in order; past ten messages the
+  rest is counted). A webhook that answers 429 with Retry-After is retried
+  after the time it gave. The text, Slack and Discord renderings group
+  the lines by repository, owners together, in the reviewer's order within a
+  repository. `format = json` keeps the reviewer's order: each item names
+  its repository, so a receiver can group them itself. The run keeps the
+  lines with what each is about (`runs.digest_message`), and its page shows
+  them grouped with a link per line. The run keeps them even when delivery
+  fails, so a message that never arrived can still be read there. A format a webhook's
   host is known not to take is refused when the digest is saved, not on
   every delivery. A failed POST is retried three
   times with backoff; each attempt is kept (`digest_deliveries`, with status

@@ -334,6 +334,10 @@ comment that starts with a mention of it: the app's name (`@reagent-dev why
 was this flagged?`), or the account's login with a GitHub user. It answers
 there. This is how to ask about findings that are only in the summary.
 
+A new comment on a line that starts with a mention of the reviewer asks it
+about that line (`@reagent-dev is this copied from the chart?`). It answers in
+that comment's thread, and the pull request need not have been reviewed.
+
 ### Ask the reviewer to open a pull request
 
 Ask in either place, in your own words:

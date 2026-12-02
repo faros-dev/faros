@@ -115,8 +115,20 @@ func TestValidateDigestAnswer(t *testing.T) {
 		t.Errorf("lines = %+v", lines)
 	}
 	text := renderDigestText(lines, note)
-	if !strings.Contains(text, "- still no review after 6 days\n  https://github.invalid/a/b/pull/2\n") || !strings.HasSuffix(text, "\n\ntwo lines") {
+	if !strings.HasPrefix(text, "a/b\n- still no review after 6 days\n  https://github.invalid/a/b/pull/2\n") || !strings.HasSuffix(text, "\n\ntwo lines") {
 		t.Errorf("text = %q", text)
+	}
+	kept, err := renderDigestMessage(lines, note)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pb := digestMessagePB(kept)
+	if pb == nil || pb.GetNote() != "two lines" || len(pb.GetLines()) != 2 || pb.GetLines()[0].GetKey() != "stale:a/b#2" ||
+		!pb.GetLines()[0].GetRepeat() || pb.GetLines()[1].GetUrl() != "https://github.invalid/a/b/pull/1" || pb.GetLines()[1].GetNumber() != 1 {
+		t.Errorf("kept message = %+v", pb)
+	}
+	if digestMessagePB(nil) != nil || digestMessagePB([]byte("nonsense")) != nil {
+		t.Error("a run without a kept message got one")
 	}
 	d := &store.Digest{Name: "Up & coming", Login: "bob", Format: store.FormatSlack}
 	slack, err := renderDigestPayload(d, lines, note, time.Unix(0, 0), "")
@@ -127,7 +139,7 @@ func TestValidateDigestAnswer(t *testing.T) {
 	if err := json.Unmarshal(slack, &msg); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(msg["text"], "*Up &amp; coming* · 2 items\n• <https://github.invalid/a/b/pull/2|a/b#2> still no review after 6 days\n• <https://github.invalid/a/b/pull/1|a/b#1> alice opened &lt;#1&gt;\n_two lines_") {
+	if !strings.HasPrefix(msg["text"], "*Up &amp; coming* · 2 items\n*a/b*\n• <https://github.invalid/a/b/pull/2|#2> still no review after 6 days\n• <https://github.invalid/a/b/pull/1|#1> alice opened &lt;#1&gt;\n_two lines_") {
 		t.Errorf("slack text = %q", msg["text"])
 	}
 	d.Format = store.FormatJSON
@@ -325,47 +337,162 @@ func newDigestForge() *digestForge {
 	}
 }
 
+func TestGroupByRepository(t *testing.T) {
+	line := func(repo string, n int) digestLine {
+		return digestLine{Event: digestEvent{Repository: repo, Number: n}, Text: fmt.Sprint(n)}
+	}
+	groups := groupByRepository([]digestLine{line("platform-mesh/platform-mesh", 1), line("kcp-dev/kcp", 2), line("Kcp-dev/api-syncagent", 3), line("kcp-dev/kcp", 4)})
+	var got []string
+	for _, g := range groups {
+		var ns []string
+		for _, l := range g.Lines {
+			ns = append(ns, l.Text)
+		}
+		got = append(got, g.Repository+":"+strings.Join(ns, ","))
+	}
+	if want := "Kcp-dev/api-syncagent:3|kcp-dev/kcp:2,4|platform-mesh/platform-mesh:1"; strings.Join(got, "|") != want {
+		t.Errorf("groups = %v, want %s", got, want)
+	}
+}
+
 func TestRenderDigestDiscord(t *testing.T) {
 	d := &store.Digest{Name: "Up*stream", Format: store.FormatDiscord}
 	var lines []digestLine
 	for i := 1; i <= 40; i++ {
+		repo := "a/b"
+		if i > 25 {
+			repo = "c/d"
+		}
 		lines = append(lines, digestLine{
-			Event: digestEvent{Repository: "a/b", Number: i, URL: fmt.Sprintf("https://github.invalid/a/b/pull/%d", i)},
+			Event: digestEvent{Repository: repo, Number: i, URL: fmt.Sprintf("https://github.invalid/%s/pull/%d", repo, i)},
 			Text:  fmt.Sprintf("line %d with @everyone and some_text that is long enough to count, really it is", i),
 		})
 	}
-	body, err := renderDigestPayload(d, lines, "a note", time.Unix(0, 0), "")
+	bodies, err := renderDigestPayloads(d, lines, "a note", time.Unix(0, 0), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var msg discordMessage
-	if err := json.Unmarshal(body, &msg); err != nil {
-		t.Fatal(err)
+	if len(bodies) < 2 {
+		t.Fatalf("40 long lines fit in %d message(s)", len(bodies))
 	}
-	content := msg.Content
-	if n := utf8.RuneCountInString(content); n > maxDiscordContent {
-		t.Errorf("content is %d characters, over Discord's %d", n, maxDiscordContent)
+	var all strings.Builder
+	for i, body := range bodies {
+		var msg discordMessage
+		if err := json.Unmarshal(body, &msg); err != nil {
+			t.Fatal(err)
+		}
+		if n := utf8.RuneCountInString(msg.Content); n > maxDiscordContent {
+			t.Errorf("message %d is %d characters, over Discord's %d", i+1, n, maxDiscordContent)
+		}
+		if !strings.Contains(string(body), `"allowed_mentions":{"parse":[]}`) {
+			t.Errorf("message %d does not switch mentions off: %s", i+1, body)
+		}
+		// Every message says which repository its lines are about.
+		if i > 0 && !strings.HasPrefix(msg.Content, "**a/b**\n") && !strings.HasPrefix(msg.Content, "**c/d**\n") {
+			t.Errorf("message %d starts without a repository: %q", i+1, msg.Content[:40])
+		}
+		all.WriteString(msg.Content + "\n")
 	}
-	if !strings.HasPrefix(content, "**Up\\*stream** · 40 items\n• [a/b#1](https://github.invalid/a/b/pull/1) line 1 with @everyone and some\\_text") {
-		t.Errorf("content starts %q", content[:120])
+	content := all.String()
+	if !strings.HasPrefix(content, "**Up\\*stream** · 40 items\n**a/b**\n• [#1](https://github.invalid/a/b/pull/1) line 1 with @everyone and some\\_text") {
+		t.Errorf("first message starts %q", content[:120])
 	}
-	if !strings.Contains(content, "…and ") || !strings.Contains(content, " more; see the run.\n_a note_") {
+	for i := 1; i <= 40; i++ {
+		if !strings.Contains(content, fmt.Sprintf("[#%d](", i)) {
+			t.Errorf("line %d was not sent", i)
+		}
+	}
+	if strings.Contains(content, "more; see the run") || !strings.HasSuffix(strings.TrimSpace(content), "_a note_") {
 		t.Errorf("content ends %q", content[len(content)-80:])
-	}
-	if msg.AllowedMentions.Parse == nil || len(msg.AllowedMentions.Parse) != 0 || !strings.Contains(string(body), `"allowed_mentions":{"parse":[]}`) {
-		t.Errorf("mentions are not switched off: %s", body)
 	}
 	if discordEscape(`a \* b`) != `a \\\* b` {
 		t.Errorf("an escape the model wrote is not kept: %q", discordEscape(`a \* b`))
 	}
-	// Everything that fits is sent, counted in characters, and a last line
-	// that fits is not replaced by a count.
-	short := lines[:2]
+
+	// Counted in characters: two lines that fit in characters but not in
+	// bytes go in one message.
+	short := []digestLine{lines[0], lines[1]}
 	short[1].Text = strings.Repeat("ž", 1700)
-	body, _ = renderDigestPayload(d, short, "", time.Unix(0, 0), "")
-	_ = json.Unmarshal(body, &msg)
-	if strings.Contains(msg.Content, "more; see the run") || utf8.RuneCountInString(msg.Content) > maxDiscordContent {
-		t.Errorf("two lines that fit in characters were cut: %d characters, %d bytes", utf8.RuneCountInString(msg.Content), len(msg.Content))
+	bodies, _ = renderDigestPayloads(d, short, "", time.Unix(0, 0), "")
+	if len(bodies) != 1 {
+		t.Errorf("two lines that fit in characters took %d messages", len(bodies))
+	}
+
+	// Past the most messages a digest sends, the rest is counted.
+	var many []digestLine
+	for i := 1; i <= 400; i++ {
+		many = append(many, digestLine{Event: digestEvent{Repository: "a/b", Number: i, URL: "https://github.invalid/a/b/pull/1"}, Text: strings.Repeat("x", 120)})
+	}
+	bodies, _ = renderDigestPayloads(d, many, "", time.Unix(0, 0), "")
+	var last discordMessage
+	_ = json.Unmarshal(bodies[len(bodies)-1], &last)
+	if len(bodies) != maxDiscordMessages || !strings.Contains(last.Content, "more; see the run") || utf8.RuneCountInString(last.Content) > maxDiscordContent {
+		t.Errorf("400 lines: %d messages, last ends %q", len(bodies), last.Content[len(last.Content)-40:])
+	}
+
+	// JSON and Slack stay one message.
+	d.Format = store.FormatSlack
+	if bodies, _ := renderDigestPayloads(d, lines, "", time.Unix(0, 0), ""); len(bodies) != 1 {
+		t.Errorf("Slack took %d messages", len(bodies))
+	}
+}
+
+func TestParseRetryAfter(t *testing.T) {
+	for v, want := range map[string]time.Duration{"": 0, "x": 0, "-1": 0, "2": 2 * time.Second, "0.35": 350 * time.Millisecond, "600": maxRetryAfter} {
+		if got := parseRetryAfter(v); got != want {
+			t.Errorf("parseRetryAfter(%q) = %s, want %s", v, got, want)
+		}
+	}
+}
+
+func TestDeliverDigestInParts(t *testing.T) {
+	s := testServer(t)
+	s.cfg.WebhookAllowPrivate = true
+	ctx := store.AsSystem(context.Background())
+	old := digestPartGap
+	digestPartGap = 0
+	defer func() { digestPartGap = old }()
+
+	var mu sync.Mutex
+	var got []string
+	limited := false
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		// The second message is rate limited once, as Discord does.
+		if len(got) == 1 && !limited {
+			limited = true
+			w.Header().Set("Retry-After", "0.05")
+			w.WriteHeader(http.StatusTooManyRequests)
+			fmt.Fprint(w, `{"message":"You are being rate limited.","retry_after":0.05}`)
+			return
+		}
+		got = append(got, string(body))
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer hook.Close()
+	org, d := newDigestFixture(t, s, "https://api.github.invalid", hook.URL)
+	d.Format = store.FormatDiscord
+	run, _, _, err := s.store.QueueRun(ctx, store.NewRun{Kind: store.KindDigest, OrgID: org.ID, DigestID: &d.ID, Trigger: store.TriggerManual, Harness: "claude-code", Prompt: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if err := s.deliverDigest(ctx, d, run, [][]byte{[]byte(`{"content":"one"}`), []byte(`{"content":"two"}`), []byte(`{"content":"three"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) > 3*time.Second {
+		t.Errorf("the rate limit was waited out by the backoff, not by Retry-After: %s", time.Since(start))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(got, "|") != `{"content":"one"}|{"content":"two"}|{"content":"three"}` {
+		t.Errorf("webhook got %v", got)
+	}
+	deliveries, _ := s.store.ListDigestDeliveries(ctx, org.ID, d.ID, 10)
+	if len(deliveries) != 4 {
+		t.Errorf("recorded %d attempts, want 4 (three messages, one retried)", len(deliveries))
 	}
 }
 
@@ -884,6 +1011,9 @@ func TestFinishDigest(t *testing.T) {
 	if finished.Status != store.RunSucceeded || !strings.Contains(finished.Summary, "alice opened #3") || !strings.Contains(finished.Summary, "quiet otherwise") {
 		t.Fatalf("run = %s %q (%s)", finished.Status, finished.Summary, finished.StatusDetail)
 	}
+	if kept := digestMessagePB(finished.DigestMessage); kept == nil || len(kept.GetLines()) != 1 || kept.GetLines()[0].GetUrl() != "https://github.invalid/upstream/project/pull/3" || kept.GetNote() != "quiet otherwise" {
+		t.Errorf("the run keeps the message as %+v", kept)
+	}
 	got.mu.Lock()
 	if len(got.bodies) != 1 {
 		t.Fatalf("webhook got %d messages", len(got.bodies))
@@ -942,6 +1072,10 @@ func TestFinishDigest(t *testing.T) {
 	failed, _ := s.store.GetRun(ctx, org.ID, run.ID)
 	if failed.Status != store.RunFailed || !strings.Contains(failed.StatusDetail, "could not be delivered") {
 		t.Fatalf("run = %s %q", failed.Status, failed.StatusDetail)
+	}
+	// The message that never arrived can still be read on the run.
+	if !strings.Contains(string(failed.DigestMessage), "#8 has no review") {
+		t.Errorf("a failed delivery's run keeps message %s", failed.DigestMessage)
 	}
 	after, _ = s.store.GetDigest(ctx, org.ID, d.ID)
 	if !after.CursorAt.Equal(cursorNow) || after.LastError == "" {

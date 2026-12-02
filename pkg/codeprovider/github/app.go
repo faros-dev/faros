@@ -38,7 +38,7 @@ func RequiredEvents() []Requirement {
 	return []Requirement{
 		{"pull_request", "", "starting a review when a pull request is opened or updated"},
 		{"issue_comment", "", "starting a review from a /review comment, and answering comments that mention the reviewer"},
-		{"pull_request_review_comment", "", "starting a review from a /review comment on a line, and answering replies in the reviewer's threads that mention it"},
+		{"pull_request_review_comment", "", "starting a review from a /review comment on a line, and answering comments on lines that mention the reviewer"},
 	}
 }
 

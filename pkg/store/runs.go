@@ -92,28 +92,30 @@ type Run struct {
 	DigestName   string
 	DigestEvents []byte
 	// DigestMemory is what the look learned, as JSON digest items, to be
-	// remembered once the message is sent.
-	DigestMemory []byte
-	DigestCursor *time.Time
-	PRNumber     int32
-	PRTitle      string
-	PRURL        string
-	HeadSHA      string
-	BaseSHA      string
-	HeadRef      string
-	BaseRef      string
-	Trigger      string
-	Status       string
-	StatusDetail string
-	Harness      string
-	Prompt       string
-	RunnerID     *string
-	RunnerName   string
-	Attempts     int32
-	Summary      string
-	ReviewURL    string
-	CheckRunID   string
-	FindingCount int32
+	// remembered once the message is sent. DigestMessage is the message the
+	// run wrote, line by line as JSON; see the digest_message migration.
+	DigestMemory  []byte
+	DigestMessage []byte
+	DigestCursor  *time.Time
+	PRNumber      int32
+	PRTitle       string
+	PRURL         string
+	HeadSHA       string
+	BaseSHA       string
+	HeadRef       string
+	BaseRef       string
+	Trigger       string
+	Status        string
+	StatusDetail  string
+	Harness       string
+	Prompt        string
+	RunnerID      *string
+	RunnerName    string
+	Attempts      int32
+	Summary       string
+	ReviewURL     string
+	CheckRunID    string
+	FindingCount  int32
 	// Configuration snapshot taken when the run was queued.
 	RuleName      string
 	PromptName    string
@@ -148,7 +150,8 @@ const runCols = `u.id, u.org_id, coalesce(u.repository_id::text, ''), coalesce(p
 	u.skill_names, u.runner_labels, u.skills, u.model_credential_id, u.model_credential_name,
 	u.created_at, u.started_at, u.finished_at, u.kind, u.thread_comment_id, u.reply_comment_id,
 	u.conversation, u.owned_pr_id, u.asked_by, u.picked_runner_ids::text[], u.picked_runner_names,
-	u.model_credential_source, u.digest_id, coalesce(d.name, ''), u.digest_events, u.digest_cursor, u.digest_memory`
+	u.model_credential_source, u.digest_id, coalesce(d.name, ''), u.digest_events, u.digest_cursor, u.digest_memory,
+	u.digest_message`
 
 const runFrom = ` FROM runs u LEFT JOIN repositories p ON p.id=u.repository_id LEFT JOIN digests d ON d.id=u.digest_id `
 
@@ -161,7 +164,8 @@ func scanRun(row pgx.Row) (*Run, error) {
 		&r.ModelCredentialName, &r.CreatedAt,
 		&r.StartedAt, &r.FinishedAt, &r.Kind, &r.ThreadCommentID, &r.ReplyCommentID,
 		&r.Conversation, &r.OwnedPRID, &r.AskedBy, &r.PickedRunnerIDs, &r.PickedRunnerNames,
-		&r.ModelCredentialSource, &r.DigestID, &r.DigestName, &r.DigestEvents, &r.DigestCursor, &r.DigestMemory); err != nil {
+		&r.ModelCredentialSource, &r.DigestID, &r.DigestName, &r.DigestEvents, &r.DigestCursor, &r.DigestMemory,
+		&r.DigestMessage); err != nil {
 		return nil, mapErr(err)
 	}
 	return &r, nil
@@ -530,6 +534,12 @@ func (s *Store) FinishRun(ctx context.Context, id, status, detail, summary, revi
 		return nil
 	})
 	return finished, err
+}
+
+// SetRunDigestMessage keeps the message a digest run wrote, as JSON.
+func (s *Store) SetRunDigestMessage(ctx context.Context, id string, message []byte) error {
+	_, err := s.pool.Exec(ctx, `UPDATE runs SET digest_message=$2 WHERE id=$1`, id, message)
+	return mapErr(err)
 }
 
 // RunStillRunning reports whether a run has not been cancelled or superseded.

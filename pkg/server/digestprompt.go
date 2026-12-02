@@ -93,12 +93,49 @@ func validateDigestAnswer(events []digestEvent, answer *reagentv1.DigestAnswer) 
 	return lines, note, dropped
 }
 
-// renderDigestText is the message as plain text, for the run and for the
-// person reading it here.
+// digestGroup is the lines about one repository, in the order the reviewer
+// put them.
+type digestGroup struct {
+	Repository string
+	Lines      []digestLine
+}
+
+// groupByRepository orders the lines by repository, owners together, keeping
+// the reviewer's order within each.
+func groupByRepository(lines []digestLine) []digestGroup {
+	byRepo := map[string]*digestGroup{}
+	var groups []*digestGroup
+	for _, l := range lines {
+		g := byRepo[l.Event.Repository]
+		if g == nil {
+			g = &digestGroup{Repository: l.Event.Repository}
+			byRepo[l.Event.Repository] = g
+			groups = append(groups, g)
+		}
+		g.Lines = append(g.Lines, l)
+	}
+	sort.SliceStable(groups, func(i, j int) bool {
+		return strings.ToLower(groups[i].Repository) < strings.ToLower(groups[j].Repository)
+	})
+	out := make([]digestGroup, 0, len(groups))
+	for _, g := range groups {
+		out = append(out, *g)
+	}
+	return out
+}
+
+// renderDigestText is the message as plain text, grouped by repository, for
+// the run and for the person reading it here.
 func renderDigestText(lines []digestLine, note string) string {
 	var b strings.Builder
-	for _, l := range lines {
-		fmt.Fprintf(&b, "- %s\n  %s\n", l.Text, l.Event.URL)
+	for _, g := range groupByRepository(lines) {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(g.Repository + "\n")
+		for _, l := range g.Lines {
+			fmt.Fprintf(&b, "- %s\n  %s\n", l.Text, l.Event.URL)
+		}
 	}
 	if note != "" {
 		if b.Len() > 0 {
@@ -108,6 +145,57 @@ func renderDigestText(lines []digestLine, note string) string {
 		b.WriteString("\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// digestMessage is the message as kept on the run, line by line.
+type digestMessage struct {
+	Lines []digestMessageLine `json:"lines"`
+	Note  string              `json:"note,omitempty"`
+}
+
+type digestMessageLine struct {
+	Key        string `json:"key"`
+	Kind       string `json:"kind"`
+	Repository string `json:"repository"`
+	Number     int    `json:"number"`
+	Issue      bool   `json:"issue,omitempty"`
+	Title      string `json:"title,omitempty"`
+	URL        string `json:"url"`
+	Text       string `json:"text"`
+	Repeat     bool   `json:"repeat,omitempty"`
+}
+
+// renderDigestMessage is the message as the run keeps it, for the page to
+// show with links.
+func renderDigestMessage(lines []digestLine, note string) ([]byte, error) {
+	m := digestMessage{Lines: []digestMessageLine{}, Note: note}
+	for _, l := range lines {
+		m.Lines = append(m.Lines, digestMessageLine{
+			Key: l.Event.Key, Kind: l.Event.Kind, Repository: l.Event.Repository, Number: l.Event.Number, Issue: l.Event.Issue,
+			Title: l.Event.Title, URL: l.Event.URL, Text: l.Text, Repeat: l.Event.Repeat,
+		})
+	}
+	return json.Marshal(m)
+}
+
+// digestMessagePB reads a run's kept message for the API; nil when the run
+// has none.
+func digestMessagePB(data []byte) *reagentv1.DigestMessage {
+	if len(data) == 0 {
+		return nil
+	}
+	var m digestMessage
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil
+	}
+	pb := &reagentv1.DigestMessage{Note: m.Note}
+	for _, l := range m.Lines {
+		pb.Lines = append(pb.Lines, &reagentv1.DigestMessageLine{
+			Key: l.Key, Kind: l.Kind, Repository: l.Repository, Number: int32(l.Number), Issue: l.Issue, Title: l.Title,
+			Url: l.URL, Text: l.Text, Repeat: l.Repeat,
+		})
+	}
+	return pb
 }
 
 // digestPayloadItem is one item as the webhook gets it.
@@ -134,18 +222,36 @@ type digestPayload struct {
 	Items  []digestPayloadItem `json:"items"`
 }
 
-// maxDiscordContent is what a Discord webhook message may hold.
-const maxDiscordContent = 2000
+// maxDiscordContent is what a Discord webhook message may hold, and
+// maxDiscordMessages how many messages one digest sends at most.
+const (
+	maxDiscordContent  = 2000
+	maxDiscordMessages = 10
+)
 
-// renderDigestPayload is the body to send: a JSON document, the shape Slack
-// and Mattermost incoming webhooks take, or Discord's.
-func renderDigestPayload(d *store.Digest, lines []digestLine, note string, now time.Time, runURL string) ([]byte, error) {
-	switch d.Format {
-	case store.FormatSlack:
-		return json.Marshal(map[string]string{"text": renderDigestSlack(d, lines, note)})
-	case store.FormatDiscord:
+// renderDigestPayloads are the bodies to send, in order: one for JSON and
+// Slack, as many as the message needs for Discord.
+func renderDigestPayloads(d *store.Digest, lines []digestLine, note string, now time.Time, runURL string) ([][]byte, error) {
+	if d.Format != store.FormatDiscord {
+		body, err := renderDigestPayload(d, lines, note, now, runURL)
+		return [][]byte{body}, err
+	}
+	var bodies [][]byte
+	for _, content := range renderDigestDiscord(d, lines, note) {
 		// No mention of any kind pings anyone, whatever the text says.
-		return json.Marshal(discordMessage{Content: renderDigestDiscord(d, lines, note), AllowedMentions: discordMentions{Parse: []string{}}})
+		body, err := json.Marshal(discordMessage{Content: content, AllowedMentions: discordMentions{Parse: []string{}}})
+		if err != nil {
+			return nil, err
+		}
+		bodies = append(bodies, body)
+	}
+	return bodies, nil
+}
+
+// renderDigestPayload is the single body for a JSON or Slack webhook.
+func renderDigestPayload(d *store.Digest, lines []digestLine, note string, now time.Time, runURL string) ([]byte, error) {
+	if d.Format == store.FormatSlack {
+		return json.Marshal(map[string]string{"text": renderDigestSlack(d, lines, note)})
 	}
 	p := digestPayload{Digest: d.Name, Login: d.Login, At: now.UTC(), RunURL: runURL, Note: note, Items: []digestPayloadItem{}}
 	for _, l := range lines {
@@ -171,8 +277,11 @@ func renderDigestSlack(d *store.Digest, lines []digestLine, note string) string 
 		fmt.Fprintf(&b, " · %d items", len(lines))
 	}
 	b.WriteString("\n")
-	for _, l := range lines {
-		fmt.Fprintf(&b, "• <%s|%s#%d> %s\n", l.Event.URL, slackEscape(l.Event.Repository), l.Event.Number, slackEscape(l.Text))
+	for _, g := range groupByRepository(lines) {
+		fmt.Fprintf(&b, "*%s*\n", slackEscape(g.Repository))
+		for _, l := range g.Lines {
+			fmt.Fprintf(&b, "• <%s|#%d> %s\n", l.Event.URL, l.Event.Number, slackEscape(l.Text))
+		}
 	}
 	if note != "" {
 		b.WriteString("_" + slackEscape(note) + "_\n")
@@ -190,42 +299,79 @@ type discordMentions struct {
 	Parse []string `json:"parse"`
 }
 
-// renderDigestDiscord is the message in Discord's Markdown, within what one
-// webhook message may hold, counted in characters as Discord counts: lines
-// that do not fit are counted instead.
-func renderDigestDiscord(d *store.Digest, lines []digestLine, note string) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "**%s**", discordEscape(d.Name))
+// renderDigestDiscord is the message in Discord's Markdown, split into as
+// many webhook messages as it needs: Discord takes at most 2000 characters
+// in one, counted as it counts them. A message ends between repositories
+// where it can and between lines where it must; a repository that goes on
+// in the next message repeats its heading. Past maxDiscordMessages the rest
+// is counted instead of sent.
+func renderDigestDiscord(d *store.Digest, lines []digestLine, note string) []string {
+	head := "**" + discordEscape(d.Name) + "**"
 	switch len(lines) {
 	case 0:
 	case 1:
-		b.WriteString(" · 1 item")
+		head += " · 1 item"
 	default:
-		fmt.Fprintf(&b, " · %d items", len(lines))
+		head += fmt.Sprintf(" · %d items", len(lines))
 	}
-	b.WriteString("\n")
 	tail := ""
 	if note != "" {
-		tail = "_" + discordEscape(note) + "_\n"
+		tail = "_" + discordEscape(note) + "_"
 	}
-	used := utf8.RuneCountInString(b.String()) + utf8.RuneCountInString(tail)
-	for i, l := range lines {
-		line := fmt.Sprintf("• [%s#%d](%s) %s\n", discordEscape(l.Event.Repository), l.Event.Number, l.Event.URL, discordEscape(l.Text))
-		// Room for the count is kept while a line could still follow.
-		more := fmt.Sprintf("…and %d more; see the run.\n", len(lines)-i)
-		reserve := utf8.RuneCountInString(more)
-		if i == len(lines)-1 {
-			reserve = 0
+	runes := utf8.RuneCountInString
+
+	var parts []string
+	var b strings.Builder
+	used := 0
+	write := func(s string) { b.WriteString(s); used += runes(s) }
+	flush := func() {
+		if b.Len() > 0 {
+			parts = append(parts, strings.TrimRight(b.String(), "\n"))
 		}
-		if used+utf8.RuneCountInString(line)+reserve > maxDiscordContent {
-			b.WriteString(more)
-			break
-		}
-		b.WriteString(line)
-		used += utf8.RuneCountInString(line)
+		b.Reset()
+		used = 0
 	}
-	b.WriteString(tail)
-	return strings.TrimRight(b.String(), "\n")
+	write(head + "\n")
+	sent := 0
+	for _, g := range groupByRepository(lines) {
+		heading := fmt.Sprintf("**%s**\n", discordEscape(g.Repository))
+		for j, l := range g.Lines {
+			line := fmt.Sprintf("• [#%d](%s) %s\n", l.Event.Number, l.Event.URL, discordEscape(l.Text))
+			if n := runes(line); n > maxDiscordContent-runes(heading)-1 {
+				line = string([]rune(line)[:maxDiscordContent-runes(heading)-2]) + "…\n"
+			}
+			block := line
+			if j == 0 || used == 0 {
+				block = heading + line
+			}
+			// The last message keeps room for the count of what is left.
+			reserve := 0
+			if len(parts) == maxDiscordMessages-1 && sent < len(lines)-1 {
+				reserve = runes(fmt.Sprintf("…and %d more; see the run.\n", len(lines)-sent))
+			}
+			if used+runes(block)+reserve > maxDiscordContent {
+				if len(parts) == maxDiscordMessages-1 {
+					write(fmt.Sprintf("…and %d more; see the run.\n", len(lines)-sent))
+					goto done
+				}
+				flush()
+				block = heading + line
+			}
+			write(block)
+			sent++
+		}
+	}
+done:
+	if tail != "" {
+		if used+runes(tail) > maxDiscordContent && len(parts) < maxDiscordMessages-1 {
+			flush()
+		}
+		if used+runes(tail) <= maxDiscordContent {
+			write(tail)
+		}
+	}
+	flush()
+	return parts
 }
 
 // discordEscape keeps text from being read as Markdown. The backslash goes

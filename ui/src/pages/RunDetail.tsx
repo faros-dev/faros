@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, type FindingSeverity, type Run, type RunFinding, type RunLogEntry } from "../api";
+import { api, type DigestMessageLine, type FindingSeverity, type Run, type RunFinding, type RunLogEntry } from "../api";
 import { ApiError, errorMessage } from "../api/client";
 import { ConfirmButton, ErrorBanner, Loading } from "../components/ui";
-import { isActive, isDigest, isFollowUp, kindLabel, runDuration, RunStatusBadge, shortSha, triggerLabel, useNow } from "../lib/runs";
+import { DIGEST_KIND_LABEL, isActive, isDigest, isFollowUp, kindLabel, runDuration, RunStatusBadge, shortSha, triggerLabel, useNow } from "../lib/runs";
 import { formatDateTime } from "../lib/time";
 import { useLoad } from "../lib/useLoad";
 import { useOrg } from "../lib/useOrg";
@@ -151,6 +151,55 @@ function RunLog({ entries, queued }: { entries: RunLogEntry[]; queued: boolean }
         })
       )}
     </div>
+  );
+}
+
+/** The web page of the repository a line is about, from the line's own link. */
+function repositoryUrl(line: DigestMessageLine): string | undefined {
+  const m = line.url?.match(/^(https?:\/\/[^/]+\/[^/]+\/[^/]+)\//);
+  return m?.[1];
+}
+
+/** A digest's message, grouped by repository, each line linking to its pull request or issue. */
+function DigestLines({ lines, note }: { lines: DigestMessageLine[]; note: string | undefined }) {
+  const groups = new Map<string, DigestMessageLine[]>();
+  for (const l of lines) {
+    const repo = l.repository ?? "";
+    groups.set(repo, [...(groups.get(repo) ?? []), l]);
+  }
+  const ordered = [...groups.entries()].sort(([a], [b]) => a.toLowerCase().localeCompare(b.toLowerCase()));
+  return (
+    <>
+      {ordered.map(([repo, items]) => {
+        const home = repositoryUrl(items[0]);
+        return (
+          <section className="panel digest-group" key={repo} aria-label={repo}>
+            <h3 className="digest-group-title">
+              {home ? (
+                <a href={home} target="_blank" rel="noreferrer">
+                  {repo}
+                </a>
+              ) : (
+                repo
+              )}
+              <span className="muted"> · {items.length === 1 ? "1 item" : `${items.length} items`}</span>
+            </h3>
+            <ul className="digest-lines">
+              {items.map((l) => (
+                <li key={l.key}>
+                  <a href={l.url} target="_blank" rel="noreferrer" title={l.title}>
+                    #{l.number}
+                  </a>{" "}
+                  <span className="chip">{DIGEST_KIND_LABEL[l.kind ?? ""] ?? l.kind}</span>
+                  {l.repeat && <span className="chip">Still</span>} <span className="prose">{l.text}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+      {note && <p className="muted">{note}</p>}
+    </>
   );
 }
 
@@ -373,13 +422,20 @@ function RunView({ id }: { id: string }) {
         </dl>
       </section>
 
-      {data.summary && (
+      {digest && (data.digestMessage?.lines ?? []).length > 0 ? (
         <>
-          <h2 className="section-title">{digest ? "Message" : followUp ? "Reply" : "Summary"}</h2>
-          <section className="panel" aria-label={digest ? "Message" : followUp ? "Reply" : "Summary"}>
-            <p className="prose">{data.summary}</p>
-          </section>
+          <h2 className="section-title">Message</h2>
+          <DigestLines lines={data.digestMessage?.lines ?? []} note={data.digestMessage?.note} />
         </>
+      ) : (
+        data.summary && (
+          <>
+            <h2 className="section-title">{digest ? "Message" : followUp ? "Reply" : "Summary"}</h2>
+            <section className="panel" aria-label={digest ? "Message" : followUp ? "Reply" : "Summary"}>
+              <p className="prose">{data.summary}</p>
+            </section>
+          </>
+        )
       )}
 
       {findings.length > 0 && (

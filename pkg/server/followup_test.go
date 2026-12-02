@@ -498,7 +498,8 @@ func TestFollowUpFromWebhook(t *testing.T) {
 		{102, "reagent[bot]", "Bot", 100, "It can.", "ignored: pull request #9: comments written by a bot are not answered"},
 		{103, "alice", "User", 200, "@reagent a slice keeps the order", "ignored: pull request #9: the reply is not to a comment of the reviewer"},
 		{104, "alice", "User", 100, "@bob do you agree?", "ignored: pull request #9: the reply does not mention the reviewer"},
-		{105, "alice", "User", 0, "looks fine", "ignored: pull request #9: the comment does not start with /review"},
+		{105, "alice", "User", 0, "looks fine", "ignored: pull request #9: the comment does not start with /review or mention the reviewer"},
+		{109, "alice", "User", 0, "is this copied from the chart, @reagent?", "ignored: pull request #9: the comment does not start with /review or mention the reviewer"},
 		{107, "alice", "User", 100, "this is wrong, load() panics", "ignored: pull request #9: the reply does not mention the reviewer"},
 		{108, "alice", "User", 100, "@bob and @reagent-two: a slice keeps the order", "ignored: pull request #9: the reply does not mention the reviewer"},
 		{106, "alice", "User", 100, "it cannot, @reagent: load() panics instead", "processed: pull request #9: follow-up queued for @alice"},
@@ -542,5 +543,43 @@ func TestFollowUpFromWebhook(t *testing.T) {
 		rerun.Trigger != store.TriggerRetry || rerun.Prompt != prompt || rerun.HeadSHA != runs[0].HeadSHA ||
 		rerun.ThreadCommentID != 100 || rerun.ReplyCommentID != 106 || rerun.AskedBy != runs[0].AskedBy {
 		t.Errorf("the rerun: %+v", rerun)
+	}
+
+	// A comment on a line that starts a thread by mentioning the reviewer is a
+	// question about that line, answered in its own thread.
+	event, err := gh.ParseEvent([]byte(`{"action":"created","installation":{"id":1},
+		"repository":{"id":500,"full_name":"upstream/project"},"pull_request":{"number":9},
+		"comment":{"id":110,"body":"@reagent is this copied from the chart?","user":{"login":"alice","type":"User"},
+			"path":"model.fga","line":4,"diff_hunk":"@@ -0,0 +1,4 @@\n+model\n+  schema 1.1\n+type user\n+type core_module"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, detail, err := s.queueFromComment(ctx, inst, event, true)
+	if err != nil || st+": "+detail != "processed: pull request #9: follow-up queued for @alice" {
+		t.Fatalf("a question on a line: %s: %s, %v", st, detail, err)
+	}
+	runs, err = s.store.ListRuns(ctx, org.ID, "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var question *store.Run
+	for _, r := range runs {
+		if r.ReplyCommentID == 110 {
+			question = r
+		}
+	}
+	if question == nil || question.Kind != store.KindFollowUp || question.ThreadCommentID != 110 || question.Conversation {
+		t.Fatalf("the question's run: %+v", question)
+	}
+	for _, want := range []string{
+		"addressed you in a comment on one of its lines",
+		"It is on model.fga, line 4.",
+		"+type core_module",
+		"is this copied from the chart?",
+		"One problem.", // the review's summary
+	} {
+		if !strings.Contains(question.Prompt, want) {
+			t.Errorf("the question's prompt lacks %q:\n%s", want, question.Prompt)
+		}
 	}
 }
