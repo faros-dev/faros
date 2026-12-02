@@ -159,9 +159,16 @@ func TestStatusAdvice(t *testing.T) {
 
 func TestSystemdProblem(t *testing.T) {
 	err := errors.New("exit status 1")
-	if got := systemdProblem("Failed to connect to bus: No medium found", err); !strings.Contains(got, "cannot reach your user's systemd (Failed to connect to bus: No medium found)") ||
-		!strings.Contains(got, "loginctl enable-linger") {
-		t.Errorf("bus failure explained as %q", got)
+	// systemd's wording before and from v254.
+	for _, out := range []string{
+		"Failed to connect to bus: No medium found",
+		"Failed to connect to user scope bus via local transport: No medium found",
+		"Failed to connect to user scope bus via local transport: $DBUS_SESSION_BUS_ADDRESS and $XDG_RUNTIME_DIR not defined (consider using --machine=<user>@.host --user to connect to bus of other user)",
+	} {
+		if got := systemdProblem(out, err); !strings.Contains(got, "cannot reach your user's systemd ("+out+")") ||
+			!strings.Contains(got, "loginctl enable-linger") {
+			t.Errorf("bus failure %q explained as %q", out, got)
+		}
 	}
 	if got := systemdProblem("Unit x.service not found.\nmore", err); got != "Unit x.service not found." {
 		t.Errorf("other failure explained as %q", got)
@@ -175,13 +182,8 @@ func TestSystemdProblem(t *testing.T) {
 // directory exists, and never overrides what the shell has.
 func TestSystemdEnv(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", "/somewhere")
-	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/x")
 	if env := systemdEnv(); len(env) != 0 {
 		t.Errorf("a set environment was changed: %q", env)
-	}
-	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
-	if env := systemdEnv(); len(env) != 0 {
-		t.Errorf("a bus address was invented for a directory without a bus: %q", env)
 	}
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	dir := "/run/user/" + strconv.Itoa(os.Getuid())

@@ -165,38 +165,43 @@ func runSystemd(ctx context.Context, name string, args ...string) (string, error
 	return strings.TrimSpace(string(out)), err
 }
 
-// systemdEnv is what runSystemd adds to the environment: XDG_RUNTIME_DIR and
-// DBUS_SESSION_BUS_ADDRESS, each only when it is unset and its target exists.
+// systemdEnv is what runSystemd adds to the environment: XDG_RUNTIME_DIR,
+// only when it is unset and the runtime directory exists. That is all
+// systemctl --user needs to find the manager; it reaches the manager's own
+// socket under that directory, not the session bus.
 func systemdEnv() []string {
-	var env []string
-	dir := os.Getenv("XDG_RUNTIME_DIR")
-	if dir == "" {
-		dir = "/run/user/" + strconv.Itoa(os.Getuid())
-		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-			return nil
-		}
-		env = append(env, "XDG_RUNTIME_DIR="+dir)
+	if os.Getenv("XDG_RUNTIME_DIR") != "" {
+		return nil
 	}
-	if os.Getenv("DBUS_SESSION_BUS_ADDRESS") == "" {
-		if _, err := os.Stat(filepath.Join(dir, "bus")); err == nil {
-			env = append(env, "DBUS_SESSION_BUS_ADDRESS=unix:path="+filepath.Join(dir, "bus"))
-		}
+	dir := "/run/user/" + strconv.Itoa(os.Getuid())
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return nil
 	}
-	return env
+	return []string{"XDG_RUNTIME_DIR=" + dir}
+}
+
+// currentUserName is the name of the user this process runs as, for advice
+// that names them.
+func currentUserName() string {
+	name := os.Getenv("USER")
+	if u, err := user.Current(); err == nil {
+		name = u.Username
+	}
+	return name
 }
 
 // systemdProblem says, for a person, why a systemctl --user command failed:
 // a manager that could not be reached is told apart from the command itself
 // failing, since the first is cured by logging in again, not by reinstalling.
+// systemd has worded that failure as "Failed to connect to bus: ..." and,
+// from v254, as "Failed to connect to user scope bus via local transport:
+// ..."; both say "Failed to connect to" something with "bus" in it.
 func systemdProblem(out string, err error) string {
 	line := firstLine(out, err)
-	if !strings.Contains(out, "Failed to connect to bus") {
+	if !strings.Contains(out, "Failed to connect to") || !strings.Contains(out, "bus") {
 		return line
 	}
-	name := os.Getenv("USER")
-	if u, err := user.Current(); err == nil {
-		name = u.Username
-	}
+	name := currentUserName()
 	return "this shell cannot reach your user's systemd (" + line + "). That happens in a shell opened with su or sudo -u, " +
 		"or in a login that logind does not know about. Log in again as " + name + " directly, over SSH or at the desktop, and retry; " +
 		"if that does not help, run: sudo loginctl enable-linger " + name
@@ -396,10 +401,7 @@ func installSystemd(ctx context.Context, spec ServiceSpec) (*Installed, error) {
 		LogCommand: "journalctl --user -u " + systemdUnit + " -f",
 	}
 	// Without lingering, a user's services stop when their last session ends.
-	name := os.Getenv("USER")
-	if u, err := user.Current(); err == nil {
-		name = u.Username
-	}
+	name := currentUserName()
 	if out, err := runSystemd(ctx, "loginctl", "enable-linger", name); err != nil {
 		res.Notes = append(res.Notes, fmt.Sprintf(
 			"It stops when you log out, because lingering could not be switched on (%s). To keep it running, run: sudo loginctl enable-linger %s",
