@@ -645,6 +645,8 @@ func printRunnerStatus(st *runner.Status) {
 			if svc.LastExit != "" {
 				state += ", last ended with " + svc.LastExit
 			}
+		case svc.Installed && svc.ManagerProblem != "":
+			state = "installed; " + svc.Manager + " could not be asked whether it runs"
 		case svc.Installed:
 			state = "installed but not loaded"
 		}

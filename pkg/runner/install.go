@@ -131,15 +131,15 @@ func UninstallService(ctx context.Context) (bool, error) {
 		// Fails when the service is not loaded, which is fine.
 		_, _ = run(ctx, "launchctl", "bootout", launchdTarget()+"/"+launchdLabel)
 	case "linux":
-		if out, err := run(ctx, "systemctl", "--user", "disable", "--now", systemdUnit); err != nil {
-			return false, fmt.Errorf("stop the service: %w: %s", err, out)
+		if out, err := runSystemd(ctx, "systemctl", "--user", "disable", "--now", systemdUnit); err != nil {
+			return false, fmt.Errorf("stop the service: %s", systemdProblem(out, err))
 		}
 	}
 	if err := os.Remove(file); err != nil {
 		return false, err
 	}
 	if runtime.GOOS == "linux" {
-		_, _ = run(ctx, "systemctl", "--user", "daemon-reload")
+		_, _ = runSystemd(ctx, "systemctl", "--user", "daemon-reload")
 	}
 	return true, nil
 }
@@ -147,6 +147,64 @@ func UninstallService(ctx context.Context) (bool, error) {
 func run(ctx context.Context, name string, args ...string) (string, error) {
 	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
 	return strings.TrimSpace(string(out)), err
+}
+
+// runSystemd runs a systemd command (systemctl, journalctl, loginctl) with the
+// environment it needs to reach the user's own systemd.
+//
+// `systemctl --user` finds the user manager through XDG_RUNTIME_DIR. A shell
+// reached with `su -` or `sudo -u`, or a login that logind did not register,
+// has no such variable, and systemctl fails with "Failed to connect to bus:
+// No medium found" although the manager is running. The runtime directory is
+// always /run/user/<uid>, so this fills the variable in when it is missing and
+// that directory exists.
+func runSystemd(ctx context.Context, name string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = append(os.Environ(), systemdEnv()...)
+	out, err := cmd.CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+// systemdEnv is what runSystemd adds to the environment: XDG_RUNTIME_DIR,
+// only when it is unset and the runtime directory exists. That is all
+// systemctl --user needs to find the manager; it reaches the manager's own
+// socket under that directory, not the session bus.
+func systemdEnv() []string {
+	if os.Getenv("XDG_RUNTIME_DIR") != "" {
+		return nil
+	}
+	dir := "/run/user/" + strconv.Itoa(os.Getuid())
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return nil
+	}
+	return []string{"XDG_RUNTIME_DIR=" + dir}
+}
+
+// currentUserName is the name of the user this process runs as, for advice
+// that names them.
+func currentUserName() string {
+	name := os.Getenv("USER")
+	if u, err := user.Current(); err == nil {
+		name = u.Username
+	}
+	return name
+}
+
+// systemdProblem says, for a person, why a systemctl --user command failed:
+// a manager that could not be reached is told apart from the command itself
+// failing, since the first is cured by logging in again, not by reinstalling.
+// systemd has worded that failure as "Failed to connect to bus: ..." and,
+// from v254, as "Failed to connect to user scope bus via local transport:
+// ..."; both say "Failed to connect to" something with "bus" in it.
+func systemdProblem(out string, err error) string {
+	line := firstLine(out, err)
+	if !strings.Contains(out, "Failed to connect to") || !strings.Contains(out, "bus") {
+		return line
+	}
+	name := currentUserName()
+	return "this shell cannot reach your user's systemd (" + line + "). That happens in a shell opened with su or sudo -u, " +
+		"or in a login that logind does not know about. Log in again as " + name + " directly, over SSH or at the desktop, and retry; " +
+		"if that does not help, run: sudo loginctl enable-linger " + name
 }
 
 // ---- macOS ----
@@ -333,8 +391,8 @@ func installSystemd(ctx context.Context, spec ServiceSpec) (*Installed, error) {
 		// running the old definition.
 		{"--user", "restart", systemdUnit},
 	} {
-		if out, err := run(ctx, "systemctl", args...); err != nil {
-			return nil, fmt.Errorf("wrote %s but `systemctl %s` failed: %w: %s", file, strings.Join(args, " "), err, out)
+		if out, err := runSystemd(ctx, "systemctl", args...); err != nil {
+			return nil, fmt.Errorf("wrote %s but `systemctl %s` failed: %s", file, strings.Join(args, " "), systemdProblem(out, err))
 		}
 	}
 	res := &Installed{
@@ -343,11 +401,8 @@ func installSystemd(ctx context.Context, spec ServiceSpec) (*Installed, error) {
 		LogCommand: "journalctl --user -u " + systemdUnit + " -f",
 	}
 	// Without lingering, a user's services stop when their last session ends.
-	name := os.Getenv("USER")
-	if u, err := user.Current(); err == nil {
-		name = u.Username
-	}
-	if out, err := run(ctx, "loginctl", "enable-linger", name); err != nil {
+	name := currentUserName()
+	if out, err := runSystemd(ctx, "loginctl", "enable-linger", name); err != nil {
 		res.Notes = append(res.Notes, fmt.Sprintf(
 			"It stops when you log out, because lingering could not be switched on (%s). To keep it running, run: sudo loginctl enable-linger %s",
 			firstLine(out, err), name))

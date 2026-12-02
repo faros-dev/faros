@@ -1,9 +1,11 @@
 package runner
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -136,6 +138,9 @@ func TestStatusAdvice(t *testing.T) {
 		"deleted":         {running(`error: the server no longer accepts this runner's credential (was it deleted?)`), "it was deleted"},
 		"no service":      {&Status{Registered: true, Service: &ServiceStatus{Manager: "launchd"}}, "No service is installed"},
 		"not loaded":      {&Status{Registered: true, Service: &ServiceStatus{Manager: "launchd", Installed: true}}, "has not loaded it"},
+		// A shell that cannot reach systemd must not be told to reinstall.
+		"unreachable": {&Status{Registered: true, Service: &ServiceStatus{
+			Manager: "systemd", Installed: true, ManagerProblem: "this shell cannot reach your user's systemd"}}, "could not be read: this shell cannot reach"},
 		"crashing": {&Status{Registered: true, Service: &ServiceStatus{
 			Manager: "systemd", Installed: true, Loaded: true, LastExit: "exit-code"}}, "is not running (exit-code)"},
 	} {
@@ -149,5 +154,47 @@ func TestStatusAdvice(t *testing.T) {
 		if len(got) != 1 || !strings.Contains(got[0], tc.want) {
 			t.Errorf("%s: advice %q lacks %q", name, got, tc.want)
 		}
+	}
+}
+
+func TestSystemdProblem(t *testing.T) {
+	err := errors.New("exit status 1")
+	// systemd's wording before and from v254.
+	for _, out := range []string{
+		"Failed to connect to bus: No medium found",
+		"Failed to connect to user scope bus via local transport: No medium found",
+		"Failed to connect to user scope bus via local transport: $DBUS_SESSION_BUS_ADDRESS and $XDG_RUNTIME_DIR not defined (consider using --machine=<user>@.host --user to connect to bus of other user)",
+	} {
+		if got := systemdProblem(out, err); !strings.Contains(got, "cannot reach your user's systemd ("+out+")") ||
+			!strings.Contains(got, "loginctl enable-linger") {
+			t.Errorf("bus failure %q explained as %q", out, got)
+		}
+	}
+	if got := systemdProblem("Unit x.service not found.\nmore", err); got != "Unit x.service not found." {
+		t.Errorf("other failure explained as %q", got)
+	}
+	if got := systemdProblem("", err); got != "exit status 1" {
+		t.Errorf("silent failure explained as %q", got)
+	}
+}
+
+// systemdEnv fills XDG_RUNTIME_DIR in only when it is unset and the runtime
+// directory exists, and never overrides what the shell has.
+func TestSystemdEnv(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "/somewhere")
+	if env := systemdEnv(); len(env) != 0 {
+		t.Errorf("a set environment was changed: %q", env)
+	}
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	dir := "/run/user/" + strconv.Itoa(os.Getuid())
+	env := systemdEnv()
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		if len(env) != 0 {
+			t.Errorf("%s does not exist, yet the environment got %q", dir, env)
+		}
+		return
+	}
+	if len(env) == 0 || env[0] != "XDG_RUNTIME_DIR="+dir {
+		t.Errorf("XDG_RUNTIME_DIR was not filled in: %q", env)
 	}
 }
