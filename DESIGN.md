@@ -711,8 +711,11 @@ on GitHub by a digest.
   (`X-Reagent-Signature-256: sha256=<hmac>`), the secret write-only like
   every secret. `format = slack` sends the same rendered as a Slack message
   (`text` in mrkdwn with a link per item) for Slack and Mattermost incoming
-  webhooks, and `format = discord` as one Discord message (`content`, at most
-  2000 characters; lines that do not fit are counted). Every rendering groups
+  webhooks, and `format = discord` as Discord messages (`content`, at most
+  2000 characters each, so a long digest is split between repositories, or
+  between lines where it must, and posted in order; past ten messages the
+  rest is counted). A webhook that answers 429 with Retry-After is retried
+  after the time it gave. Every rendering groups
   the lines by repository, owners together, in the reviewer's order within a
   repository; the run keeps the lines with what each is about
   (`runs.digest_message`), and its page shows them that way with a link per

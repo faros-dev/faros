@@ -938,13 +938,17 @@ func (s *Server) finishDigest(ctx context.Context, run *store.Run, result *reage
 	}
 	if d.WebhookURL != "" {
 		runURL := fmt.Sprintf("%s/orgs/%s/runs/%s", s.cfg.ExternalURL, orgSlugOf(ctx, s, run.OrgID), run.ID)
-		body, err := renderDigestPayload(d, lines, note, now, runURL)
+		bodies, err := renderDigestPayloads(d, lines, note, now, runURL)
 		if err != nil {
 			fail("the message could not be rendered", err)
 			return
 		}
-		logLine("phase", fmt.Sprintf("Sending %d item(s) to the webhook", len(lines)))
-		if err := s.deliverDigest(ctx, d, run, body); err != nil {
+		if len(bodies) > 1 {
+			logLine("phase", fmt.Sprintf("Sending %d item(s) to the webhook in %d messages", len(lines), len(bodies)))
+		} else {
+			logLine("phase", fmt.Sprintf("Sending %d item(s) to the webhook", len(lines)))
+		}
+		if err := s.deliverDigest(ctx, d, run, bodies); err != nil {
 			fail("the message was written but could not be delivered: "+err.Error(), err)
 			return
 		}

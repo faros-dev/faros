@@ -314,7 +314,7 @@ function DigestForm({
         <label className="choice">
           <input type="radio" name="format" checked={format === "DIGEST_FORMAT_DISCORD"} onChange={() => setFormat("DIGEST_FORMAT_DISCORD")} />
           <span>
-            Discord <span className="muted">(one message of at most 2000 characters)</span>
+            Discord <span className="muted">(split into several messages when long)</span>
           </span>
         </label>
       </fieldset>
