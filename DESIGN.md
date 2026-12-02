@@ -518,6 +518,13 @@ the thread, checks the code as it is now, and answers in the thread.
   answered with a comment there. Its prompt carries the latest review's
   summary and findings in place of a thread. This is how findings that are
   only in a review's summary are asked about.
+- **On a line, in a new thread.** A comment on a line with no
+  `in_reply_to_id` that starts with a mention of the reviewer is a question
+  about that line. It is answered with a reply under that comment. Its prompt
+  carries the comment's path, line and diff hunk, and, like a comment on the
+  conversation, the latest review's summary and findings. As on the
+  conversation, no earlier review is needed. A mention later in such a
+  comment does not count: it may be someone pointing at the reviewer.
 
 ## Pull requests the reviewer opens
 
