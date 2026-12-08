@@ -634,8 +634,10 @@ func TestFollowUpInSomeoneElsesThread(t *testing.T) {
 	}
 
 	// A comment on the conversation that links to the thread is given the
-	// thread: the harness cannot follow the link. Links to other pull
-	// requests, repeated links and links in code are left alone.
+	// thread: the harness cannot follow the link. Linked comments are looked
+	// up in the pull request's line comments, so a link costs no request of
+	// its own, and one to a comment that is not there is left out. Links to
+	// other pull requests, repeated links and links in code are left alone.
 	target, err := s.store.RepositoryTarget(ctx, f.org.ID, f.repo.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -646,9 +648,9 @@ func TestFollowUpInSomeoneElsesThread(t *testing.T) {
 	}
 	hub.mu.Lock()
 	hub.fetched = nil
-	hub.byID[201] = asked
 	hub.mu.Unlock()
 	onConversation := &gh.Comment{ID: 300, Body: "@review-bot I was thinking about this comment " +
+		"https://github.com/upstream/project/pull/9#discussion_r404 and " +
 		"https://github.com/upstream/project/pull/9#discussion_r201 . open a follow-up, " +
 		"like https://github.com/upstream/project/pull/8#discussion_r150 and https://github.com/upstream/project/pull/9/files#r200 " +
 		"but not `https://github.com/upstream/project/pull/9#discussion_r999`"}
@@ -688,7 +690,47 @@ func TestFollowUpInSomeoneElsesThread(t *testing.T) {
 	hub.mu.Lock()
 	fetched := strings.Join(hub.fetched, ",")
 	hub.mu.Unlock()
-	if !strings.Contains(fetched, "201") || strings.Contains(fetched, "150") || strings.Contains(fetched, "999") {
-		t.Errorf("comments read from GitHub: %s", fetched)
+	if fetched != "" {
+		t.Errorf("comments read from GitHub one by one: %s", fetched)
+	}
+}
+
+// TestFollowUpInSomeoneElsesReviewedThread covers the same on a pull request
+// that was reviewed: the answer comes with the review.
+func TestFollowUpInSomeoneElsesReviewedThread(t *testing.T) {
+	f := newPolledRepository(t)
+	s, hub := f.s, f.gh
+	ctx := store.AsSystem(context.Background())
+	f.postedReview(t, 9, 555)
+
+	start := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	const bobs = `{"id":200,"body":"s/combo/featureSet/g","user":{"login":"bob","type":"User"},"pull_request_review_id":777,
+		"path":"main.go","line":3,"diff_hunk":"@@ -1,2 +1,3 @@\n+\tcombo := 1"}`
+	hub.byID = map[int]string{200: bobs}
+	asked := reply(202, "alice", 9, 200, start.Add(time.Minute), "@review-bot and the test name too")
+	hub.thread = "[" + bobs + "," + asked + "]"
+	hub.lineComments = "[" + asked + "]"
+	f.poll(t, store.RepositoryPoll{Cursor: start})
+
+	runs, err := s.store.ListRuns(ctx, f.org.ID, "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var run *store.Run
+	for _, r := range runs {
+		if r.ReplyCommentID == 202 {
+			run = r
+		}
+	}
+	if run == nil || run.Kind != store.KindFollowUp || run.ThreadCommentID != 200 {
+		t.Fatalf("runs = %+v", runs)
+	}
+	for _, want := range []string{"a thread you did not start", "One problem.", `"git diff head-reviewed HEAD"`, "**@bob:**", "and the test name too"} {
+		if !strings.Contains(run.Prompt, want) {
+			t.Errorf("the prompt lacks %q:\n%s", want, run.Prompt)
+		}
+	}
+	if strings.Contains(run.Prompt, "**you:**") {
+		t.Errorf("bob's comment is shown as the reviewer's:\n%s", run.Prompt)
 	}
 }

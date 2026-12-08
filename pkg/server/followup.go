@@ -331,6 +331,19 @@ func (s *Server) queueSaid(ctx context.Context, t *store.RepositoryTarget, in sa
 		Asker:            author,
 		ChangeTarget:     changeTarget(pr),
 	}
+	// The pull request's line comments are read once, when the thread or a
+	// link needs them: GitHub has no call for one thread.
+	var lineComments []gh.Comment
+	listLineComments := func(ctx context.Context) ([]gh.Comment, error) {
+		if lineComments != nil {
+			return lineComments, nil
+		}
+		all, err := api.ListLineComments(ctx, t.Repository.FullName, number)
+		if err == nil {
+			lineComments = append([]gh.Comment{}, all...)
+		}
+		return lineComments, err
+	}
 	n := newRun(t, pr, cfg, store.TriggerComment)
 	n.Kind, n.ReplyCommentID, n.AskedBy = store.KindFollowUp, c.ID, author
 	if review != nil {
@@ -345,12 +358,12 @@ func (s *Server) queueSaid(ctx context.Context, t *store.RepositoryTarget, in sa
 		parts.Messages = []threadMessage{{Author: author, Body: boundMessage(c.Body)}}
 		where = "a comment on " + c.Path
 	case in.OnLine:
-		thread, err := api.ListThread(ctx, t.Repository.FullName, number, root.ID)
+		all, err := listLineComments(ctx)
 		if err != nil {
 			return failed(err)
 		}
 		n.ThreadCommentID = root.ID
-		parts.Messages = threadMessages(t.Connection, root, reviewersThread, thread, c)
+		parts.Messages = threadMessages(t.Connection, root, reviewersThread, gh.Thread(all, root.ID), c)
 		if reviewersThread {
 			parts.Root = root
 			where = "a reply to the reviewer's comment on " + root.Path
@@ -375,7 +388,7 @@ func (s *Server) queueSaid(ctx context.Context, t *store.RepositoryTarget, in sa
 	if root != nil {
 		inThread = root.ID
 	}
-	if parts.Linked, err = s.linkedThreads(ctx, t, api, number, c, inThread); err != nil {
+	if parts.Linked, err = s.linkedThreads(ctx, t, number, c, inThread, listLineComments); err != nil {
 		return failed(err)
 	}
 	n.Prompt = buildFollowUpPrompt(parts)
@@ -407,50 +420,59 @@ type linkedThread struct {
 // linkedThreads reads the threads on lines of the same pull request that a
 // comment links to ("I mean this comment: <link>"). The harness cannot reach
 // GitHub, so a link it is given is a link it cannot follow. inThread is the
-// thread the comment is itself in, if any, which the prompt already shows. A
-// link that cannot be read is left out: the answer says what it could not
-// see.
-func (s *Server) linkedThreads(ctx context.Context, t *store.RepositoryTarget, api *gh.API, number int, c *gh.Comment, inThread int64) ([]linkedThread, error) {
+// thread the comment is itself in, if any, which the prompt already shows.
+//
+// Linked comments are looked up among the pull request's line comments,
+// listed once however many links there are, so a link to a comment on
+// another pull request, or to one that is gone, finds nothing. A link that
+// cannot be read is left out: the answer says what it could not see.
+func (s *Server) linkedThreads(ctx context.Context, t *store.RepositoryTarget, number int, c *gh.Comment, inThread int64,
+	list func(context.Context) ([]gh.Comment, error)) ([]linkedThread, error) {
+	var ids []int64
+	seen := map[int64]bool{c.ID: true}
+	for _, m := range discussionLinkRE.FindAllStringSubmatch(prose(c.Body), -1) {
+		if !strings.EqualFold(m[1], t.Repository.FullName) || m[2] != strconv.Itoa(number) {
+			continue
+		}
+		if id, err := strconv.ParseInt(m[3], 10, 64); err == nil && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	all, err := list(ctx)
+	if err != nil {
+		s.log.Warn("could not read the threads a follow-up links to", "repository", t.Repository.FullName, "pr", number, "error", err)
+		return nil, nil
+	}
+	byID := make(map[int64]*gh.Comment, len(all))
+	for i := range all {
+		byID[all[i].ID] = &all[i]
+	}
 	roots := map[int64]bool{}
 	if inThread != 0 {
 		roots[inThread] = true
 	}
 	var out []linkedThread
-	for _, m := range discussionLinkRE.FindAllStringSubmatch(prose(c.Body), -1) {
+	for _, id := range ids {
 		if len(out) == maxLinkedThreads {
 			break
 		}
-		if !strings.EqualFold(m[1], t.Repository.FullName) || m[2] != strconv.Itoa(number) {
+		linked, ok := byID[id]
+		if !ok {
 			continue
 		}
-		id, err := strconv.ParseInt(m[3], 10, 64)
-		if err != nil || id == c.ID {
-			continue
-		}
-		linked, err := api.GetReviewComment(ctx, t.Repository.FullName, id)
-		if err != nil {
-			s.log.Warn("could not read a comment a follow-up links to", "repository", t.Repository.FullName, "comment", id, "error", err)
-			continue
-		}
-		root := linked
+		rootID := linked.ID
 		if linked.InReplyToID != 0 {
-			if roots[linked.InReplyToID] {
-				continue
-			}
-			if root, err = api.GetReviewComment(ctx, t.Repository.FullName, linked.InReplyToID); err != nil {
-				s.log.Warn("could not read a comment a follow-up links to", "repository", t.Repository.FullName, "comment", linked.InReplyToID, "error", err)
-				continue
-			}
+			rootID = linked.InReplyToID
 		}
-		if roots[root.ID] {
+		root, ok := byID[rootID]
+		if !ok || roots[rootID] {
 			continue
 		}
-		roots[root.ID] = true
-		thread, err := api.ListThread(ctx, t.Repository.FullName, number, root.ID)
-		if err != nil {
-			s.log.Warn("could not read a thread a follow-up links to", "repository", t.Repository.FullName, "comment", root.ID, "error", err)
-			continue
-		}
+		roots[rootID] = true
 		reviewers := false
 		if root.ReviewID != 0 {
 			_, err := s.store.ReviewRun(ctx, t.Repository.ID, int32(number), root.ReviewID)
@@ -459,7 +481,7 @@ func (s *Server) linkedThreads(ctx context.Context, t *store.RepositoryTarget, a
 			}
 			reviewers = err == nil
 		}
-		out = append(out, linkedThread{Root: root, Messages: threadMessages(t.Connection, root, reviewers, thread, nil)})
+		out = append(out, linkedThread{Root: root, Messages: threadMessages(t.Connection, root, reviewers, gh.Thread(all, rootID), nil)})
 	}
 	return out, nil
 }
