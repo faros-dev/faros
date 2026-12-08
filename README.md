@@ -1,8 +1,14 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.svg">
+  <img alt="faros: code review by your own coding harness, on your own model" src="docs/images/hero-light.svg">
+</picture>
+
 # faros
 
 A code review bot where the reviewer is your own coding harness (Claude Code,
 Codex, OpenCode) running against a real checkout of the pull request, on your
-own model. See [DESIGN.md](DESIGN.md) for the design and what is built so far.
+own model. See [DESIGN.md](DESIGN.md) for the design and what is built so far,
+and [DEVELOPERS.md](DEVELOPERS.md) to run and work on it.
 
 Faros was called reagent until December 2026. Coming from it: the binary,
 CLI and environment variables are now `faros` and `FAROS_*`, the images and
@@ -11,6 +17,30 @@ directory, so each runner is created again and installed with
 `faros runner install`. A repository's `.reagent/review.md` is still read when
 it has no `.faros/review.md`, and the database keeps its names, so an existing
 database works unchanged.
+
+## How it works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.svg">
+  <img alt="The faros server between GitHub and the runners: webhooks in, reviews out, runners and cluster agents dialing out to it, Postgres behind it" src="docs/images/architecture-light.svg">
+</picture>
+
+The server takes GitHub's webhooks, decides how each pull request is
+reviewed, and hands the review to a runner in the same organization. A runner
+is a machine you own, or a cluster agent that starts a pod per review. It
+checks out the pull request and runs the harness on your model. The server
+posts what comes back. Runners dial out to the server, so they need no inbound
+port, and the server never calls a model itself.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-lifecycle-dark.svg">
+  <img alt="A review in six steps: pull request, webhook, rule, dispatch, harness, posted review; a reply that mentions the reviewer loops back as a follow-up" src="docs/images/review-lifecycle-light.svg">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/features-dark.svg">
+  <img alt="What faros does: reviews, follow-ups, opening pull requests, deep dive, digests and per-repository rules" src="docs/images/features-light.svg">
+</picture>
 
 ## Run it as a single binary
 
@@ -443,15 +473,10 @@ bin/faros runner update my-laptop --max-parallel 2 --label linux --label gpu
 
 ## Development
 
-Run `make verify` before opening a pull request. It is what CI runs: it checks
-that generated code is current, formatting, vet, chart lint and the UI build,
-and runs every test, the store's against a throwaway Postgres. CI is Prow; see
-[hack/ci/prow/README.md](hack/ci/prow/README.md).
-
-```sh
-make proto    # regenerate Go, gateway and Swagger code from api/proto
-make test
-```
+[DEVELOPERS.md](DEVELOPERS.md) covers the three ways to run it locally, the
+code layout, changing the API or the database, and what CI checks. In short:
+run `make verify` before opening a pull request; it is exactly what CI (Prow,
+[hack/ci/prow/README.md](hack/ci/prow/README.md)) runs.
 
 To release, push a version tag (`git tag v0.1.0 && git push origin v0.1.0`).
 The `publish` workflow builds both images for amd64 and arm64 and pushes them
