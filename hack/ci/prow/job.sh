@@ -21,13 +21,13 @@ case "${job}" in
   # Both production images build from a clean checkout and what is in them starts.
   image)
     docker info --format '== docker {{.ServerVersion}}'
-    make image IMAGE=reagent:ci
-    docker run --rm reagent:ci version
+    make image IMAGE=faros:ci
+    docker run --rm faros:ci version
     # The runner image: the binary and the harness both start as the
     # unprivileged user, on a read-only root filesystem as in a run pod.
-    make image-runner RUNNER_IMAGE=reagent-runner:ci
-    docker run --rm --read-only --tmpfs /tmp --tmpfs /home/node reagent-runner:ci version
-    docker run --rm --read-only --tmpfs /tmp --tmpfs /home/node --entrypoint claude reagent-runner:ci --version
+    make image-runner RUNNER_IMAGE=faros-runner:ci
+    docker run --rm --read-only --tmpfs /tmp --tmpfs /home/node faros-runner:ci version
+    docker run --rm --read-only --tmpfs /tmp --tmpfs /home/node --entrypoint claude faros-runner:ci --version
     ;;
 
   *)

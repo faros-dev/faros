@@ -31,7 +31,7 @@ PROTOC := $(TOOLS_BIN)/protoc
 PROTO_FILES := $(shell find api/proto -name '*.proto' 2>/dev/null | LC_ALL=C sort)
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-LDFLAGS := -X github.com/railgrid/reagent/pkg/version.Version=$(VERSION)
+LDFLAGS := -X github.com/faros-dev/faros/pkg/version.Version=$(VERSION)
 
 .PHONY: all
 all: build
@@ -84,7 +84,7 @@ proto: tools
 		--go-grpc_out=api/gen --go-grpc_opt=paths=source_relative \
 		--grpc-gateway_out=api/gen --grpc-gateway_opt=paths=source_relative \
 		--openapiv2_out=api/openapi \
-		--openapiv2_opt=allow_merge=true,merge_file_name=reagent,json_names_for_fields=true \
+		--openapiv2_opt=allow_merge=true,merge_file_name=faros,json_names_for_fields=true \
 		$(PROTO_FILES)
 
 # Fails when generated code is out of date with the protos: the Go, gateway
@@ -109,11 +109,11 @@ build: ui build-go
 # Go only. Needs ui/dist to exist (run `make ui` once).
 .PHONY: build-go
 build-go:
-	go build -ldflags "$(LDFLAGS)" -o bin/reagent ./cmd/reagent
+	go build -ldflags "$(LDFLAGS)" -o bin/faros ./cmd/faros
 
 # The binaries a server hands out for /install.sh, in build/downloads. Needs
 # ui/dist to exist (run `make ui` once). Try them with:
-#   bin/reagent server --downloads-dir build/downloads ...
+#   bin/faros server --downloads-dir build/downloads ...
 .PHONY: downloads
 downloads:
 	OUT=build/downloads VERSION=$(VERSION) hack/build-downloads.sh
@@ -139,7 +139,7 @@ fmt-check:
 lint-chart:
 	helm lint deploy/chart -f deploy/chart/values-dev.yaml
 	helm lint deploy/chart --set database.url=postgres://example --set encryptionKey=x
-	helm lint deploy/agent-chart --set server=https://reagent.example.com
+	helm lint deploy/agent-chart --set server=https://faros.example.com
 
 # What CI runs on every pull request, and what to run before opening one.
 # The UI is built first: the Go binary embeds it.
@@ -150,8 +150,8 @@ verify: ui fmt-check verify-proto lint-chart
 	$(MAKE) test-db
 
 # The production image, as CI builds it.
-IMAGE ?= ghcr.io/railgrid/reagent:$(VERSION)
-RUNNER_IMAGE ?= ghcr.io/railgrid/reagent-runner:$(VERSION)
+IMAGE ?= ghcr.io/faros-dev/faros:$(VERSION)
+RUNNER_IMAGE ?= ghcr.io/faros-dev/faros-runner:$(VERSION)
 .PHONY: image
 image:
 	docker build -t $(IMAGE) --build-arg VERSION=$(VERSION) .
@@ -163,7 +163,7 @@ image-runner:
 
 ## Local development
 
-KIND_CLUSTER := reagent
+KIND_CLUSTER := faros
 # The dev cluster gets its own kubeconfig, so creating it never changes the
 # current context in ~/.kube/config.
 DEV_KUBECONFIG := $(ROOT)/.tilt-dev/kubeconfig
@@ -204,11 +204,11 @@ tilt-ci: kind-up
 # Postgres for running the binary directly, without a cluster.
 .PHONY: dev-postgres
 dev-postgres:
-	docker start reagent-postgres 2>/dev/null || docker run -d --name reagent-postgres \
-		-e POSTGRES_USER=reagent -e POSTGRES_PASSWORD=reagent -e POSTGRES_DB=reagent \
+	docker start faros-postgres 2>/dev/null || docker run -d --name faros-postgres \
+		-e POSTGRES_USER=faros -e POSTGRES_PASSWORD=faros -e POSTGRES_DB=faros \
 		-p 127.0.0.1:5433:5432 postgres:17-alpine
 
 .PHONY: dev-server
 dev-server: build-go
-	bin/reagent server --dev \
-		--database-url "postgres://reagent:reagent@127.0.0.1:5433/reagent?sslmode=disable"
+	bin/faros server --dev \
+		--database-url "postgres://faros:faros@127.0.0.1:5433/faros?sslmode=disable"

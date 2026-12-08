@@ -10,8 +10,8 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/managed-by: reagent-agent
-      app.kubernetes.io/component: reagent-run
+      app.kubernetes.io/managed-by: faros-agent
+      app.kubernetes.io/component: faros-run
   policyTypes: ["Ingress", "Egress"]
   ingress: []
   egress:
@@ -73,8 +73,8 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/managed-by: reagent-agent
-              app.kubernetes.io/component: reagent-run
+              app.kubernetes.io/managed-by: faros-agent
+              app.kubernetes.io/component: faros-run
       ports:
         - protocol: TCP
           port: 8443

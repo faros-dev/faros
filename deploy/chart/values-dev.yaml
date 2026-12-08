@@ -1,6 +1,6 @@
 # Values used by the Tiltfile.
 image:
-  repository: reagent
+  repository: faros
   tag: dev
 dev: true
 externalURL: http://localhost:8080

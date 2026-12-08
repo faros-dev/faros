@@ -16,9 +16,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	gh "github.com/railgrid/reagent/pkg/codeprovider/github"
-	"github.com/railgrid/reagent/pkg/store"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	gh "github.com/faros-dev/faros/pkg/codeprovider/github"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 const (
@@ -147,15 +147,15 @@ func githubError(err error) error {
 // ---- CodeProviderService ----
 
 type codeProviderService struct {
-	reagentv1.UnimplementedCodeProviderServiceServer
+	farosv1.UnimplementedCodeProviderServiceServer
 	s *Server
 }
 
-func kindPB(kind string) reagentv1.CodeProviderKind {
+func kindPB(kind string) farosv1.CodeProviderKind {
 	if kind == store.KindGitHub || kind == store.KindGitHubUser {
-		return reagentv1.CodeProviderKind_CODE_PROVIDER_KIND_GITHUB
+		return farosv1.CodeProviderKind_CODE_PROVIDER_KIND_GITHUB
 	}
-	return reagentv1.CodeProviderKind_CODE_PROVIDER_KIND_UNSPECIFIED
+	return farosv1.CodeProviderKind_CODE_PROVIDER_KIND_UNSPECIFIED
 }
 
 // canManageConnection: instance admins manage the instance connection, org
@@ -167,12 +167,12 @@ func canManageConnection(conn *store.Connection, org *store.Org, user *store.Use
 	return *conn.OrgID == org.ID && org.Role.AtLeast(store.RoleOwner)
 }
 
-func (c *codeProviderService) connectionPB(conn *store.Connection, org *store.Org, user *store.User) *reagentv1.Connection {
-	scope := reagentv1.ConnectionScope_CONNECTION_SCOPE_ORG
+func (c *codeProviderService) connectionPB(conn *store.Connection, org *store.Org, user *store.User) *farosv1.Connection {
+	scope := farosv1.ConnectionScope_CONNECTION_SCOPE_ORG
 	if conn.OrgID == nil {
-		scope = reagentv1.ConnectionScope_CONNECTION_SCOPE_INSTANCE
+		scope = farosv1.ConnectionScope_CONNECTION_SCOPE_INSTANCE
 	}
-	pb := &reagentv1.Connection{
+	pb := &farosv1.Connection{
 		Id:             conn.ID,
 		Kind:           kindPB(conn.Kind),
 		Scope:          scope,
@@ -185,7 +185,7 @@ func (c *codeProviderService) connectionPB(conn *store.Connection, org *store.Or
 	}
 	switch conn.Kind {
 	case store.KindGitHub:
-		pb.Provider = &reagentv1.Connection_Github{Github: &reagentv1.GitHubApp{
+		pb.Provider = &farosv1.Connection_Github{Github: &farosv1.GitHubApp{
 			AppId:      conn.ExternalID,
 			Slug:       conn.Slug,
 			HtmlUrl:    conn.HTMLURL,
@@ -194,7 +194,7 @@ func (c *codeProviderService) connectionPB(conn *store.Connection, org *store.Or
 	case store.KindGitHubUser:
 		// Nothing is sent to a user connection; it polls.
 		pb.WebhookUrl = ""
-		user := &reagentv1.GitHubUser{
+		user := &farosv1.GitHubUser{
 			Login:                        conn.Slug,
 			HtmlUrl:                      conn.HTMLURL,
 			TriggerLogins:                conn.TriggerLogins,
@@ -207,13 +207,13 @@ func (c *codeProviderService) connectionPB(conn *store.Connection, org *store.Or
 		if conn.PollPausedUntil != nil && conn.PollPausedUntil.After(time.Now()) {
 			user.PollingPausedUntil = tsPtr(conn.PollPausedUntil)
 		}
-		pb.Provider = &reagentv1.Connection_GithubUser{GithubUser: user}
+		pb.Provider = &farosv1.Connection_GithubUser{GithubUser: user}
 	}
 	return pb
 }
 
-func installationPB(i *store.Installation) *reagentv1.Installation {
-	return &reagentv1.Installation{
+func installationPB(i *store.Installation) *farosv1.Installation {
+	return &farosv1.Installation{
 		Id:               i.ID,
 		ConnectionId:     i.ConnectionID,
 		Kind:             kindPB(i.Kind),
@@ -230,8 +230,8 @@ func installationPB(i *store.Installation) *reagentv1.Installation {
 	}
 }
 
-func repositoryPB(r *store.Repository) *reagentv1.Repository {
-	return &reagentv1.Repository{
+func repositoryPB(r *store.Repository) *farosv1.Repository {
+	return &farosv1.Repository{
 		Id:             r.ID,
 		InstallationId: r.InstallationID,
 		Kind:           kindPB(r.Kind),
@@ -248,7 +248,7 @@ func repositoryPB(r *store.Repository) *reagentv1.Repository {
 	}
 }
 
-func (c *codeProviderService) ListConnections(ctx context.Context, req *reagentv1.ListConnectionsRequest) (*reagentv1.ListConnectionsResponse, error) {
+func (c *codeProviderService) ListConnections(ctx context.Context, req *farosv1.ListConnectionsRequest) (*farosv1.ListConnectionsResponse, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -258,7 +258,7 @@ func (c *codeProviderService) ListConnections(ctx context.Context, req *reagentv
 		return nil, err
 	}
 	user := currentUser(ctx)
-	resp := &reagentv1.ListConnectionsResponse{
+	resp := &farosv1.ListConnectionsResponse{
 		CanCreateInstanceConnection: user.InstanceAdmin,
 		CanCreateOrgConnection:      org.Role.AtLeast(store.RoleOwner),
 		GithubRequirements:          c.s.githubRequirements(),
@@ -279,7 +279,7 @@ var (
 	githubAppNameRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,33}$`)
 )
 
-func (c *codeProviderService) StartGitHubAppManifest(ctx context.Context, req *reagentv1.StartGitHubAppManifestRequest) (*reagentv1.StartGitHubAppManifestResponse, error) {
+func (c *codeProviderService) StartGitHubAppManifest(ctx context.Context, req *farosv1.StartGitHubAppManifestRequest) (*farosv1.StartGitHubAppManifestResponse, error) {
 	s := c.s
 	if s.box == nil {
 		return nil, status.Error(codes.FailedPrecondition, "set an encryption key on the server before connecting a code provider (--encryption-key)")
@@ -299,7 +299,7 @@ func (c *codeProviderService) StartGitHubAppManifest(ctx context.Context, req *r
 	}
 	name := strings.TrimSpace(req.GetAppName())
 	if name == "" {
-		name = "reagent-" + org.Slug
+		name = "faros-" + org.Slug
 		if len(name) > 34 {
 			name = name[:34]
 		}
@@ -342,13 +342,13 @@ func (c *codeProviderService) StartGitHubAppManifest(ctx context.Context, req *r
 	if err != nil {
 		return nil, err
 	}
-	return &reagentv1.StartGitHubAppManifestResponse{
+	return &farosv1.StartGitHubAppManifestResponse{
 		ActionUrl: gh.ManifestActionURL(baseURL, owner, state),
 		Manifest:  manifest,
 	}, nil
 }
 
-func (c *codeProviderService) DeleteConnection(ctx context.Context, req *reagentv1.DeleteConnectionRequest) (*reagentv1.DeleteConnectionResponse, error) {
+func (c *codeProviderService) DeleteConnection(ctx context.Context, req *farosv1.DeleteConnectionRequest) (*farosv1.DeleteConnectionResponse, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -366,10 +366,10 @@ func (c *codeProviderService) DeleteConnection(ctx context.Context, req *reagent
 	if err := c.s.store.DeleteConnection(sharedScope(ctx, conn), conn.ID); err != nil {
 		return nil, err
 	}
-	return &reagentv1.DeleteConnectionResponse{}, nil
+	return &farosv1.DeleteConnectionResponse{}, nil
 }
 
-func (c *codeProviderService) StartInstallation(ctx context.Context, req *reagentv1.StartInstallationRequest) (*reagentv1.StartInstallationResponse, error) {
+func (c *codeProviderService) StartInstallation(ctx context.Context, req *farosv1.StartInstallationRequest) (*farosv1.StartInstallationResponse, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -390,12 +390,12 @@ func (c *codeProviderService) StartInstallation(ctx context.Context, req *reagen
 	if err != nil {
 		return nil, err
 	}
-	return &reagentv1.StartInstallationResponse{
+	return &farosv1.StartInstallationResponse{
 		Url: conn.BaseURL + "/apps/" + url.PathEscape(conn.Slug) + "/installations/new?state=" + url.QueryEscape(state),
 	}, nil
 }
 
-func (c *codeProviderService) ListInstallations(ctx context.Context, req *reagentv1.ListInstallationsRequest) (*reagentv1.ListInstallationsResponse, error) {
+func (c *codeProviderService) ListInstallations(ctx context.Context, req *farosv1.ListInstallationsRequest) (*farosv1.ListInstallationsResponse, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -404,14 +404,14 @@ func (c *codeProviderService) ListInstallations(ctx context.Context, req *reagen
 	if err != nil {
 		return nil, err
 	}
-	resp := &reagentv1.ListInstallationsResponse{}
+	resp := &farosv1.ListInstallationsResponse{}
 	for _, i := range insts {
 		resp.Installations = append(resp.Installations, installationPB(i))
 	}
 	return resp, nil
 }
 
-func (c *codeProviderService) SyncInstallation(ctx context.Context, req *reagentv1.SyncInstallationRequest) (*reagentv1.Installation, error) {
+func (c *codeProviderService) SyncInstallation(ctx context.Context, req *farosv1.SyncInstallationRequest) (*farosv1.Installation, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -438,7 +438,7 @@ func (c *codeProviderService) SyncInstallation(ctx context.Context, req *reagent
 	return installationPB(updated), nil
 }
 
-func (c *codeProviderService) DeleteInstallation(ctx context.Context, req *reagentv1.DeleteInstallationRequest) (*reagentv1.DeleteInstallationResponse, error) {
+func (c *codeProviderService) DeleteInstallation(ctx context.Context, req *farosv1.DeleteInstallationRequest) (*farosv1.DeleteInstallationResponse, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -446,10 +446,10 @@ func (c *codeProviderService) DeleteInstallation(ctx context.Context, req *reage
 	if err := c.s.store.DeleteInstallation(ctx, org.ID, req.GetId()); err != nil {
 		return nil, err
 	}
-	return &reagentv1.DeleteInstallationResponse{}, nil
+	return &farosv1.DeleteInstallationResponse{}, nil
 }
 
-func (c *codeProviderService) ListRepositories(ctx context.Context, req *reagentv1.ListRepositoriesRequest) (*reagentv1.ListRepositoriesResponse, error) {
+func (c *codeProviderService) ListRepositories(ctx context.Context, req *farosv1.ListRepositoriesRequest) (*farosv1.ListRepositoriesResponse, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -458,14 +458,14 @@ func (c *codeProviderService) ListRepositories(ctx context.Context, req *reagent
 	if err != nil {
 		return nil, err
 	}
-	resp := &reagentv1.ListRepositoriesResponse{}
+	resp := &farosv1.ListRepositoriesResponse{}
 	for _, r := range repos {
 		resp.Repositories = append(resp.Repositories, repositoryPB(r))
 	}
 	return resp, nil
 }
 
-func (c *codeProviderService) UpdateRepository(ctx context.Context, req *reagentv1.UpdateRepositoryRequest) (*reagentv1.Repository, error) {
+func (c *codeProviderService) UpdateRepository(ctx context.Context, req *farosv1.UpdateRepositoryRequest) (*farosv1.Repository, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -492,7 +492,7 @@ func (c *codeProviderService) UpdateRepository(ctx context.Context, req *reagent
 	return repositoryPB(repo), nil
 }
 
-func (c *codeProviderService) ListWebhookDeliveries(ctx context.Context, req *reagentv1.ListWebhookDeliveriesRequest) (*reagentv1.ListWebhookDeliveriesResponse, error) {
+func (c *codeProviderService) ListWebhookDeliveries(ctx context.Context, req *farosv1.ListWebhookDeliveriesRequest) (*farosv1.ListWebhookDeliveriesResponse, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -501,16 +501,16 @@ func (c *codeProviderService) ListWebhookDeliveries(ctx context.Context, req *re
 	if err != nil {
 		return nil, err
 	}
-	resp := &reagentv1.ListWebhookDeliveriesResponse{}
+	resp := &farosv1.ListWebhookDeliveriesResponse{}
 	for _, d := range deliveries {
-		st := reagentv1.WebhookDelivery_STATUS_IGNORED
+		st := farosv1.WebhookDelivery_STATUS_IGNORED
 		switch d.Status {
 		case store.DeliveryProcessed:
-			st = reagentv1.WebhookDelivery_STATUS_PROCESSED
+			st = farosv1.WebhookDelivery_STATUS_PROCESSED
 		case store.DeliveryFailed:
-			st = reagentv1.WebhookDelivery_STATUS_FAILED
+			st = farosv1.WebhookDelivery_STATUS_FAILED
 		}
-		resp.Deliveries = append(resp.Deliveries, &reagentv1.WebhookDelivery{
+		resp.Deliveries = append(resp.Deliveries, &farosv1.WebhookDelivery{
 			Id:           d.ID,
 			ConnectionId: d.ConnectionID,
 			Kind:         kindPB(d.Kind),
@@ -550,7 +550,7 @@ func backTo(w http.ResponseWriter, r *http.Request, orgSlug, page, key, value st
 func (s *Server) beginCallback(w http.ResponseWriter, r *http.Request, purpose string) (*store.Setup, *store.User) {
 	state := r.URL.Query().Get("state")
 	if state == "" {
-		http.Error(w, "This page completes a setup started in reagent. Start again from the GitHub Apps page.", http.StatusBadRequest)
+		http.Error(w, "This page completes a setup started in faros. Start again from the GitHub Apps page.", http.StatusBadRequest)
 		return nil, nil
 	}
 	setup, err := s.store.PeekSetup(r.Context(), state, purpose)
@@ -662,7 +662,7 @@ func (s *Server) handleGitHubInstalled(w http.ResponseWriter, r *http.Request) {
 	}
 	conn, err := s.store.Connection(r.Context(), *setup.ConnectionID)
 	if err != nil {
-		fail("The GitHub App was removed from reagent in the meantime.", err)
+		fail("The GitHub App was removed from faros in the meantime.", err)
 		return
 	}
 	app, err := s.githubApp(conn)

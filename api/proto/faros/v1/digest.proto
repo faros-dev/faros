@@ -1,0 +1,221 @@
+syntax = "proto3";
+
+package faros.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "faros/v1/run.proto";
+
+option go_package = "github.com/faros-dev/faros/api/gen/faros/v1;farosv1";
+
+// Digests. A digest tells a person what needs them in the repositories they
+// follow: a pull request or issue opened, a reply to them, a review asked of
+// them, something of theirs that stalled. On a schedule the server reads
+// what happened since it last looked, a run on one of the organization's
+// runners phrases it from the person's prompt, and the message goes to a
+// webhook. It replaces GitHub's notifications, not the reviewer: a digest
+// posts nothing on GitHub.
+service DigestService {
+  rpc ListDigests(ListDigestsRequest) returns (ListDigestsResponse) {
+    option (google.api.http) = {get: "/api/v1/orgs/{org}/digests"};
+  }
+  rpc GetDigest(GetDigestRequest) returns (Digest) {
+    option (google.api.http) = {get: "/api/v1/orgs/{org}/digests/{id}"};
+  }
+  // Admins only.
+  rpc CreateDigest(CreateDigestRequest) returns (Digest) {
+    option (google.api.http) = {post: "/api/v1/orgs/{org}/digests" body: "spec"};
+  }
+  // Replaces every setting. An empty webhook_secret keeps the stored one.
+  // Admins only.
+  rpc UpdateDigest(UpdateDigestRequest) returns (Digest) {
+    option (google.api.http) = {patch: "/api/v1/orgs/{org}/digests/{id}" body: "spec"};
+  }
+  // Removes a digest with its runs, what it remembers and its deliveries.
+  // Admins only.
+  rpc DeleteDigest(DeleteDigestRequest) returns (DeleteDigestResponse) {
+    option (google.api.http) = {delete: "/api/v1/orgs/{org}/digests/{id}"};
+  }
+  // Looks now, outside the schedule. The look runs in the background, since
+  // reading every repository can take a while: the response says it
+  // started, and a run appears when there is something to say. Refused
+  // while a look or a run of this digest is in progress. Admins only.
+  rpc RunDigest(RunDigestRequest) returns (RunDigestResponse) {
+    option (google.api.http) = {post: "/api/v1/orgs/{org}/digests/{id}:run" body: "*"};
+  }
+  // What the digest has said and is still reminding about.
+  rpc ListDigestItems(ListDigestItemsRequest) returns (ListDigestItemsResponse) {
+    option (google.api.http) = {get: "/api/v1/orgs/{org}/digests/{id}/items"};
+  }
+  // Attempts to deliver messages to the webhook, newest first.
+  rpc ListDigestDeliveries(ListDigestDeliveriesRequest) returns (ListDigestDeliveriesResponse) {
+    option (google.api.http) = {get: "/api/v1/orgs/{org}/digests/{id}/deliveries"};
+  }
+}
+
+// One repository a digest watches. It always tells about what involves the
+// login there: asked to review, mentioned, assigned, author, or in a thread.
+// The switches add what a maintainer wants to see too.
+message DigestRepository {
+  // owner/name
+  string full_name = 1;
+  // Every pull request opened, by anyone.
+  bool all_pull_requests = 2;
+  // Every issue opened, by anyone.
+  bool all_issues = 3;
+  // Every pull request nobody has reviewed for the digest's stale period,
+  // not only the login's own.
+  bool unreviewed_pull_requests = 4;
+}
+
+// When a digest looks: an interval, or times of day on weekdays.
+message DigestSchedule {
+  // Every this many seconds, an hour or more. 0 means times of day instead.
+  int32 interval_seconds = 1;
+  // "HH:MM", in time_zone.
+  repeated string times = 2;
+  // 0 is Sunday, 6 Saturday. Defaults to Monday to Friday.
+  repeated int32 weekdays = 3;
+  // An IANA name such as "Europe/Vilnius". Defaults to UTC.
+  string time_zone = 4;
+}
+
+// How the message is sent to the webhook.
+enum DigestFormat {
+  DIGEST_FORMAT_UNSPECIFIED = 0;
+  // A JSON document with the items, signed with the secret.
+  DIGEST_FORMAT_JSON = 1;
+  // The shape Slack and Mattermost incoming webhooks take: {"text": ...}.
+  DIGEST_FORMAT_SLACK = 2;
+  // The shape Discord webhooks take: {"content": ...}, at most 2000
+  // characters.
+  DIGEST_FORMAT_DISCORD = 3;
+}
+
+// Everything a person sets on a digest.
+message DigestSpec {
+  string name = 1;
+  // The connection whose token reads the repositories. A GitHub user
+  // connection sees what the person sees, including repositories where no
+  // app is installed.
+  string connection_id = 2;
+  // The GitHub login the digest is about. Empty means the connection's own
+  // account, for a GitHub user connection.
+  string login = 3;
+  repeated DigestRepository repositories = 4;
+  // The person's instructions for what to tell and how.
+  string prompt = 5;
+  DigestSchedule schedule = 6;
+  // A pull request nobody reviewed for this long is stale. Default four days.
+  int32 stale_after_seconds = 7;
+  // How often a state that still holds is said again. Default a day.
+  int32 remind_every_seconds = 8;
+  // Where the message goes. Empty means the digest is only shown here. An
+  // incoming-webhook URL is itself a credential, so members who may not edit
+  // the digest read back only its scheme and host; admins the whole URL.
+  string webhook_url = 9;
+  // Signs the request body (X-Faros-Signature-256). Write-only; empty on
+  // update keeps the stored one.
+  string webhook_secret = 10;
+  DigestFormat format = 11;
+  bool enabled = 12;
+}
+
+message Digest {
+  string id = 1;
+  DigestSpec spec = 2;
+  // The connection's display name and, for a GitHub user, its account.
+  string connection_name = 3;
+  string connection_login = 4;
+  bool has_webhook_secret = 5;
+  // Everything before this was read already.
+  google.protobuf.Timestamp cursor_at = 6;
+  google.protobuf.Timestamp next_due_at = 7;
+  string last_run_id = 8;
+  google.protobuf.Timestamp last_sent_at = 9;
+  // Why the last look failed; empty when it worked.
+  string last_error = 10;
+  google.protobuf.Timestamp created_at = 11;
+  google.protobuf.Timestamp updated_at = 12;
+  // When the digest was last looked at, and what came of it: a run queued,
+  // nothing new to say, or the problem.
+  google.protobuf.Timestamp looked_at = 13;
+  string last_outcome = 14;
+}
+
+// Something a digest said or is reminding about.
+message DigestItem {
+  string key = 1;
+  // opened | review_requested | mentioned | assigned | replied | pushed |
+  // checks_failed | changes_requested | waiting | stale
+  string kind = 2;
+  string repository = 3;
+  int32 number = 4;
+  string title = 5;
+  string url = 6;
+  google.protobuf.Timestamp first_seen_at = 7;
+  google.protobuf.Timestamp last_sent_at = 8;
+  // What the digest last said about it.
+  string text = 9;
+}
+
+message DigestDelivery {
+  string id = 1;
+  string run_id = 2;
+  int32 attempt = 3;
+  // 0 when the webhook did not answer; error then says why.
+  int32 status_code = 4;
+  string response = 5;
+  string error = 6;
+  google.protobuf.Timestamp sent_at = 7;
+}
+
+message ListDigestsRequest {
+  string org = 1;
+}
+message ListDigestsResponse {
+  repeated Digest digests = 1;
+}
+message GetDigestRequest {
+  string org = 1;
+  string id = 2;
+}
+message CreateDigestRequest {
+  string org = 1;
+  DigestSpec spec = 2;
+}
+message UpdateDigestRequest {
+  string org = 1;
+  string id = 2;
+  DigestSpec spec = 3;
+}
+message DeleteDigestRequest {
+  string org = 1;
+  string id = 2;
+}
+message DeleteDigestResponse {}
+message RunDigestRequest {
+  string org = 1;
+  string id = 2;
+}
+message RunDigestResponse {
+  // Unset: the look runs in the background and its run, if any, shows up
+  // under the digest and on the Runs page.
+  Run run = 1;
+  // What was started.
+  string message = 2;
+}
+message ListDigestItemsRequest {
+  string org = 1;
+  string id = 2;
+}
+message ListDigestItemsResponse {
+  repeated DigestItem items = 1;
+}
+message ListDigestDeliveriesRequest {
+  string org = 1;
+  string id = 2;
+}
+message ListDigestDeliveriesResponse {
+  repeated DigestDelivery deliveries = 1;
+}

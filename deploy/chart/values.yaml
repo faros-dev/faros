@@ -1,5 +1,5 @@
 image:
-  repository: ghcr.io/railgrid/reagent
+  repository: ghcr.io/faros-dev/faros
   tag: ""          # defaults to the chart appVersion
   pullPolicy: IfNotPresent
 
@@ -79,5 +79,5 @@ resources: {}
 postgres:
   enabled: false
   image: postgres:17-alpine
-  password: reagent
+  password: faros
   storage: 1Gi

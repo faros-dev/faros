@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
 )
 
 // checkoutWith makes a repository with one commit of the given files.
@@ -97,7 +97,7 @@ func TestChangesAreReadWithoutTrustingTheCheckout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := map[string]*reagentv1.FileChange{}
+	got := map[string]*farosv1.FileChange{}
 	for _, c := range changes {
 		got[c.Path] = c
 	}
@@ -169,9 +169,9 @@ func TestExecuteReturnsTheChange(t *testing.T) {
 	const answer = `'{"type":"result","subtype":"success","is_error":false,"result":"","structured_output":{"reply":"Fixed it.","commit_message":"Make broken() do something","pull_request_title":"Fix broken()","pull_request_body":"It did nothing."}}'`
 	record := fakeClaude(t, "printf 'package main\\n\\nfunc fixed() {}\\n' > main.go\necho test > main_test.go\necho "+answer)
 	svc := &service{workDir: filepath.Join(t.TempDir(), "work"), allowLocalClone: true}
-	job := &reagentv1.JobAssignment{
+	job := &farosv1.JobAssignment{
 		RunId: "run-1", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: "Answer the thread.",
-		Kind: reagentv1.JobKind_JOB_KIND_FOLLOW_UP, MayChange: true,
+		Kind: farosv1.JobKind_JOB_KIND_FOLLOW_UP, MayChange: true,
 	}
 	stream := &fakeStream{ctx: context.Background()}
 	if err := svc.Execute(job, stream); err != nil {
@@ -244,7 +244,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"","structu
 
 	// A change that holds the model credential is not sent.
 	job.MayChange = true
-	job.Model = &reagentv1.ModelAccess{Kind: "anthropic", Secret: "key-SECRET-123", AuthScheme: "api_key"}
+	job.Model = &farosv1.ModelAccess{Kind: "anthropic", Secret: "key-SECRET-123", AuthScheme: "api_key"}
 	fakeClaude(t, "echo key-SECRET-123 > leak.txt\necho "+answer)
 	stream = &fakeStream{ctx: context.Background()}
 	if err := svc.Execute(job, stream); err != nil {

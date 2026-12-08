@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/railgrid/reagent/pkg/store"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 // A digest's message is an outbound request from the control plane to an
@@ -33,9 +33,9 @@ const (
 
 // Webhook headers.
 const (
-	digestSignatureHeader = "X-Reagent-Signature-256"
-	digestEventHeader     = "X-Reagent-Event"
-	digestDeliveryHeader  = "X-Reagent-Delivery"
+	digestSignatureHeader = "X-Faros-Signature-256"
+	digestEventHeader     = "X-Faros-Event"
+	digestDeliveryHeader  = "X-Faros-Delivery"
 )
 
 func digestSecretLabel(id string) string { return "digest/" + id + "/webhook_secret" }
@@ -239,7 +239,7 @@ func (s *Server) postDigest(ctx context.Context, target string, secret []byte, r
 		return err, 0
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "reagent")
+	req.Header.Set("User-Agent", "faros")
 	req.Header.Set(digestEventHeader, "digest")
 	req.Header.Set(digestDeliveryHeader, runID)
 	if len(secret) > 0 {

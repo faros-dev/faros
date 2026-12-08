@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/railgrid/reagent/pkg/store"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 func TestParseCommand(t *testing.T) {

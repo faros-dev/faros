@@ -573,7 +573,7 @@ export interface V1CreateRunnerResponse {
    */
   serviceInstallCommand?: string;
   /**
-   * Ready-to-copy command that installs the reagent binary on the machine,
+   * Ready-to-copy command that installs the faros binary on the machine,
    * from this server. Empty when the server has no binaries to hand out.
    */
   installCommand?: string;
@@ -774,7 +774,7 @@ export interface V1DigestSpec {
    */
   webhookUrl?: string;
   /**
-   * Signs the request body (X-Reagent-Signature-256). Write-only; empty on
+   * Signs the request body (X-Faros-Signature-256). Write-only; empty on
    * update keeps the stored one.
    */
   webhookSecret?: string;
@@ -1007,7 +1007,7 @@ export interface V1ListRunnersResponse {
   /** The version of the server, which is the version /install.sh installs. */
   serverVersion?: string;
   /**
-   * Ready-to-copy command that upgrades reagent on a runner's machine and
+   * Ready-to-copy command that upgrades faros on a runner's machine and
    * restarts the runner service there. Empty when the server has no
    * binaries to hand out.
    */
@@ -1199,7 +1199,7 @@ export interface V1PreviewReviewResponse {
   runnerLabels?: string[];
   harness?: string;
   /**
-   * Whether the repository's base branch has a .reagent/review.md, whose
+   * Whether the repository's base branch has a .faros/review.md, whose
    * content is appended to the instructions.
    */
   repositoryInstructions?: boolean;

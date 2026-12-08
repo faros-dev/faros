@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package faros.v1;
+
+import "faros/v1/runner.proto";
+
+option go_package = "github.com/faros-dev/faros/api/gen/faros/v1;farosv1";
+
+// The protocol between a cluster agent and the pods it starts, inside the
+// tenant's cluster. The agent serves it; each pod is a client.
+//
+// The control plane is not involved: to it, the agent is a runner. The agent
+// receives a job over its tunnel, starts a pod for it, hands the job to that
+// pod here and relays what the pod reports back.
+//
+// A pod authenticates with the single-use token the agent put in its
+// environment, sent as a bearer token.
+service AgentPodService {
+  // Returns the job the calling pod was started for. Works once per token.
+  rpc Fetch(FetchJobRequest) returns (JobAssignment);
+  // Streams the run's events and, last, its result.
+  rpc Report(stream RunMessage) returns (ReportResponse);
+}
+
+message FetchJobRequest {}
+message ReportResponse {}

@@ -10,7 +10,7 @@ a real review. What remains is the managed provider, getting CI and releases
 live, hardening, and convenience.
 
 **Repository:** the initial commit is on `main` of
-`github.com/railgrid/reagent` (2026-11-24). CI is not live yet (see section 1
+`github.com/faros-dev/faros` (2026-11-24). CI is not live yet (see section 1
 and Open decisions).
 
 **Not re-verified since the last large change:** no review has run since
@@ -23,8 +23,8 @@ Legend: `[x]` done and verified, `[~]` written but not verified or partial,
 
 ## 1. Foundation
 
-- [x] Single `reagent` binary: server, runner, CLI, embedded UI
-- [x] Protos in `api/proto/reagent/v1`, `make proto` with pinned protoc and plugins
+- [x] Single `faros` binary: server, runner, CLI, embedded UI
+- [x] Protos in `api/proto/faros/v1`, `make proto` with pinned protoc and plugins
 - [x] gRPC and REST gateway on one port
 - [x] Swagger spec generated and served at `/swagger`
 - [x] Postgres store with embedded migrations
@@ -33,7 +33,7 @@ Legend: `[x]` done and verified, `[~]` written but not verified or partial,
 - [x] Production `Dockerfile`: server image and runner image both build and start
 - [x] `make verify`: generated code is current, gofmt, vet, chart lint, UI build, all tests
 - [x] Store tests against a real Postgres (`make test-db`), including a guard against two migrations sharing a number
-- [~] CI on Prow: `.prow.yaml`, `hack/ci/prow/`, `OWNERS` here; onboarding change merged as railgrid/ops#52 on 2026-11-24. Not live: the deploy key and its Secret are not created, and the Prow GitHub App is not installed on the repository
+- [~] CI on Prow: `.prow.yaml`, `hack/ci/prow/`, `OWNERS` here; served by the railgrid Prow (railgrid/ops `cicd/apps/railgrid-dev/prow/`). The repository moved to the public github.com/faros-dev/faros, so jobs clone anonymously and need no deploy key. Not live until the railgrid-prow GitHub App is installed on the faros-dev organization
 - [~] Release pipeline: `.github/workflows/publish.yaml` publishes the two images and the two charts when a `v*` tag is pushed (written, never run; chart packaging checked locally). Until a tag is published, the agent install command shown in the UI points at a chart that does not exist, and the published packages start out private
 - [ ] Swagger UI assets served locally instead of from a CDN
 
@@ -68,7 +68,7 @@ Legend: `[x]` done and verified, `[~]` written but not verified or partial,
 - [x] Online status, heartbeat, reconnect with backoff
 - [x] Revoke: deleting a runner drops its tunnel and rejects its credential
 - [x] Harness detection on the runner (claude-code, codex, opencode)
-- [x] Edit a runner (name, labels, max parallel) in the UI, the API and `reagent runner update`
+- [x] Edit a runner (name, labels, max parallel) in the UI, the API and `faros runner update`
 - [ ] Tunnel routing between server replicas (`runner_tunnels`); one replica only until then
 - [ ] Run each job in a container on device runners
 
@@ -206,7 +206,7 @@ webhook; nothing has run against real GitHub or a real model yet.
 - [~] Delivery: signed JSON POST, Slack format, three retries, each attempt recorded
 - [~] Webhook URL checked on save and at dial time (https, no private or local addresses, no redirects), `--webhook-allow-private` for self-hosters
 - [~] UI: Digests page with the form, what each digest said, its deliveries and its last run; digest runs on the Runs page with the message in place of findings (renders; not clicked through)
-- [~] CLI: `reagent digest list|run|delete`
+- [~] CLI: `faros digest list|run|delete`
 - [ ] A digest end to end against real GitHub with a personal access token and a Slack webhook
 - [ ] Reading through an app's installation token, for repositories an app is installed on
 - [ ] ETags on the lists, as polling has
@@ -231,13 +231,13 @@ section 5 used the built-in instructions.
 - [x] Runner labels honoured by the dispatcher, with a queue reason when no runner has them
 - [x] Versioned prompts; every saved text is kept
 - [x] Prompt frame fixed by the server: custom text changes what is looked for, not the answer format or the safety rules
-- [x] `.reagent/review.md` from the base branch appended to the instructions
+- [x] `.faros/review.md` from the base branch appended to the instructions
 - [x] Skills: validated bundles, written beside the checkout on the runner and announced to the harness
 - [x] Config snapshot stored on each run (rule, prompt name and version, skills, labels, full prompt)
 - [x] Preview: which rule decides for a pull request and the exact prompt
 - [~] UI: Rules, Prompts, Skills pages (Rules page renders; forms not clicked through)
-- [ ] `reagent apply -f` with a shared YAML format
-- [ ] `.reagent/` beyond `review.md`: rules and skills in the repository
+- [ ] `faros apply -f` with a shared YAML format
+- [ ] `.faros/` beyond `review.md`: rules and skills in the repository
 - [ ] Instance-level default rules and prompts
 - [ ] Rule match on labels and author; harness choice once a second adapter exists
 - [ ] Read or restore earlier prompt versions through the API
@@ -251,7 +251,7 @@ relays the result. Verified with a fake cluster in tests and by installing the
 chart in kind (registers, shows online, survives a restart on its stored
 credential). Not yet seen: a real review running in a pod.
 
-- [x] `reagent agent`: registers like a runner, credential kept in a Secret, starts a pod per run and deletes it afterwards
+- [x] `faros agent`: registers like a runner, credential kept in a Secret, starts a pod per run and deletes it afterwards
 - [x] Pod collects its job from the agent with a single-use token over TLS pinned to that agent, and reports back
 - [x] Pod lockdown: no service account token, non-root, read-only root filesystem, no capabilities, deadline, optional RuntimeClass
 - [x] Failure paths: pod cannot start, pod dies mid-run, run cancelled (pod deleted)
@@ -269,7 +269,7 @@ credential). Not yet seen: a real review running in a pod.
 - [x] Model credentials: stored encrypted, write-only API, rotate, one default per org
 - [x] Model credentials used by the org's own runners today: chosen by rule or org default, sent for the duration of a run, scrubbed from everything the runner sends back (tested with a fake harness; not run against a real endpoint)
 - [ ] Test a credential before saving (deliberately not done from the server; needs a probe through a runner)
-- [ ] `reagent proxy`: per-run token in, org credential attached on the way out
+- [ ] `faros proxy`: per-run token in, org credential attached on the way out
 - [ ] Sandboxed runtime, dedicated node pool, namespace per org
 - [ ] Egress limited to code provider, proxy and control plane
 - [ ] Per-org compute limits and free-tier budget; usage table
@@ -285,9 +285,9 @@ credential). Not yet seen: a real review running in a pod.
 
 ## Open decisions
 
-- CI goes live once the deploy key and its `reagent-clone-key` Secret exist
-  and the Prow GitHub App is installed on the repository (railgrid/ops#52,
-  the onboarding config, is merged).
+- CI goes live once the railgrid-prow GitHub App is installed on the
+  faros-dev organization and the Prow config in railgrid/ops lists
+  faros-dev/faros.
 - Free tier of the managed provider: what it allows, given the service pays
   for that compute.
 - Which model credential kinds come after Anthropic-compatible endpoints (Bedrock, Vertex, OpenAI-compatible for other harnesses).

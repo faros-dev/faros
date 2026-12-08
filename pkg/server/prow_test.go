@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	gh "github.com/railgrid/reagent/pkg/codeprovider/github"
+	gh "github.com/faros-dev/faros/pkg/codeprovider/github"
 )
 
 func TestProwLogURLs(t *testing.T) {

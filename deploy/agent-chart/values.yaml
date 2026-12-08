@@ -1,4 +1,4 @@
-# The reagent server this agent belongs to.
+# The faros server this agent belongs to.
 server: ""
 
 # Single-use registration token from "Create runner". Needed for the first
@@ -9,11 +9,11 @@ registrationToken: ""
 registrationTokenSecret: ""
 
 # Secret the agent keeps its credential in. Created by the agent.
-credentialSecret: reagent-agent-credential
+credentialSecret: faros-agent-credential
 
 image:
   # The agent itself: the same image as the server.
-  repository: ghcr.io/railgrid/reagent
+  repository: ghcr.io/faros-dev/faros
   tag: ""          # defaults to the chart appVersion
   pullPolicy: IfNotPresent
 
@@ -27,14 +27,14 @@ resources:
 # The pod started for each review.
 runner:
   image:
-    # Must contain reagent and the harness: `make image-runner`.
-    repository: ghcr.io/railgrid/reagent-runner
+    # Must contain faros and the harness: `make image-runner`.
+    repository: ghcr.io/faros-dev/faros-runner
     tag: ""        # defaults to the chart appVersion
   imagePullSecrets: []
   # Name of a Secret in this namespace whose keys become environment variables
   # of each review, for example ANTHROPIC_API_KEY (and ANTHROPIC_BASE_URL for
   # a gateway). With this the model key never leaves your cluster. Leave empty
-  # when the organization supplies a model credential from reagent instead.
+  # when the organization supplies a model credential from faros instead.
   envFromSecret: ""
   resources:
     requests:

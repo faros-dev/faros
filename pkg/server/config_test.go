@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	"github.com/railgrid/reagent/pkg/store"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 func TestGlob(t *testing.T) {
@@ -105,13 +105,13 @@ func TestRuleMatches(t *testing.T) {
 }
 
 func TestValidSkillFiles(t *testing.T) {
-	file := func(path, content string) *reagentv1.SkillSource {
-		return &reagentv1.SkillSource{Path: path, Content: content}
+	file := func(path, content string) *farosv1.SkillSource {
+		return &farosv1.SkillSource{Path: path, Content: content}
 	}
-	if _, err := validSkillFiles([]*reagentv1.SkillSource{file("SKILL.md", "x"), file("docs/errors.md", "y")}); err != nil {
+	if _, err := validSkillFiles([]*farosv1.SkillSource{file("SKILL.md", "x"), file("docs/errors.md", "y")}); err != nil {
 		t.Errorf("valid skill rejected: %v", err)
 	}
-	bad := map[string][]*reagentv1.SkillSource{
+	bad := map[string][]*farosv1.SkillSource{
 		"no files":          nil,
 		"no SKILL.md":       {file("notes.md", "x")},
 		"SKILL.md nested":   {file("docs/SKILL.md", "x")},
@@ -129,7 +129,7 @@ func TestValidSkillFiles(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	many := []*reagentv1.SkillSource{file("SKILL.md", "x")}
+	many := []*farosv1.SkillSource{file("SKILL.md", "x")}
 	for i := 0; i < maxSkillFiles; i++ {
 		many = append(many, file(string(rune('a'+i))+".md", "x"))
 	}

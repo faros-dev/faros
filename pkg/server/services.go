@@ -14,9 +14,9 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	"github.com/railgrid/reagent/pkg/store"
-	"github.com/railgrid/reagent/pkg/version"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	"github.com/faros-dev/faros/pkg/store"
+	"github.com/faros-dev/faros/pkg/version"
 )
 
 const (
@@ -41,8 +41,8 @@ func tsPtr(t *time.Time) *timestamppb.Timestamp {
 	return timestamppb.New(*t)
 }
 
-func userPB(u *store.User) *reagentv1.User {
-	return &reagentv1.User{
+func userPB(u *store.User) *farosv1.User {
+	return &farosv1.User{
 		Id:            u.ID,
 		Login:         u.Login,
 		Name:          u.Name,
@@ -53,32 +53,32 @@ func userPB(u *store.User) *reagentv1.User {
 	}
 }
 
-func rolePB(r store.Role) reagentv1.Role {
+func rolePB(r store.Role) farosv1.Role {
 	switch r {
 	case store.RoleOwner:
-		return reagentv1.Role_ROLE_OWNER
+		return farosv1.Role_ROLE_OWNER
 	case store.RoleAdmin:
-		return reagentv1.Role_ROLE_ADMIN
+		return farosv1.Role_ROLE_ADMIN
 	case store.RoleMember:
-		return reagentv1.Role_ROLE_MEMBER
+		return farosv1.Role_ROLE_MEMBER
 	}
-	return reagentv1.Role_ROLE_UNSPECIFIED
+	return farosv1.Role_ROLE_UNSPECIFIED
 }
 
-func roleFromPB(r reagentv1.Role) (store.Role, error) {
+func roleFromPB(r farosv1.Role) (store.Role, error) {
 	switch r {
-	case reagentv1.Role_ROLE_OWNER:
+	case farosv1.Role_ROLE_OWNER:
 		return store.RoleOwner, nil
-	case reagentv1.Role_ROLE_ADMIN:
+	case farosv1.Role_ROLE_ADMIN:
 		return store.RoleAdmin, nil
-	case reagentv1.Role_ROLE_MEMBER:
+	case farosv1.Role_ROLE_MEMBER:
 		return store.RoleMember, nil
 	}
 	return "", status.Error(codes.InvalidArgument, "role must be ROLE_MEMBER, ROLE_ADMIN or ROLE_OWNER")
 }
 
-func orgPB(o *store.Org) *reagentv1.Org {
-	return &reagentv1.Org{
+func orgPB(o *store.Org) *farosv1.Org {
+	return &farosv1.Org{
 		Id:                     o.ID,
 		Slug:                   o.Slug,
 		Name:                   o.Name,
@@ -91,19 +91,19 @@ func orgPB(o *store.Org) *reagentv1.Org {
 	}
 }
 
-func memberPB(m *store.Member) *reagentv1.Member {
-	return &reagentv1.Member{User: userPB(&m.User), Role: rolePB(m.Role), JoinedAt: ts(m.JoinedAt)}
+func memberPB(m *store.Member) *farosv1.Member {
+	return &farosv1.Member{User: userPB(&m.User), Role: rolePB(m.Role), JoinedAt: ts(m.JoinedAt)}
 }
 
-func runnerPB(r *store.Runner) *reagentv1.Runner {
-	st := reagentv1.Runner_STATUS_OFFLINE
+func runnerPB(r *store.Runner) *farosv1.Runner {
+	st := farosv1.Runner_STATUS_OFFLINE
 	switch {
 	case !r.Registered:
-		st = reagentv1.Runner_STATUS_PENDING
+		st = farosv1.Runner_STATUS_PENDING
 	case r.Online():
-		st = reagentv1.Runner_STATUS_ONLINE
+		st = farosv1.Runner_STATUS_ONLINE
 	}
-	return &reagentv1.Runner{
+	return &farosv1.Runner{
 		Id:                    r.ID,
 		Name:                  r.Name,
 		Labels:                r.Labels,
@@ -144,22 +144,22 @@ func (s *Server) orgAccess(ctx context.Context, slug string, min store.Role) (*s
 // ---- AuthService ----
 
 type authService struct {
-	reagentv1.UnimplementedAuthServiceServer
+	farosv1.UnimplementedAuthServiceServer
 	s *Server
 }
 
-func (a *authService) GetAuthConfig(ctx context.Context, _ *reagentv1.GetAuthConfigRequest) (*reagentv1.AuthConfig, error) {
-	cfg := &reagentv1.AuthConfig{DevLoginEnabled: a.s.cfg.Dev}
+func (a *authService) GetAuthConfig(ctx context.Context, _ *farosv1.GetAuthConfigRequest) (*farosv1.AuthConfig, error) {
+	cfg := &farosv1.AuthConfig{DevLoginEnabled: a.s.cfg.Dev}
 	if a.s.githubSignIn(ctx) != nil {
-		cfg.IdentityProviders = append(cfg.IdentityProviders, &reagentv1.IdentityProvider{
+		cfg.IdentityProviders = append(cfg.IdentityProviders, &farosv1.IdentityProvider{
 			Id:               providerGitHub,
-			CodeProviderKind: reagentv1.CodeProviderKind_CODE_PROVIDER_KIND_GITHUB,
+			CodeProviderKind: farosv1.CodeProviderKind_CODE_PROVIDER_KIND_GITHUB,
 			DisplayName:      "GitHub",
 			LoginPath:        "/auth/" + providerGitHub + "/login",
 		})
 	}
 	if a.s.oidc != nil {
-		cfg.IdentityProviders = append(cfg.IdentityProviders, &reagentv1.IdentityProvider{
+		cfg.IdentityProviders = append(cfg.IdentityProviders, &farosv1.IdentityProvider{
 			Id:          providerOIDC,
 			DisplayName: a.s.cfg.OIDCName,
 			LoginPath:   "/auth/" + providerOIDC + "/login",
@@ -168,11 +168,11 @@ func (a *authService) GetAuthConfig(ctx context.Context, _ *reagentv1.GetAuthCon
 	return cfg, nil
 }
 
-func (a *authService) GetCurrentUser(ctx context.Context, _ *reagentv1.GetCurrentUserRequest) (*reagentv1.User, error) {
+func (a *authService) GetCurrentUser(ctx context.Context, _ *farosv1.GetCurrentUserRequest) (*farosv1.User, error) {
 	return userPB(currentUser(ctx)), nil
 }
 
-func (a *authService) Logout(ctx context.Context, _ *reagentv1.LogoutRequest) (*reagentv1.LogoutResponse, error) {
+func (a *authService) Logout(ctx context.Context, _ *farosv1.LogoutRequest) (*farosv1.LogoutResponse, error) {
 	id := identityFrom(ctx)
 	if id.session == "" {
 		return nil, status.Error(codes.FailedPrecondition, "not a browser session; revoke the API token instead")
@@ -182,32 +182,32 @@ func (a *authService) Logout(ctx context.Context, _ *reagentv1.LogoutRequest) (*
 	}
 	// The gateway turns this into a Set-Cookie header that clears the cookie.
 	_ = grpc.SetHeader(ctx, metadata.Pairs("set-cookie", a.s.sessionCookie("", -1).String()))
-	return &reagentv1.LogoutResponse{}, nil
+	return &farosv1.LogoutResponse{}, nil
 }
 
-func (a *authService) ListAPITokens(ctx context.Context, _ *reagentv1.ListAPITokensRequest) (*reagentv1.ListAPITokensResponse, error) {
+func (a *authService) ListAPITokens(ctx context.Context, _ *farosv1.ListAPITokensRequest) (*farosv1.ListAPITokensResponse, error) {
 	tokens, err := a.s.store.ListAPITokens(ctx, currentUser(ctx).ID)
 	if err != nil {
 		return nil, err
 	}
-	resp := &reagentv1.ListAPITokensResponse{}
+	resp := &farosv1.ListAPITokensResponse{}
 	for _, t := range tokens {
-		resp.Tokens = append(resp.Tokens, &reagentv1.APIToken{
+		resp.Tokens = append(resp.Tokens, &farosv1.APIToken{
 			Id: t.ID, Name: t.Name, CreatedAt: ts(t.CreatedAt), LastUsedAt: tsPtr(t.LastUsedAt),
 		})
 	}
 	return resp, nil
 }
 
-func (a *authService) DeleteAPIToken(ctx context.Context, req *reagentv1.DeleteAPITokenRequest) (*reagentv1.DeleteAPITokenResponse, error) {
+func (a *authService) DeleteAPIToken(ctx context.Context, req *farosv1.DeleteAPITokenRequest) (*farosv1.DeleteAPITokenResponse, error) {
 	if err := a.s.store.DeleteAPIToken(ctx, currentUser(ctx).ID, req.GetId()); err != nil {
 		return nil, err
 	}
-	return &reagentv1.DeleteAPITokenResponse{}, nil
+	return &farosv1.DeleteAPITokenResponse{}, nil
 }
 
-func cliLoginPB(l *store.CLILogin) *reagentv1.CLILogin {
-	return &reagentv1.CLILogin{
+func cliLoginPB(l *store.CLILogin) *farosv1.CLILogin {
+	return &farosv1.CLILogin{
 		UserCode:    l.UserCode,
 		MachineName: l.MachineName,
 		Approved:    l.Approved,
@@ -215,7 +215,7 @@ func cliLoginPB(l *store.CLILogin) *reagentv1.CLILogin {
 	}
 }
 
-func (a *authService) CreateCLILogin(ctx context.Context, req *reagentv1.CreateCLILoginRequest) (*reagentv1.CreateCLILoginResponse, error) {
+func (a *authService) CreateCLILogin(ctx context.Context, req *farosv1.CreateCLILoginRequest) (*farosv1.CreateCLILoginResponse, error) {
 	machine := strings.TrimSpace(req.GetMachineName())
 	if len(machine) > 100 {
 		machine = machine[:100]
@@ -224,7 +224,7 @@ func (a *authService) CreateCLILogin(ctx context.Context, req *reagentv1.CreateC
 	if err != nil {
 		return nil, err
 	}
-	return &reagentv1.CreateCLILoginResponse{
+	return &farosv1.CreateCLILoginResponse{
 		UserCode:        login.UserCode,
 		PollToken:       pollToken,
 		VerificationUrl: fmt.Sprintf("%s/cli/login?code=%s", a.s.cfg.ExternalURL, login.UserCode),
@@ -234,10 +234,10 @@ func (a *authService) CreateCLILogin(ctx context.Context, req *reagentv1.CreateC
 
 func normalizeUserCode(code string) string { return strings.ToUpper(strings.TrimSpace(code)) }
 
-func (a *authService) GetCLILogin(ctx context.Context, req *reagentv1.GetCLILoginRequest) (*reagentv1.CLILogin, error) {
+func (a *authService) GetCLILogin(ctx context.Context, req *farosv1.GetCLILoginRequest) (*farosv1.CLILogin, error) {
 	login, err := a.s.store.GetCLILogin(ctx, normalizeUserCode(req.GetUserCode()))
 	if errors.Is(err, store.ErrNotFound) {
-		return nil, status.Error(codes.NotFound, "this code is unknown or has expired; run `reagent login` again")
+		return nil, status.Error(codes.NotFound, "this code is unknown or has expired; run `faros login` again")
 	}
 	if err != nil {
 		return nil, err
@@ -245,7 +245,7 @@ func (a *authService) GetCLILogin(ctx context.Context, req *reagentv1.GetCLILogi
 	return cliLoginPB(login), nil
 }
 
-func (a *authService) ApproveCLILogin(ctx context.Context, req *reagentv1.ApproveCLILoginRequest) (*reagentv1.CLILogin, error) {
+func (a *authService) ApproveCLILogin(ctx context.Context, req *farosv1.ApproveCLILoginRequest) (*farosv1.CLILogin, error) {
 	login, err := a.s.store.ApproveCLILogin(ctx, normalizeUserCode(req.GetUserCode()), currentUser(ctx).ID)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, status.Error(codes.NotFound, "this code is unknown, expired or already approved")
@@ -256,7 +256,7 @@ func (a *authService) ApproveCLILogin(ctx context.Context, req *reagentv1.Approv
 	return cliLoginPB(login), nil
 }
 
-func (a *authService) PollCLILogin(ctx context.Context, req *reagentv1.PollCLILoginRequest) (*reagentv1.PollCLILoginResponse, error) {
+func (a *authService) PollCLILogin(ctx context.Context, req *farosv1.PollCLILoginRequest) (*farosv1.PollCLILoginResponse, error) {
 	st, token, user, err := a.s.store.PollCLILogin(ctx, req.GetPollToken())
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, status.Error(codes.NotFound, "unknown login request")
@@ -266,35 +266,35 @@ func (a *authService) PollCLILogin(ctx context.Context, req *reagentv1.PollCLILo
 	}
 	switch st {
 	case store.CLIPollApproved:
-		return &reagentv1.PollCLILoginResponse{
-			Status: reagentv1.PollCLILoginResponse_STATUS_APPROVED, ApiToken: token, User: userPB(user),
+		return &farosv1.PollCLILoginResponse{
+			Status: farosv1.PollCLILoginResponse_STATUS_APPROVED, ApiToken: token, User: userPB(user),
 		}, nil
 	case store.CLIPollExpired:
-		return &reagentv1.PollCLILoginResponse{Status: reagentv1.PollCLILoginResponse_STATUS_EXPIRED}, nil
+		return &farosv1.PollCLILoginResponse{Status: farosv1.PollCLILoginResponse_STATUS_EXPIRED}, nil
 	}
-	return &reagentv1.PollCLILoginResponse{Status: reagentv1.PollCLILoginResponse_STATUS_PENDING}, nil
+	return &farosv1.PollCLILoginResponse{Status: farosv1.PollCLILoginResponse_STATUS_PENDING}, nil
 }
 
 // ---- OrgService ----
 
 type orgService struct {
-	reagentv1.UnimplementedOrgServiceServer
+	farosv1.UnimplementedOrgServiceServer
 	s *Server
 }
 
-func (o *orgService) ListOrgs(ctx context.Context, _ *reagentv1.ListOrgsRequest) (*reagentv1.ListOrgsResponse, error) {
+func (o *orgService) ListOrgs(ctx context.Context, _ *farosv1.ListOrgsRequest) (*farosv1.ListOrgsResponse, error) {
 	orgs, err := o.s.store.ListOrgs(ctx, currentUser(ctx).ID)
 	if err != nil {
 		return nil, err
 	}
-	resp := &reagentv1.ListOrgsResponse{}
+	resp := &farosv1.ListOrgsResponse{}
 	for _, org := range orgs {
 		resp.Orgs = append(resp.Orgs, orgPB(org))
 	}
 	return resp, nil
 }
 
-func (o *orgService) CreateOrg(ctx context.Context, req *reagentv1.CreateOrgRequest) (*reagentv1.Org, error) {
+func (o *orgService) CreateOrg(ctx context.Context, req *farosv1.CreateOrgRequest) (*farosv1.Org, error) {
 	slug := strings.TrimSpace(req.GetSlug())
 	if !store.ValidSlug(slug) {
 		return nil, status.Error(codes.InvalidArgument, "slug must be 1-40 lowercase letters, digits and dashes, and cannot be \"new\"")
@@ -316,7 +316,7 @@ func (o *orgService) CreateOrg(ctx context.Context, req *reagentv1.CreateOrgRequ
 	return orgPB(org), nil
 }
 
-func (o *orgService) GetOrg(ctx context.Context, req *reagentv1.GetOrgRequest) (*reagentv1.Org, error) {
+func (o *orgService) GetOrg(ctx context.Context, req *farosv1.GetOrgRequest) (*farosv1.Org, error) {
 	org, err := o.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -324,7 +324,7 @@ func (o *orgService) GetOrg(ctx context.Context, req *reagentv1.GetOrgRequest) (
 	return orgPB(org), nil
 }
 
-func (o *orgService) UpdateOrg(ctx context.Context, req *reagentv1.UpdateOrgRequest) (*reagentv1.Org, error) {
+func (o *orgService) UpdateOrg(ctx context.Context, req *farosv1.UpdateOrgRequest) (*farosv1.Org, error) {
 	org, err := o.s.orgAccess(ctx, req.GetOrg(), store.RoleOwner)
 	if err != nil {
 		return nil, err
@@ -348,7 +348,7 @@ func (o *orgService) UpdateOrg(ctx context.Context, req *reagentv1.UpdateOrgRequ
 	return orgPB(updated), nil
 }
 
-func (o *orgService) DeleteOrg(ctx context.Context, req *reagentv1.DeleteOrgRequest) (*reagentv1.DeleteOrgResponse, error) {
+func (o *orgService) DeleteOrg(ctx context.Context, req *farosv1.DeleteOrgRequest) (*farosv1.DeleteOrgResponse, error) {
 	org, err := o.s.orgAccess(ctx, req.GetOrg(), store.RoleOwner)
 	if err != nil {
 		return nil, err
@@ -371,10 +371,10 @@ func (o *orgService) DeleteOrg(ctx context.Context, req *reagentv1.DeleteOrgRequ
 		o.s.tunnels.drop(id)
 	}
 	o.s.log.Info("organization deleted", "org", org.Slug, "by", currentUser(ctx).Login)
-	return &reagentv1.DeleteOrgResponse{}, nil
+	return &farosv1.DeleteOrgResponse{}, nil
 }
 
-func (o *orgService) ListMembers(ctx context.Context, req *reagentv1.ListMembersRequest) (*reagentv1.ListMembersResponse, error) {
+func (o *orgService) ListMembers(ctx context.Context, req *farosv1.ListMembersRequest) (*farosv1.ListMembersResponse, error) {
 	org, err := o.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -383,14 +383,14 @@ func (o *orgService) ListMembers(ctx context.Context, req *reagentv1.ListMembers
 	if err != nil {
 		return nil, err
 	}
-	resp := &reagentv1.ListMembersResponse{}
+	resp := &farosv1.ListMembersResponse{}
 	for _, m := range members {
 		resp.Members = append(resp.Members, memberPB(m))
 	}
 	return resp, nil
 }
 
-func (o *orgService) AddMember(ctx context.Context, req *reagentv1.AddMemberRequest) (*reagentv1.Member, error) {
+func (o *orgService) AddMember(ctx context.Context, req *farosv1.AddMemberRequest) (*farosv1.Member, error) {
 	org, err := o.s.orgAccess(ctx, req.GetOrg(), store.RoleOwner)
 	if err != nil {
 		return nil, err
@@ -417,7 +417,7 @@ func (o *orgService) AddMember(ctx context.Context, req *reagentv1.AddMemberRequ
 	return memberPB(m), nil
 }
 
-func (o *orgService) UpdateMember(ctx context.Context, req *reagentv1.UpdateMemberRequest) (*reagentv1.Member, error) {
+func (o *orgService) UpdateMember(ctx context.Context, req *farosv1.UpdateMemberRequest) (*farosv1.Member, error) {
 	org, err := o.s.orgAccess(ctx, req.GetOrg(), store.RoleOwner)
 	if err != nil {
 		return nil, err
@@ -433,7 +433,7 @@ func (o *orgService) UpdateMember(ctx context.Context, req *reagentv1.UpdateMemb
 	return memberPB(m), nil
 }
 
-func (o *orgService) RemoveMember(ctx context.Context, req *reagentv1.RemoveMemberRequest) (*reagentv1.RemoveMemberResponse, error) {
+func (o *orgService) RemoveMember(ctx context.Context, req *farosv1.RemoveMemberRequest) (*farosv1.RemoveMemberResponse, error) {
 	// Owners can remove anyone; any member can remove themselves.
 	min := store.RoleOwner
 	if req.GetUserId() == currentUser(ctx).ID {
@@ -446,13 +446,13 @@ func (o *orgService) RemoveMember(ctx context.Context, req *reagentv1.RemoveMemb
 	if err := o.s.store.RemoveMember(ctx, org.ID, req.GetUserId()); err != nil {
 		return nil, err
 	}
-	return &reagentv1.RemoveMemberResponse{}, nil
+	return &farosv1.RemoveMemberResponse{}, nil
 }
 
 // ---- HarnessProviderService ----
 
 type providerService struct {
-	reagentv1.UnimplementedHarnessProviderServiceServer
+	farosv1.UnimplementedHarnessProviderServiceServer
 	s *Server
 }
 
@@ -463,22 +463,22 @@ var (
 
 // agentInstallCommand installs the same runner as a cluster agent.
 func (p *providerService) agentInstallCommand(token string) string {
-	return fmt.Sprintf("helm upgrade --install reagent-agent oci://ghcr.io/railgrid/charts/reagent-agent \\\n"+
-		"  --namespace reagent-agent --create-namespace \\\n  --set server=%s \\\n  --set registrationToken=%s",
+	return fmt.Sprintf("helm upgrade --install faros-agent oci://ghcr.io/faros-dev/charts/faros-agent \\\n"+
+		"  --namespace faros-agent --create-namespace \\\n  --set server=%s \\\n  --set registrationToken=%s",
 		p.s.cfg.ExternalURL, token)
 }
 
 func (p *providerService) startCommand(token string) string {
-	return fmt.Sprintf("reagent runner start --server %s --token %s", p.s.cfg.ExternalURL, token)
+	return fmt.Sprintf("faros runner start --server %s --token %s", p.s.cfg.ExternalURL, token)
 }
 
 // serviceInstallCommand registers the same runner and leaves it running as a
 // service of the user.
 func (p *providerService) serviceInstallCommand(token string) string {
-	return fmt.Sprintf("reagent runner install --server %s --token %s", p.s.cfg.ExternalURL, token)
+	return fmt.Sprintf("faros runner install --server %s --token %s", p.s.cfg.ExternalURL, token)
 }
 
-func (p *providerService) ListRunners(ctx context.Context, req *reagentv1.ListRunnersRequest) (*reagentv1.ListRunnersResponse, error) {
+func (p *providerService) ListRunners(ctx context.Context, req *farosv1.ListRunnersRequest) (*farosv1.ListRunnersResponse, error) {
 	org, err := p.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -491,7 +491,7 @@ func (p *providerService) ListRunners(ctx context.Context, req *reagentv1.ListRu
 	if err != nil {
 		return nil, err
 	}
-	resp := &reagentv1.ListRunnersResponse{ServerVersion: version.Version, UpgradeCommand: p.s.runnerUpgradeCommand()}
+	resp := &farosv1.ListRunnersResponse{ServerVersion: version.Version, UpgradeCommand: p.s.runnerUpgradeCommand()}
 	for _, r := range runners {
 		pb := runnerPB(r)
 		pb.UpgradeAvailable = olderVersion(r.Version, version.Version)
@@ -501,7 +501,7 @@ func (p *providerService) ListRunners(ctx context.Context, req *reagentv1.ListRu
 	return resp, nil
 }
 
-func (p *providerService) CreateRunner(ctx context.Context, req *reagentv1.CreateRunnerRequest) (*reagentv1.CreateRunnerResponse, error) {
+func (p *providerService) CreateRunner(ctx context.Context, req *farosv1.CreateRunnerRequest) (*farosv1.CreateRunnerResponse, error) {
 	org, err := p.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -521,7 +521,7 @@ func (p *providerService) CreateRunner(ctx context.Context, req *reagentv1.Creat
 	if err != nil {
 		return nil, err
 	}
-	return &reagentv1.CreateRunnerResponse{Runner: runnerPB(r), RegistrationToken: token, StartCommand: p.startCommand(token), AgentInstallCommand: p.agentInstallCommand(token), ServiceInstallCommand: p.serviceInstallCommand(token), InstallCommand: p.s.cliInstallCommand()}, nil
+	return &farosv1.CreateRunnerResponse{Runner: runnerPB(r), RegistrationToken: token, StartCommand: p.startCommand(token), AgentInstallCommand: p.agentInstallCommand(token), ServiceInstallCommand: p.serviceInstallCommand(token), InstallCommand: p.s.cliInstallCommand()}, nil
 }
 
 // runnerModelCredential checks the credential named for a runner. Empty means
@@ -569,7 +569,7 @@ func runnerSettings(rawName string, rawLabels []string, maxParallel int32) (stri
 	return name, labels, maxParallel, nil
 }
 
-func (p *providerService) UpdateRunner(ctx context.Context, req *reagentv1.UpdateRunnerRequest) (*reagentv1.Runner, error) {
+func (p *providerService) UpdateRunner(ctx context.Context, req *farosv1.UpdateRunnerRequest) (*farosv1.Runner, error) {
 	org, err := p.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -594,7 +594,7 @@ func (p *providerService) UpdateRunner(ctx context.Context, req *reagentv1.Updat
 	return runnerPB(r), nil
 }
 
-func (p *providerService) GetRunner(ctx context.Context, req *reagentv1.GetRunnerRequest) (*reagentv1.Runner, error) {
+func (p *providerService) GetRunner(ctx context.Context, req *farosv1.GetRunnerRequest) (*farosv1.Runner, error) {
 	org, err := p.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -606,7 +606,7 @@ func (p *providerService) GetRunner(ctx context.Context, req *reagentv1.GetRunne
 	return runnerPB(r), nil
 }
 
-func (p *providerService) RegenerateRunnerToken(ctx context.Context, req *reagentv1.RegenerateRunnerTokenRequest) (*reagentv1.CreateRunnerResponse, error) {
+func (p *providerService) RegenerateRunnerToken(ctx context.Context, req *farosv1.RegenerateRunnerTokenRequest) (*farosv1.CreateRunnerResponse, error) {
 	org, err := p.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -618,10 +618,10 @@ func (p *providerService) RegenerateRunnerToken(ctx context.Context, req *reagen
 	if err != nil {
 		return nil, err
 	}
-	return &reagentv1.CreateRunnerResponse{Runner: runnerPB(r), RegistrationToken: token, StartCommand: p.startCommand(token), AgentInstallCommand: p.agentInstallCommand(token), ServiceInstallCommand: p.serviceInstallCommand(token), InstallCommand: p.s.cliInstallCommand()}, nil
+	return &farosv1.CreateRunnerResponse{Runner: runnerPB(r), RegistrationToken: token, StartCommand: p.startCommand(token), AgentInstallCommand: p.agentInstallCommand(token), ServiceInstallCommand: p.serviceInstallCommand(token), InstallCommand: p.s.cliInstallCommand()}, nil
 }
 
-func (p *providerService) DeleteRunner(ctx context.Context, req *reagentv1.DeleteRunnerRequest) (*reagentv1.DeleteRunnerResponse, error) {
+func (p *providerService) DeleteRunner(ctx context.Context, req *farosv1.DeleteRunnerRequest) (*farosv1.DeleteRunnerResponse, error) {
 	org, err := p.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -630,17 +630,17 @@ func (p *providerService) DeleteRunner(ctx context.Context, req *reagentv1.Delet
 		return nil, err
 	}
 	p.s.tunnels.drop(req.GetId())
-	return &reagentv1.DeleteRunnerResponse{}, nil
+	return &farosv1.DeleteRunnerResponse{}, nil
 }
 
 // ---- RunnerRegistrationService ----
 
 type registrationService struct {
-	reagentv1.UnimplementedRunnerRegistrationServiceServer
+	farosv1.UnimplementedRunnerRegistrationServiceServer
 	s *Server
 }
 
-func (r *registrationService) Register(ctx context.Context, req *reagentv1.RegisterRequest) (*reagentv1.RegisterResponse, error) {
+func (r *registrationService) Register(ctx context.Context, req *farosv1.RegisterRequest) (*farosv1.RegisterResponse, error) {
 	runner, orgSlug, credential, err := r.s.store.RegisterRunner(ctx, req.GetRegistrationToken(), req.GetHostname(), req.GetVersion())
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, status.Error(codes.Unauthenticated, "registration token is invalid, expired or already used; regenerate it in the UI")
@@ -649,7 +649,7 @@ func (r *registrationService) Register(ctx context.Context, req *reagentv1.Regis
 		return nil, err
 	}
 	r.s.log.Info("runner registered", "runner", runner.Name, "org", orgSlug, "hostname", req.GetHostname())
-	return &reagentv1.RegisterResponse{
+	return &farosv1.RegisterResponse{
 		RunnerId:   runner.ID,
 		Credential: credential,
 		RunnerName: runner.Name,

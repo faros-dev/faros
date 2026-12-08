@@ -31,7 +31,8 @@ func New(encodedKey string) (*Box, error) {
 
 // NewInsecureDev builds a Box from a fixed, public key. Anything sealed with
 // it is effectively stored in the clear; it exists so development needs no
-// setup.
+// setup. Its seed keeps the project's old name, so development databases
+// sealed before the rename still open.
 func NewInsecureDev() *Box {
 	key := sha256.Sum256([]byte("reagent development key - not secret"))
 	b, err := newBox(key[:])

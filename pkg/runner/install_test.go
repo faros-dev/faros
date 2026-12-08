@@ -14,8 +14,8 @@ import (
 // Paths a person can really have: spaces, and characters XML and systemd
 // treat specially.
 var awkwardSpec = ServiceSpec{
-	Executable: `/Users/a b/bin & co/reagent`,
-	StateDir:   `/Users/a b/.local/state/100%/"reagent"/$runner`,
+	Executable: `/Users/a b/bin & co/faros`,
+	StateDir:   `/Users/a b/.local/state/100%/"faros"/$runner`,
 	Path:       `/opt/homebrew/bin:/usr/bin:/Users/a b/<tools>`,
 	Home:       `/Users/a b`,
 }
@@ -23,7 +23,7 @@ var awkwardSpec = ServiceSpec{
 func TestLaunchdPlist(t *testing.T) {
 	plist := launchdPlist(awkwardSpec)
 	for _, want := range []string{
-		"<string>/Users/a b/bin &amp; co/reagent</string>",
+		"<string>/Users/a b/bin &amp; co/faros</string>",
 		"<string>runner</string>\n\t\t<string>start</string>\n\t\t<string>--state-dir</string>",
 		"/Users/a b/&lt;tools&gt;</string>",
 		"<key>KeepAlive</key>\n\t<true/>",
@@ -48,7 +48,7 @@ func TestLaunchdPlist(t *testing.T) {
 func TestSystemdUnitFile(t *testing.T) {
 	unit := systemdUnitFile(awkwardSpec)
 	for _, want := range []string{
-		`ExecStart="/Users/a b/bin & co/reagent" "runner" "start" "--state-dir" "/Users/a b/.local/state/100%%/\"reagent\"/$$runner"`,
+		`ExecStart="/Users/a b/bin & co/faros" "runner" "start" "--state-dir" "/Users/a b/.local/state/100%%/\"faros\"/$$runner"`,
 		`Environment="PATH=/opt/homebrew/bin:/usr/bin:/Users/a b/<tools>"`,
 		"Restart=always",
 		"WantedBy=default.target",
@@ -61,9 +61,9 @@ func TestSystemdUnitFile(t *testing.T) {
 
 func TestShellQuote(t *testing.T) {
 	for in, want := range map[string]string{
-		"/home/a/Library/Logs/reagent-runner.log": "/home/a/Library/Logs/reagent-runner.log",
-		"/Users/a b/x.log":                        "'/Users/a b/x.log'",
-		"it's":                                    `'it'\''s'`,
+		"/home/a/Library/Logs/faros-runner.log": "/home/a/Library/Logs/faros-runner.log",
+		"/Users/a b/x.log":                      "'/Users/a b/x.log'",
+		"it's":                                  `'it'\''s'`,
 	} {
 		if got := shellQuote(in); got != want {
 			t.Errorf("shellQuote(%q) = %s, want %s", in, got, want)
@@ -72,11 +72,11 @@ func TestShellQuote(t *testing.T) {
 }
 
 func TestParseLaunchdPrint(t *testing.T) {
-	out := "gui/501/ai.railgrid.reagent.runner = {\n" +
+	out := "gui/501/sh.faros.runner = {\n" +
 		"\tactive count = 1\n" +
-		"\tpath = /Users/a/Library/LaunchAgents/ai.railgrid.reagent.runner.plist\n" +
+		"\tpath = /Users/a/Library/LaunchAgents/sh.faros.runner.plist\n" +
 		"\tstate = running\n" +
-		"\tprogram = /usr/local/bin/reagent\n" +
+		"\tprogram = /usr/local/bin/faros\n" +
 		"\tpid = 69053\n" +
 		"\tlast exit code = (never exited)\n" +
 		"\tendpoints = {\n\t\tstate = active\n\t\tpid = 1\n\t}\n" +

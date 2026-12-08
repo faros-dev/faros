@@ -12,9 +12,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	gh "github.com/railgrid/reagent/pkg/codeprovider/github"
-	"github.com/railgrid/reagent/pkg/store"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	gh "github.com/faros-dev/faros/pkg/codeprovider/github"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 const (
@@ -26,8 +26,11 @@ const (
 	maxPatternLength    = 200
 	maxRuleSkills       = 10
 	maxRunnerLabels     = 10
-	repoInstructionFile = ".reagent/review.md"
-	skillMainFile       = "SKILL.md"
+	repoInstructionFile = ".faros/review.md"
+	// legacyRepoInstructionFile is read when repoInstructionFile is absent:
+	// repositories set up before the project was renamed from reagent.
+	legacyRepoInstructionFile = ".reagent/review.md"
+	skillMainFile             = "SKILL.md"
 )
 
 // Permissions needed to decide how a pull request is reviewed: its changed
@@ -215,10 +218,18 @@ func (s *Server) resolveConfig(ctx context.Context, t *store.RepositoryTarget, p
 	// does not stop the review.
 	if c, err := client(); err != nil {
 		s.log.Warn("could not read repository instructions", "repository", t.Repository.FullName, "error", err)
-	} else if text, found, err := c.GetFile(ctx, t.Repository.FullName, repoInstructionFile, pr.Base.SHA, maxRepoInstructions); err != nil {
-		s.log.Warn("could not read repository instructions", "repository", t.Repository.FullName, "error", err)
-	} else if found {
-		cfg.RepoInstructions = text
+	} else {
+		for _, file := range []string{repoInstructionFile, legacyRepoInstructionFile} {
+			text, found, err := c.GetFile(ctx, t.Repository.FullName, file, pr.Base.SHA, maxRepoInstructions)
+			if err != nil {
+				s.log.Warn("could not read repository instructions", "repository", t.Repository.FullName, "file", file, "error", err)
+				break
+			}
+			if found {
+				cfg.RepoInstructions = text
+				break
+			}
+		}
 	}
 	return cfg, skip, nil
 }
@@ -237,7 +248,7 @@ func (c *runConfig) prompt(pr *gh.PullRequest) string {
 // ---- ConfigService ----
 
 type configService struct {
-	reagentv1.UnimplementedConfigServiceServer
+	farosv1.UnimplementedConfigServiceServer
 	s *Server
 }
 
@@ -263,14 +274,14 @@ func validInstructions(text string) (string, error) {
 	return text, nil
 }
 
-func promptPB(p *store.Prompt) *reagentv1.Prompt {
-	return &reagentv1.Prompt{
+func promptPB(p *store.Prompt) *farosv1.Prompt {
+	return &farosv1.Prompt{
 		Id: p.ID, Name: p.Name, Instructions: p.Instructions, Version: p.Version,
 		UpdatedAt: ts(p.UpdatedAt), RuleCount: p.RuleCount,
 	}
 }
 
-func (c *configService) ListPrompts(ctx context.Context, req *reagentv1.ListPromptsRequest) (*reagentv1.ListPromptsResponse, error) {
+func (c *configService) ListPrompts(ctx context.Context, req *farosv1.ListPromptsRequest) (*farosv1.ListPromptsResponse, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -279,14 +290,14 @@ func (c *configService) ListPrompts(ctx context.Context, req *reagentv1.ListProm
 	if err != nil {
 		return nil, err
 	}
-	resp := &reagentv1.ListPromptsResponse{DefaultInstructions: defaultInstructions}
+	resp := &farosv1.ListPromptsResponse{DefaultInstructions: defaultInstructions}
 	for _, p := range prompts {
 		resp.Prompts = append(resp.Prompts, promptPB(p))
 	}
 	return resp, nil
 }
 
-func (c *configService) CreatePrompt(ctx context.Context, req *reagentv1.CreatePromptRequest) (*reagentv1.Prompt, error) {
+func (c *configService) CreatePrompt(ctx context.Context, req *farosv1.CreatePromptRequest) (*farosv1.Prompt, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -309,7 +320,7 @@ func (c *configService) CreatePrompt(ctx context.Context, req *reagentv1.CreateP
 	return promptPB(p), nil
 }
 
-func (c *configService) UpdatePrompt(ctx context.Context, req *reagentv1.UpdatePromptRequest) (*reagentv1.Prompt, error) {
+func (c *configService) UpdatePrompt(ctx context.Context, req *farosv1.UpdatePromptRequest) (*farosv1.Prompt, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -338,7 +349,7 @@ func (c *configService) UpdatePrompt(ctx context.Context, req *reagentv1.UpdateP
 	return promptPB(p), nil
 }
 
-func (c *configService) DeletePrompt(ctx context.Context, req *reagentv1.DeletePromptRequest) (*reagentv1.DeletePromptResponse, error) {
+func (c *configService) DeletePrompt(ctx context.Context, req *farosv1.DeletePromptRequest) (*farosv1.DeletePromptResponse, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -346,20 +357,20 @@ func (c *configService) DeletePrompt(ctx context.Context, req *reagentv1.DeleteP
 	if err := c.s.store.DeletePrompt(ctx, org.ID, req.GetId()); err != nil {
 		return nil, err
 	}
-	return &reagentv1.DeletePromptResponse{}, nil
+	return &farosv1.DeletePromptResponse{}, nil
 }
 
 // ---- skills ----
 
-func skillPB(k *store.Skill, withFiles bool) *reagentv1.Skill {
+func skillPB(k *store.Skill, withFiles bool) *farosv1.Skill {
 	files, bytes := k.Size()
-	pb := &reagentv1.Skill{
+	pb := &farosv1.Skill{
 		Id: k.ID, Name: k.Name, Description: k.Description, FileCount: files, TotalBytes: bytes,
 		Version: k.Version, UpdatedAt: ts(k.UpdatedAt), RuleCount: k.RuleCount,
 	}
 	if withFiles {
 		for _, f := range k.Files {
-			pb.Files = append(pb.Files, &reagentv1.SkillSource{Path: f.Path, Content: f.Content})
+			pb.Files = append(pb.Files, &farosv1.SkillSource{Path: f.Path, Content: f.Content})
 		}
 	}
 	return pb
@@ -367,7 +378,7 @@ func skillPB(k *store.Skill, withFiles bool) *reagentv1.Skill {
 
 // validSkillFiles checks and normalises a skill's files. Paths end up on a
 // runner's disk, so they must stay inside the skill's directory.
-func validSkillFiles(in []*reagentv1.SkillSource) ([]store.SkillFile, error) {
+func validSkillFiles(in []*farosv1.SkillSource) ([]store.SkillFile, error) {
 	if len(in) == 0 {
 		return nil, status.Errorf(codes.InvalidArgument, "a skill needs at least a %s file", skillMainFile)
 	}
@@ -413,7 +424,7 @@ func validDescription(d string) (string, error) {
 	return d, nil
 }
 
-func (c *configService) ListSkills(ctx context.Context, req *reagentv1.ListSkillsRequest) (*reagentv1.ListSkillsResponse, error) {
+func (c *configService) ListSkills(ctx context.Context, req *farosv1.ListSkillsRequest) (*farosv1.ListSkillsResponse, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -422,14 +433,14 @@ func (c *configService) ListSkills(ctx context.Context, req *reagentv1.ListSkill
 	if err != nil {
 		return nil, err
 	}
-	resp := &reagentv1.ListSkillsResponse{}
+	resp := &farosv1.ListSkillsResponse{}
 	for _, k := range skills {
 		resp.Skills = append(resp.Skills, skillPB(k, false))
 	}
 	return resp, nil
 }
 
-func (c *configService) GetSkill(ctx context.Context, req *reagentv1.GetSkillRequest) (*reagentv1.Skill, error) {
+func (c *configService) GetSkill(ctx context.Context, req *farosv1.GetSkillRequest) (*farosv1.Skill, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -441,7 +452,7 @@ func (c *configService) GetSkill(ctx context.Context, req *reagentv1.GetSkillReq
 	return skillPB(k, true), nil
 }
 
-func (c *configService) CreateSkill(ctx context.Context, req *reagentv1.CreateSkillRequest) (*reagentv1.Skill, error) {
+func (c *configService) CreateSkill(ctx context.Context, req *farosv1.CreateSkillRequest) (*farosv1.Skill, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -468,7 +479,7 @@ func (c *configService) CreateSkill(ctx context.Context, req *reagentv1.CreateSk
 	return skillPB(k, true), nil
 }
 
-func (c *configService) UpdateSkill(ctx context.Context, req *reagentv1.UpdateSkillRequest) (*reagentv1.Skill, error) {
+func (c *configService) UpdateSkill(ctx context.Context, req *farosv1.UpdateSkillRequest) (*farosv1.Skill, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -488,7 +499,7 @@ func (c *configService) UpdateSkill(ctx context.Context, req *reagentv1.UpdateSk
 	return skillPB(k, true), nil
 }
 
-func (c *configService) DeleteSkill(ctx context.Context, req *reagentv1.DeleteSkillRequest) (*reagentv1.DeleteSkillResponse, error) {
+func (c *configService) DeleteSkill(ctx context.Context, req *farosv1.DeleteSkillRequest) (*farosv1.DeleteSkillResponse, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -496,16 +507,16 @@ func (c *configService) DeleteSkill(ctx context.Context, req *reagentv1.DeleteSk
 	if err := c.s.store.DeleteSkill(ctx, org.ID, req.GetId()); err != nil {
 		return nil, err
 	}
-	return &reagentv1.DeleteSkillResponse{}, nil
+	return &farosv1.DeleteSkillResponse{}, nil
 }
 
 // ---- rules ----
 
-func rulePB(r *store.Rule) *reagentv1.Rule {
-	return &reagentv1.Rule{
+func rulePB(r *store.Rule) *farosv1.Rule {
+	return &farosv1.Rule{
 		Id: r.ID, Name: r.Name, Enabled: r.Enabled, Position: r.Position, UpdatedAt: ts(r.UpdatedAt),
-		Match: &reagentv1.RuleMatch{Repositories: r.Repositories, BaseBranches: r.BaseBranches, Paths: r.Paths},
-		Action: &reagentv1.RuleAction{
+		Match: &farosv1.RuleMatch{Repositories: r.Repositories, BaseBranches: r.BaseBranches, Paths: r.Paths},
+		Action: &farosv1.RuleAction{
 			Skip: r.Skip, PromptId: deref(r.PromptID), SkillIds: r.SkillIDs, ReviewDrafts: r.ReviewDrafts,
 			RunnerLabels: r.RunnerLabels, Harness: r.Harness, ModelCredentialId: deref(r.ModelCredentialID),
 		},
@@ -538,7 +549,7 @@ func validPatterns(in []string, what string) ([]string, error) {
 
 // buildRule validates a rule's fields, including that the prompt and skills
 // it refers to belong to the same org.
-func (c *configService) buildRule(ctx context.Context, orgID, name string, enabled bool, m *reagentv1.RuleMatch, a *reagentv1.RuleAction) (*store.Rule, error) {
+func (c *configService) buildRule(ctx context.Context, orgID, name string, enabled bool, m *farosv1.RuleMatch, a *farosv1.RuleAction) (*store.Rule, error) {
 	name, err := validName(name, "rule")
 	if err != nil {
 		return nil, err
@@ -614,7 +625,7 @@ func (c *configService) buildRule(ctx context.Context, orgID, name string, enabl
 	return r, nil
 }
 
-func (c *configService) ListRules(ctx context.Context, req *reagentv1.ListRulesRequest) (*reagentv1.ListRulesResponse, error) {
+func (c *configService) ListRules(ctx context.Context, req *farosv1.ListRulesRequest) (*farosv1.ListRulesResponse, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -622,12 +633,12 @@ func (c *configService) ListRules(ctx context.Context, req *reagentv1.ListRulesR
 	return c.listRules(ctx, org.ID)
 }
 
-func (c *configService) listRules(ctx context.Context, orgID string) (*reagentv1.ListRulesResponse, error) {
+func (c *configService) listRules(ctx context.Context, orgID string) (*farosv1.ListRulesResponse, error) {
 	rules, err := c.s.store.ListRules(ctx, orgID)
 	if err != nil {
 		return nil, err
 	}
-	resp := &reagentv1.ListRulesResponse{}
+	resp := &farosv1.ListRulesResponse{}
 	for i, r := range rules {
 		// Positions shown are always 1..n, whatever gaps deletes left behind.
 		r.Position = int32(i + 1)
@@ -636,7 +647,7 @@ func (c *configService) listRules(ctx context.Context, orgID string) (*reagentv1
 	return resp, nil
 }
 
-func (c *configService) CreateRule(ctx context.Context, req *reagentv1.CreateRuleRequest) (*reagentv1.Rule, error) {
+func (c *configService) CreateRule(ctx context.Context, req *farosv1.CreateRuleRequest) (*farosv1.Rule, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -655,7 +666,7 @@ func (c *configService) CreateRule(ctx context.Context, req *reagentv1.CreateRul
 	return rulePB(created), nil
 }
 
-func (c *configService) UpdateRule(ctx context.Context, req *reagentv1.UpdateRuleRequest) (*reagentv1.Rule, error) {
+func (c *configService) UpdateRule(ctx context.Context, req *farosv1.UpdateRuleRequest) (*farosv1.Rule, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -675,7 +686,7 @@ func (c *configService) UpdateRule(ctx context.Context, req *reagentv1.UpdateRul
 	return rulePB(updated), nil
 }
 
-func (c *configService) DeleteRule(ctx context.Context, req *reagentv1.DeleteRuleRequest) (*reagentv1.DeleteRuleResponse, error) {
+func (c *configService) DeleteRule(ctx context.Context, req *farosv1.DeleteRuleRequest) (*farosv1.DeleteRuleResponse, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -683,10 +694,10 @@ func (c *configService) DeleteRule(ctx context.Context, req *reagentv1.DeleteRul
 	if err := c.s.store.DeleteRule(ctx, org.ID, req.GetId()); err != nil {
 		return nil, err
 	}
-	return &reagentv1.DeleteRuleResponse{}, nil
+	return &farosv1.DeleteRuleResponse{}, nil
 }
 
-func (c *configService) ReorderRules(ctx context.Context, req *reagentv1.ReorderRulesRequest) (*reagentv1.ListRulesResponse, error) {
+func (c *configService) ReorderRules(ctx context.Context, req *farosv1.ReorderRulesRequest) (*farosv1.ListRulesResponse, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -699,7 +710,7 @@ func (c *configService) ReorderRules(ctx context.Context, req *reagentv1.Reorder
 	return c.listRules(ctx, org.ID)
 }
 
-func (c *configService) PreviewReview(ctx context.Context, req *reagentv1.PreviewReviewRequest) (*reagentv1.PreviewReviewResponse, error) {
+func (c *configService) PreviewReview(ctx context.Context, req *farosv1.PreviewReviewRequest) (*farosv1.PreviewReviewResponse, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -721,7 +732,7 @@ func (c *configService) PreviewReview(ctx context.Context, req *reagentv1.Previe
 	case pr.FromFork():
 		skip = "pull requests from forks are reviewed only when started by hand"
 	}
-	resp := &reagentv1.PreviewReviewResponse{
+	resp := &farosv1.PreviewReviewResponse{
 		WouldReview:            skip == "",
 		SkipReason:             skip,
 		RuleName:               cfg.RuleName,

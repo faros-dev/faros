@@ -23,8 +23,8 @@ COPY --from=ui /src/ui/dist ui/dist
 ARG VERSION=dev
 ARG TARGETOS TARGETARCH
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
-    -ldflags "-s -w -X github.com/railgrid/reagent/pkg/version.Version=${VERSION}" \
-    -o /out/reagent ./cmd/reagent
+    -ldflags "-s -w -X github.com/faros-dev/faros/pkg/version.Version=${VERSION}" \
+    -o /out/faros ./cmd/faros
 
 # The binaries the server hands out at /download/ for /install.sh, so a runner
 # can be installed from the server alone: Linux and macOS, amd64 and arm64.
@@ -51,16 +51,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
     && rm -rf /var/lib/apt/lists/* \
     && npm install -g --no-audit --no-fund @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \
     && npm cache clean --force
-COPY --from=build /out/reagent /usr/local/bin/reagent
+COPY --from=build /out/faros /usr/local/bin/faros
 USER 1000:1000
 ENV HOME=/home/node
-ENTRYPOINT ["reagent"]
+ENTRYPOINT ["faros"]
 CMD ["runner", "pod"]
 
 # The server image. Last, so it is what a plain `docker build .` produces.
 FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=build /out/reagent /reagent
+COPY --from=build /out/faros /faros
 COPY --from=downloads /out/downloads /downloads
-ENV REAGENT_DOWNLOADS_DIR=/downloads
-ENTRYPOINT ["/reagent"]
+ENV FAROS_DOWNLOADS_DIR=/downloads
+ENTRYPOINT ["/faros"]
 CMD ["server"]

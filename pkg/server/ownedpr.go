@@ -12,9 +12,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	gh "github.com/railgrid/reagent/pkg/codeprovider/github"
-	"github.com/railgrid/reagent/pkg/store"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	gh "github.com/faros-dev/faros/pkg/codeprovider/github"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 // The reviewer can be asked to make a change itself: "can you open a
@@ -106,7 +106,7 @@ var fileModes = map[string]bool{"100644": true, "100755": true, "120000": true}
 // validateChange checks what a runner sent back as the harness's change,
 // which is model output derived from untrusted code, before any of it is
 // written to the repository.
-func validateChange(files []*reagentv1.FileChange) ([]gh.FileChange, error) {
+func validateChange(files []*farosv1.FileChange) ([]gh.FileChange, error) {
 	if len(files) > maxChangeFiles {
 		return nil, changeError(fmt.Sprintf("the change touches %d files, more than the %d a change may", len(files), maxChangeFiles))
 	}
@@ -163,7 +163,7 @@ func changeProblem(err error, t *store.RepositoryTarget) string {
 }
 
 // commitMessage is the message of a commit the reviewer writes.
-func commitMessage(change *reagentv1.Change) string {
+func commitMessage(change *farosv1.Change) string {
 	if m := strings.TrimSpace(change.GetCommitMessage()); m != "" {
 		return m
 	}
@@ -172,7 +172,7 @@ func commitMessage(change *reagentv1.Change) string {
 
 // openPullRequest commits a follow-up's change on a new branch and opens a
 // pull request from it, which the reviewer looks after from then on.
-func (s *Server) openPullRequest(ctx context.Context, t *store.RepositoryTarget, run *store.Run, change *reagentv1.Change) (*store.OwnedPullRequest, error) {
+func (s *Server) openPullRequest(ctx context.Context, t *store.RepositoryTarget, run *store.Run, change *farosv1.Change) (*store.OwnedPullRequest, error) {
 	files, err := validateChange(change.GetFiles())
 	if err != nil {
 		return nil, err
@@ -199,7 +199,7 @@ func (s *Server) openPullRequest(ctx context.Context, t *store.RepositoryTarget,
 	if err != nil {
 		return nil, forkProblem(err, t.Connection.Slug, headRepo)
 	}
-	branch := fmt.Sprintf("reagent/pr-%d-%s", run.PRNumber, short(run.ID))
+	branch := fmt.Sprintf("faros/pr-%d-%s", run.PRNumber, short(run.ID))
 	if err := api.CreateBranch(ctx, pushTo, branch, sha); err != nil {
 		return nil, forkProblem(err, t.Connection.Slug, headRepo)
 	}
@@ -742,7 +742,7 @@ Pull request title: %[5]q
 
 	fmt.Fprintf(&b, "\n## What a review looks for\n\nReviews here follow these instructions; your change is held to them too.\n\n%s\n", strings.TrimSpace(p.Instructions))
 	if repo := strings.TrimSpace(p.RepoInstructions); repo != "" {
-		b.WriteString("\nThe maintainers add these, from .reagent/review.md on the base branch:\n\n")
+		b.WriteString("\nThe maintainers add these, from .faros/review.md on the base branch:\n\n")
 		b.WriteString(repo)
 		b.WriteString("\n")
 	}
@@ -817,7 +817,7 @@ Answer with a JSON object and nothing else:
 
 // finishIteration pushes what an iteration changed to the reviewer's pull
 // request, says there what was done, and records the run.
-func (s *Server) finishIteration(ctx context.Context, t *store.RepositoryTarget, run *store.Run, result *reagentv1.RunResult, logLine func(kind, text string)) {
+func (s *Server) finishIteration(ctx context.Context, t *store.RepositoryTarget, run *store.Run, result *farosv1.RunResult, logLine func(kind, text string)) {
 	fail := func(detail string, err error) { s.failRun(ctx, t, run, detail, err) }
 	if run.OwnedPRID == nil {
 		fail("the pull request this run worked on is no longer known", nil)
@@ -931,14 +931,14 @@ func (s *Server) ownedClosed(ctx context.Context, repositoryID string, pr *gh.Pu
 
 // ---- RunService: the reviewer's own pull requests ----
 
-var ownedPhasePB = map[string]reagentv1.OwnedPullRequest_Phase{
-	store.PhaseWorking:  reagentv1.OwnedPullRequest_PHASE_WORKING,
-	store.PhaseChecking: reagentv1.OwnedPullRequest_PHASE_CHECKING,
-	store.PhaseReady:    reagentv1.OwnedPullRequest_PHASE_READY,
-	store.PhaseStopped:  reagentv1.OwnedPullRequest_PHASE_STOPPED,
+var ownedPhasePB = map[string]farosv1.OwnedPullRequest_Phase{
+	store.PhaseWorking:  farosv1.OwnedPullRequest_PHASE_WORKING,
+	store.PhaseChecking: farosv1.OwnedPullRequest_PHASE_CHECKING,
+	store.PhaseReady:    farosv1.OwnedPullRequest_PHASE_READY,
+	store.PhaseStopped:  farosv1.OwnedPullRequest_PHASE_STOPPED,
 }
 
-func (r *runService) ListOwnedPullRequests(ctx context.Context, req *reagentv1.ListOwnedPullRequestsRequest) (*reagentv1.ListOwnedPullRequestsResponse, error) {
+func (r *runService) ListOwnedPullRequests(ctx context.Context, req *farosv1.ListOwnedPullRequestsRequest) (*farosv1.ListOwnedPullRequestsResponse, error) {
 	org, err := r.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -947,9 +947,9 @@ func (r *runService) ListOwnedPullRequests(ctx context.Context, req *reagentv1.L
 	if err != nil {
 		return nil, err
 	}
-	resp := &reagentv1.ListOwnedPullRequestsResponse{}
+	resp := &farosv1.ListOwnedPullRequestsResponse{}
 	for _, o := range owned {
-		resp.PullRequests = append(resp.PullRequests, &reagentv1.OwnedPullRequest{
+		resp.PullRequests = append(resp.PullRequests, &farosv1.OwnedPullRequest{
 			Id: o.ID, RepositoryId: o.RepositoryID, Repository: o.Repository, Number: o.Number, Title: o.Title, Url: o.URL,
 			Branch: o.Branch, BaseBranch: o.BaseRef, HeadSha: o.HeadSHA, SourcePullRequestNumber: o.SourcePRNumber,
 			RequestedBy: o.RequestedBy, Phase: ownedPhasePB[o.Phase], PhaseDetail: o.PhaseDetail, Attempts: o.Attempts,
@@ -959,7 +959,7 @@ func (r *runService) ListOwnedPullRequests(ctx context.Context, req *reagentv1.L
 	return resp, nil
 }
 
-func (r *runService) ReleaseOwnedPullRequest(ctx context.Context, req *reagentv1.ReleaseOwnedPullRequestRequest) (*reagentv1.ReleaseOwnedPullRequestResponse, error) {
+func (r *runService) ReleaseOwnedPullRequest(ctx context.Context, req *farosv1.ReleaseOwnedPullRequestRequest) (*farosv1.ReleaseOwnedPullRequestResponse, error) {
 	org, err := r.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -979,5 +979,5 @@ func (r *runService) ReleaseOwnedPullRequest(ctx context.Context, req *reagentv1
 			r.s.runs.stop(run.ID)
 		}
 	}
-	return &reagentv1.ReleaseOwnedPullRequestResponse{}, nil
+	return &farosv1.ReleaseOwnedPullRequestResponse{}, nil
 }

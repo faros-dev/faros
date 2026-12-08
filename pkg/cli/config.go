@@ -24,18 +24,18 @@ type Context struct {
 }
 
 func configPath() string {
-	if p := os.Getenv("REAGENT_CONFIG"); p != "" {
+	if p := os.Getenv("FAROS_CONFIG"); p != "" {
 		return p
 	}
 	dir := os.Getenv("XDG_CONFIG_HOME")
 	if dir == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return filepath.Join(".reagent", "config.yaml")
+			return filepath.Join(".faros", "config.yaml")
 		}
 		dir = filepath.Join(home, ".config")
 	}
-	return filepath.Join(dir, "reagent", "config.yaml")
+	return filepath.Join(dir, "faros", "config.yaml")
 }
 
 func loadConfig() (*Config, error) {

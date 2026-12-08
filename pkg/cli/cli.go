@@ -1,4 +1,4 @@
-// Package cli implements the reagent command: server, runner and client
+// Package cli implements the faros command: server, runner and client
 // commands in one binary.
 package cli
 
@@ -27,12 +27,12 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	"github.com/railgrid/reagent/pkg/agent"
-	"github.com/railgrid/reagent/pkg/client"
-	"github.com/railgrid/reagent/pkg/runner"
-	"github.com/railgrid/reagent/pkg/server"
-	"github.com/railgrid/reagent/pkg/version"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	"github.com/faros-dev/faros/pkg/agent"
+	"github.com/faros-dev/faros/pkg/client"
+	"github.com/faros-dev/faros/pkg/runner"
+	"github.com/faros-dev/faros/pkg/server"
+	"github.com/faros-dev/faros/pkg/version"
 )
 
 type app struct {
@@ -46,13 +46,13 @@ func Execute(ctx context.Context) int {
 	ensureHome()
 	a := &app{}
 	root := &cobra.Command{
-		Use:           "reagent",
+		Use:           "faros",
 		Short:         "Code review bot that runs your own coding harness",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.PersistentFlags().StringVar(&a.serverFlag, "server", "", "server URL (overrides the current context; env REAGENT_SERVER)")
-	root.PersistentFlags().StringVar(&a.orgFlag, "org", "", "organization slug (overrides the current context; env REAGENT_ORG)")
+	root.PersistentFlags().StringVar(&a.serverFlag, "server", "", "server URL (overrides the current context; env FAROS_SERVER)")
+	root.PersistentFlags().StringVar(&a.orgFlag, "org", "", "organization slug (overrides the current context; env FAROS_ORG)")
 	root.PersistentFlags().StringVarP(&a.output, "output", "o", "table", "output format: table or json")
 
 	root.AddCommand(
@@ -85,7 +85,7 @@ func describe(err error) string {
 	if st, ok := status.FromError(err); ok && st.Code() != codes.Unknown {
 		switch st.Code() {
 		case codes.Unauthenticated:
-			return st.Message() + " (run `reagent login`)"
+			return st.Message() + " (run `faros login`)"
 		case codes.Unavailable:
 			return "cannot reach the server: " + st.Message()
 		}
@@ -122,22 +122,22 @@ description.`,
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&cfg.Listen, "listen", envOr("REAGENT_LISTEN", ":8080"), "listen address (env REAGENT_LISTEN)")
-	f.StringVar(&cfg.DatabaseURL, "database-url", os.Getenv("REAGENT_DATABASE_URL"), "Postgres connection string (env REAGENT_DATABASE_URL)")
-	f.StringVar(&cfg.ExternalURL, "external-url", envOr("REAGENT_EXTERNAL_URL", "http://localhost:8080"), "URL browsers and runners use to reach this server (env REAGENT_EXTERNAL_URL)")
-	f.BoolVar(&cfg.Dev, "dev", os.Getenv("REAGENT_DEV") == "true", "enable the insecure development login; never use in production (env REAGENT_DEV=true)")
-	f.StringVar(&cfg.GitHubClientID, "github-client-id", os.Getenv("REAGENT_GITHUB_CLIENT_ID"), "GitHub App client ID for sign-in (env REAGENT_GITHUB_CLIENT_ID)")
-	f.StringVar(&cfg.GitHubClientSecret, "github-client-secret", os.Getenv("REAGENT_GITHUB_CLIENT_SECRET"), "GitHub App client secret (env REAGENT_GITHUB_CLIENT_SECRET)")
-	f.StringVar(&cfg.GitHubURL, "github-url", os.Getenv("REAGENT_GITHUB_URL"), "GitHub web URL, for GitHub Enterprise Server (env REAGENT_GITHUB_URL)")
-	f.StringVar(&cfg.GitHubAPIURL, "github-api-url", os.Getenv("REAGENT_GITHUB_API_URL"), "GitHub API URL, for GitHub Enterprise Server (env REAGENT_GITHUB_API_URL)")
-	f.StringVar(&cfg.EncryptionKey, "encryption-key", os.Getenv("REAGENT_ENCRYPTION_KEY"), "base64 32-byte key that seals stored credentials; generate with `openssl rand -base64 32` (env REAGENT_ENCRYPTION_KEY)")
-	f.StringVar(&cfg.WebhookURL, "webhook-url", os.Getenv("REAGENT_WEBHOOK_URL"), "public URL GitHub sends webhooks to; defaults to <external-url>/webhooks/github (env REAGENT_WEBHOOK_URL)")
-	f.StringVar(&cfg.DownloadsDir, "downloads-dir", os.Getenv("REAGENT_DOWNLOADS_DIR"), "directory of reagent binaries (reagent_<os>_<arch>.tar.gz and checksums.txt) served at /download/ for /install.sh; the published image sets it (env REAGENT_DOWNLOADS_DIR)")
-	f.StringVar(&cfg.OIDCIssuerURL, "oidc-issuer-url", os.Getenv("REAGENT_OIDC_ISSUER_URL"), "OpenID Connect issuer URL for sign-in, such as Dex or Keycloak (env REAGENT_OIDC_ISSUER_URL)")
-	f.StringVar(&cfg.OIDCClientID, "oidc-client-id", os.Getenv("REAGENT_OIDC_CLIENT_ID"), "OIDC client ID (env REAGENT_OIDC_CLIENT_ID)")
-	f.StringVar(&cfg.OIDCClientSecret, "oidc-client-secret", os.Getenv("REAGENT_OIDC_CLIENT_SECRET"), "OIDC client secret (env REAGENT_OIDC_CLIENT_SECRET)")
-	f.StringVar(&cfg.OIDCName, "oidc-name", envOr("REAGENT_OIDC_NAME", "SSO"), "name on the OIDC sign-in button (env REAGENT_OIDC_NAME)")
-	f.BoolVar(&cfg.WebhookAllowPrivate, "webhook-allow-private", os.Getenv("REAGENT_WEBHOOK_ALLOW_PRIVATE") == "true", "let digests be sent to http URLs and private or local addresses, such as a chat relay on the LAN (env REAGENT_WEBHOOK_ALLOW_PRIVATE=true)")
+	f.StringVar(&cfg.Listen, "listen", envOr("FAROS_LISTEN", ":8080"), "listen address (env FAROS_LISTEN)")
+	f.StringVar(&cfg.DatabaseURL, "database-url", os.Getenv("FAROS_DATABASE_URL"), "Postgres connection string (env FAROS_DATABASE_URL)")
+	f.StringVar(&cfg.ExternalURL, "external-url", envOr("FAROS_EXTERNAL_URL", "http://localhost:8080"), "URL browsers and runners use to reach this server (env FAROS_EXTERNAL_URL)")
+	f.BoolVar(&cfg.Dev, "dev", os.Getenv("FAROS_DEV") == "true", "enable the insecure development login; never use in production (env FAROS_DEV=true)")
+	f.StringVar(&cfg.GitHubClientID, "github-client-id", os.Getenv("FAROS_GITHUB_CLIENT_ID"), "GitHub App client ID for sign-in (env FAROS_GITHUB_CLIENT_ID)")
+	f.StringVar(&cfg.GitHubClientSecret, "github-client-secret", os.Getenv("FAROS_GITHUB_CLIENT_SECRET"), "GitHub App client secret (env FAROS_GITHUB_CLIENT_SECRET)")
+	f.StringVar(&cfg.GitHubURL, "github-url", os.Getenv("FAROS_GITHUB_URL"), "GitHub web URL, for GitHub Enterprise Server (env FAROS_GITHUB_URL)")
+	f.StringVar(&cfg.GitHubAPIURL, "github-api-url", os.Getenv("FAROS_GITHUB_API_URL"), "GitHub API URL, for GitHub Enterprise Server (env FAROS_GITHUB_API_URL)")
+	f.StringVar(&cfg.EncryptionKey, "encryption-key", os.Getenv("FAROS_ENCRYPTION_KEY"), "base64 32-byte key that seals stored credentials; generate with `openssl rand -base64 32` (env FAROS_ENCRYPTION_KEY)")
+	f.StringVar(&cfg.WebhookURL, "webhook-url", os.Getenv("FAROS_WEBHOOK_URL"), "public URL GitHub sends webhooks to; defaults to <external-url>/webhooks/github (env FAROS_WEBHOOK_URL)")
+	f.StringVar(&cfg.DownloadsDir, "downloads-dir", os.Getenv("FAROS_DOWNLOADS_DIR"), "directory of faros binaries (faros_<os>_<arch>.tar.gz and checksums.txt) served at /download/ for /install.sh; the published image sets it (env FAROS_DOWNLOADS_DIR)")
+	f.StringVar(&cfg.OIDCIssuerURL, "oidc-issuer-url", os.Getenv("FAROS_OIDC_ISSUER_URL"), "OpenID Connect issuer URL for sign-in, such as Dex or Keycloak (env FAROS_OIDC_ISSUER_URL)")
+	f.StringVar(&cfg.OIDCClientID, "oidc-client-id", os.Getenv("FAROS_OIDC_CLIENT_ID"), "OIDC client ID (env FAROS_OIDC_CLIENT_ID)")
+	f.StringVar(&cfg.OIDCClientSecret, "oidc-client-secret", os.Getenv("FAROS_OIDC_CLIENT_SECRET"), "OIDC client secret (env FAROS_OIDC_CLIENT_SECRET)")
+	f.StringVar(&cfg.OIDCName, "oidc-name", envOr("FAROS_OIDC_NAME", "SSO"), "name on the OIDC sign-in button (env FAROS_OIDC_NAME)")
+	f.BoolVar(&cfg.WebhookAllowPrivate, "webhook-allow-private", os.Getenv("FAROS_WEBHOOK_ALLOW_PRIVATE") == "true", "let digests be sent to http URLs and private or local addresses, such as a chat relay on the LAN (env FAROS_WEBHOOK_ALLOW_PRIVATE=true)")
 	return cmd
 }
 
@@ -161,14 +161,14 @@ func (a *app) connect(needToken bool) (*session, error) {
 	s := &session{cfg: cfg}
 	cur := cfg.current()
 
-	s.server = strings.TrimRight(firstNonEmpty(a.serverFlag, os.Getenv("REAGENT_SERVER")), "/")
+	s.server = strings.TrimRight(firstNonEmpty(a.serverFlag, os.Getenv("FAROS_SERVER")), "/")
 	if s.server == "" && cur != nil {
 		s.server = cur.Server
 	}
 	if s.server == "" {
-		return nil, errors.New("no server configured: run `reagent login --server URL`")
+		return nil, errors.New("no server configured: run `faros login --server URL`")
 	}
-	s.token = os.Getenv("REAGENT_TOKEN")
+	s.token = os.Getenv("FAROS_TOKEN")
 	if s.token == "" {
 		// A stored token is only ever sent to the server it was issued by.
 		for _, c := range cfg.Contexts {
@@ -178,9 +178,9 @@ func (a *app) connect(needToken bool) (*session, error) {
 		}
 	}
 	if needToken && s.token == "" {
-		return nil, fmt.Errorf("not logged in to %s: run `reagent login --server %s`", s.server, s.server)
+		return nil, fmt.Errorf("not logged in to %s: run `faros login --server %s`", s.server, s.server)
 	}
-	s.org = firstNonEmpty(a.orgFlag, os.Getenv("REAGENT_ORG"))
+	s.org = firstNonEmpty(a.orgFlag, os.Getenv("FAROS_ORG"))
 	if s.org == "" && cur != nil && cur.Server == s.server {
 		s.org = cur.Org
 	}
@@ -193,7 +193,7 @@ func (a *app) connect(needToken bool) (*session, error) {
 
 func (s *session) requireOrg() (string, error) {
 	if s.org == "" {
-		return "", errors.New("no organization selected: pass --org or run `reagent org use SLUG`")
+		return "", errors.New("no organization selected: pass --org or run `faros org use SLUG`")
 	}
 	return s.org, nil
 }
@@ -286,10 +286,10 @@ func (a *app) loginCmd() *cobra.Command {
 				return err
 			}
 			defer conn.Close()
-			auth := reagentv1.NewAuthServiceClient(conn)
+			auth := farosv1.NewAuthServiceClient(conn)
 
 			host, _ := os.Hostname()
-			login, err := auth.CreateCLILogin(ctx, &reagentv1.CreateCLILoginRequest{MachineName: host})
+			login, err := auth.CreateCLILogin(ctx, &farosv1.CreateCLILoginRequest{MachineName: host})
 			if err != nil {
 				return err
 			}
@@ -299,22 +299,22 @@ func (a *app) loginCmd() *cobra.Command {
 			}
 			fmt.Println("Waiting for approval...")
 
-			var result *reagentv1.PollCLILoginResponse
+			var result *farosv1.PollCLILoginResponse
 			for result == nil {
 				select {
 				case <-ctx.Done():
 					return ctx.Err()
 				case <-time.After(2 * time.Second):
 				}
-				resp, err := auth.PollCLILogin(ctx, &reagentv1.PollCLILoginRequest{PollToken: login.GetPollToken()})
+				resp, err := auth.PollCLILogin(ctx, &farosv1.PollCLILoginRequest{PollToken: login.GetPollToken()})
 				if err != nil {
 					return err
 				}
 				switch resp.GetStatus() {
-				case reagentv1.PollCLILoginResponse_STATUS_APPROVED:
+				case farosv1.PollCLILoginResponse_STATUS_APPROVED:
 					result = resp
-				case reagentv1.PollCLILoginResponse_STATUS_EXPIRED:
-					return errors.New("the login request expired before it was approved; run `reagent login` again")
+				case farosv1.PollCLILoginResponse_STATUS_EXPIRED:
+					return errors.New("the login request expired before it was approved; run `faros login` again")
 				}
 			}
 
@@ -332,7 +332,7 @@ func (a *app) loginCmd() *cobra.Command {
 				authed, err := client.Dial(s.server, c.Token)
 				if err == nil {
 					defer authed.Close()
-					if orgs, err := reagentv1.NewOrgServiceClient(authed).ListOrgs(ctx, &reagentv1.ListOrgsRequest{}); err == nil && len(orgs.GetOrgs()) > 0 {
+					if orgs, err := farosv1.NewOrgServiceClient(authed).ListOrgs(ctx, &farosv1.ListOrgsRequest{}); err == nil && len(orgs.GetOrgs()) > 0 {
 						c.Org = orgs.GetOrgs()[0].GetSlug()
 					}
 				}
@@ -388,7 +388,7 @@ func (a *app) whoamiCmd() *cobra.Command {
 				return err
 			}
 			defer s.conn.Close()
-			user, err := reagentv1.NewAuthServiceClient(s.conn).GetCurrentUser(cmd.Context(), &reagentv1.GetCurrentUserRequest{})
+			user, err := farosv1.NewAuthServiceClient(s.conn).GetCurrentUser(cmd.Context(), &farosv1.GetCurrentUserRequest{})
 			if err != nil {
 				return err
 			}
@@ -443,7 +443,7 @@ func (a *app) contextCmd() *cobra.Command {
 					return err
 				}
 				if cfg.Contexts[args[0]] == nil {
-					return fmt.Errorf("no context %q: see `reagent context list`", args[0])
+					return fmt.Errorf("no context %q: see `faros context list`", args[0])
 				}
 				cfg.CurrentContext = args[0]
 				return cfg.save()
@@ -469,12 +469,12 @@ func (a *app) orgCmd() *cobra.Command {
 				return err
 			}
 			defer s.conn.Close()
-			org, err := reagentv1.NewOrgServiceClient(s.conn).CreateOrg(cmd.Context(), &reagentv1.CreateOrgRequest{Slug: args[0], Name: name})
+			org, err := farosv1.NewOrgServiceClient(s.conn).CreateOrg(cmd.Context(), &farosv1.CreateOrgRequest{Slug: args[0], Name: name})
 			if err != nil {
 				return err
 			}
 			return a.print(org, func(w *tabwriter.Writer) {
-				fmt.Fprintf(w, "Created organization %s. Switch to it with `reagent org use %s`.\n", org.GetSlug(), org.GetSlug())
+				fmt.Fprintf(w, "Created organization %s. Switch to it with `faros org use %s`.\n", org.GetSlug(), org.GetSlug())
 			})
 		},
 	}
@@ -491,7 +491,7 @@ func (a *app) orgCmd() *cobra.Command {
 					return err
 				}
 				defer s.conn.Close()
-				resp, err := reagentv1.NewOrgServiceClient(s.conn).ListOrgs(cmd.Context(), &reagentv1.ListOrgsRequest{})
+				resp, err := farosv1.NewOrgServiceClient(s.conn).ListOrgs(cmd.Context(), &farosv1.ListOrgsRequest{})
 				if err != nil {
 					return err
 				}
@@ -517,7 +517,7 @@ func (a *app) orgCmd() *cobra.Command {
 					return err
 				}
 				defer s.conn.Close()
-				if _, err := reagentv1.NewOrgServiceClient(s.conn).GetOrg(cmd.Context(), &reagentv1.GetOrgRequest{Org: args[0]}); err != nil {
+				if _, err := farosv1.NewOrgServiceClient(s.conn).GetOrg(cmd.Context(), &farosv1.GetOrgRequest{Org: args[0]}); err != nil {
 					return err
 				}
 				c := s.cfg.current()
@@ -559,7 +559,7 @@ description. Install it with the chart in deploy/agent-chart.`,
 			if o.Kube, err = kubernetes.NewForConfig(cfg); err != nil {
 				return err
 			}
-			o.Server = firstNonEmpty(a.serverFlag, os.Getenv("REAGENT_SERVER"))
+			o.Server = firstNonEmpty(a.serverFlag, os.Getenv("FAROS_SERVER"))
 			o.Log = newLogger()
 			if nodeSelector != "" {
 				o.Pod.NodeSelector = map[string]string{}
@@ -575,21 +575,21 @@ description. Install it with the chart in deploy/agent-chart.`,
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&o.Token, "token", os.Getenv("REAGENT_RUNNER_TOKEN"), "single-use registration token (env REAGENT_RUNNER_TOKEN)")
-	f.StringVar(&o.Name, "name", envOr("REAGENT_AGENT_NAME", "reagent-agent"), "name that marks this agent's pods (env REAGENT_AGENT_NAME)")
-	f.StringVar(&o.Namespace, "namespace", os.Getenv("REAGENT_AGENT_NAMESPACE"), "namespace for run pods and the credential Secret (env REAGENT_AGENT_NAMESPACE)")
-	f.StringVar(&o.StateSecret, "state-secret", envOr("REAGENT_AGENT_STATE_SECRET", "reagent-agent-credential"), "Secret that keeps the agent's credential (env REAGENT_AGENT_STATE_SECRET)")
-	f.StringVar(&o.Listen, "listen", envOr("REAGENT_AGENT_LISTEN", ":8443"), "address run pods connect to (env REAGENT_AGENT_LISTEN)")
-	f.StringVar(&o.AdvertiseURL, "advertise-url", os.Getenv("REAGENT_AGENT_ADVERTISE_URL"), "https URL run pods use to reach the agent, normally its Service (env REAGENT_AGENT_ADVERTISE_URL)")
-	f.StringVar(&o.Pod.Image, "runner-image", os.Getenv("REAGENT_RUNNER_IMAGE"), "image for run pods; must contain reagent and the harness (env REAGENT_RUNNER_IMAGE)")
-	f.StringSliceVar(&o.Pod.ImagePullSecrets, "pod-image-pull-secret", splitEnv("REAGENT_POD_IMAGE_PULL_SECRETS"), "pull secret for the runner image, repeatable (env REAGENT_POD_IMAGE_PULL_SECRETS, comma separated)")
-	f.StringVar(&o.Pod.EnvFromSecret, "pod-env-from-secret", os.Getenv("REAGENT_POD_ENV_FROM_SECRET"), "Secret whose keys become environment variables of each run, such as ANTHROPIC_API_KEY (env REAGENT_POD_ENV_FROM_SECRET)")
-	f.StringVar(&o.Pod.CPURequest, "pod-cpu-request", envOr("REAGENT_POD_CPU_REQUEST", "500m"), "CPU request of a run pod (env REAGENT_POD_CPU_REQUEST)")
-	f.StringVar(&o.Pod.MemoryRequest, "pod-memory-request", envOr("REAGENT_POD_MEMORY_REQUEST", "1Gi"), "memory request of a run pod (env REAGENT_POD_MEMORY_REQUEST)")
-	f.StringVar(&o.Pod.CPULimit, "pod-cpu-limit", envOr("REAGENT_POD_CPU_LIMIT", "2"), "CPU limit of a run pod (env REAGENT_POD_CPU_LIMIT)")
-	f.StringVar(&o.Pod.MemoryLimit, "pod-memory-limit", envOr("REAGENT_POD_MEMORY_LIMIT", "4Gi"), "memory limit of a run pod (env REAGENT_POD_MEMORY_LIMIT)")
-	f.StringVar(&o.Pod.RuntimeClass, "pod-runtime-class", os.Getenv("REAGENT_POD_RUNTIME_CLASS"), "RuntimeClass for run pods, such as gvisor (env REAGENT_POD_RUNTIME_CLASS)")
-	f.StringVar(&nodeSelector, "pod-node-selector", os.Getenv("REAGENT_POD_NODE_SELECTOR"), "node selector for run pods, as key=value,key=value (env REAGENT_POD_NODE_SELECTOR)")
+	f.StringVar(&o.Token, "token", os.Getenv("FAROS_RUNNER_TOKEN"), "single-use registration token (env FAROS_RUNNER_TOKEN)")
+	f.StringVar(&o.Name, "name", envOr("FAROS_AGENT_NAME", "faros-agent"), "name that marks this agent's pods (env FAROS_AGENT_NAME)")
+	f.StringVar(&o.Namespace, "namespace", os.Getenv("FAROS_AGENT_NAMESPACE"), "namespace for run pods and the credential Secret (env FAROS_AGENT_NAMESPACE)")
+	f.StringVar(&o.StateSecret, "state-secret", envOr("FAROS_AGENT_STATE_SECRET", "faros-agent-credential"), "Secret that keeps the agent's credential (env FAROS_AGENT_STATE_SECRET)")
+	f.StringVar(&o.Listen, "listen", envOr("FAROS_AGENT_LISTEN", ":8443"), "address run pods connect to (env FAROS_AGENT_LISTEN)")
+	f.StringVar(&o.AdvertiseURL, "advertise-url", os.Getenv("FAROS_AGENT_ADVERTISE_URL"), "https URL run pods use to reach the agent, normally its Service (env FAROS_AGENT_ADVERTISE_URL)")
+	f.StringVar(&o.Pod.Image, "runner-image", os.Getenv("FAROS_RUNNER_IMAGE"), "image for run pods; must contain faros and the harness (env FAROS_RUNNER_IMAGE)")
+	f.StringSliceVar(&o.Pod.ImagePullSecrets, "pod-image-pull-secret", splitEnv("FAROS_POD_IMAGE_PULL_SECRETS"), "pull secret for the runner image, repeatable (env FAROS_POD_IMAGE_PULL_SECRETS, comma separated)")
+	f.StringVar(&o.Pod.EnvFromSecret, "pod-env-from-secret", os.Getenv("FAROS_POD_ENV_FROM_SECRET"), "Secret whose keys become environment variables of each run, such as ANTHROPIC_API_KEY (env FAROS_POD_ENV_FROM_SECRET)")
+	f.StringVar(&o.Pod.CPURequest, "pod-cpu-request", envOr("FAROS_POD_CPU_REQUEST", "500m"), "CPU request of a run pod (env FAROS_POD_CPU_REQUEST)")
+	f.StringVar(&o.Pod.MemoryRequest, "pod-memory-request", envOr("FAROS_POD_MEMORY_REQUEST", "1Gi"), "memory request of a run pod (env FAROS_POD_MEMORY_REQUEST)")
+	f.StringVar(&o.Pod.CPULimit, "pod-cpu-limit", envOr("FAROS_POD_CPU_LIMIT", "2"), "CPU limit of a run pod (env FAROS_POD_CPU_LIMIT)")
+	f.StringVar(&o.Pod.MemoryLimit, "pod-memory-limit", envOr("FAROS_POD_MEMORY_LIMIT", "4Gi"), "memory limit of a run pod (env FAROS_POD_MEMORY_LIMIT)")
+	f.StringVar(&o.Pod.RuntimeClass, "pod-runtime-class", os.Getenv("FAROS_POD_RUNTIME_CLASS"), "RuntimeClass for run pods, such as gvisor (env FAROS_POD_RUNTIME_CLASS)")
+	f.StringVar(&nodeSelector, "pod-node-selector", os.Getenv("FAROS_POD_NODE_SELECTOR"), "node selector for run pods, as key=value,key=value (env FAROS_POD_NODE_SELECTOR)")
 	f.DurationVar(&o.StartTimeout, "pod-start-timeout", 5*time.Minute, "how long a run pod may take to be scheduled, pull its image and start")
 	f.StringVar(&kubeconfig, "kubeconfig", os.Getenv("KUBECONFIG"), "kubeconfig to use outside a cluster; inside one the pod's service account is used (env KUBECONFIG)")
 	return cmd
@@ -688,16 +688,16 @@ directory; later starts need no flags.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runner.Start(cmd.Context(), runner.Options{
-				Server:   firstNonEmpty(a.serverFlag, os.Getenv("REAGENT_SERVER")),
+				Server:   firstNonEmpty(a.serverFlag, os.Getenv("FAROS_SERVER")),
 				Token:    token,
 				StateDir: stateDir,
 				Log:      newLogger(),
 			})
 		},
 	}
-	start.Flags().StringVar(&token, "token", os.Getenv("REAGENT_RUNNER_TOKEN"), "single-use registration token (env REAGENT_RUNNER_TOKEN)")
-	start.Flags().StringVar(&stateDir, "state-dir", os.Getenv("REAGENT_RUNNER_STATE_DIR"),
-		"where the runner keeps its credential (env REAGENT_RUNNER_STATE_DIR; default "+runner.DefaultStateDir()+")")
+	start.Flags().StringVar(&token, "token", os.Getenv("FAROS_RUNNER_TOKEN"), "single-use registration token (env FAROS_RUNNER_TOKEN)")
+	start.Flags().StringVar(&stateDir, "state-dir", os.Getenv("FAROS_RUNNER_STATE_DIR"),
+		"where the runner keeps its credential (env FAROS_RUNNER_STATE_DIR; default "+runner.DefaultStateDir()+")")
 
 	var installToken, installStateDir string
 	install := &cobra.Command{
@@ -724,7 +724,7 @@ directory unless --state-dir says otherwise.`,
 			// Register here and not in the service, so a wrong token or an
 			// unreachable server is an error on this terminal.
 			o := runner.Options{
-				Server:   firstNonEmpty(a.serverFlag, os.Getenv("REAGENT_SERVER")),
+				Server:   firstNonEmpty(a.serverFlag, os.Getenv("FAROS_SERVER")),
 				Token:    installToken,
 				StateDir: spec.StateDir,
 				Log:      newLogger(),
@@ -738,7 +738,7 @@ directory unless --state-dir says otherwise.`,
 				return fmt.Errorf("runner %s is registered, but the service was not installed: %w", name, err)
 			}
 			fmt.Printf("Runner %s (organization %s) is installed as a %s service and running.\n\n", name, org, res.Manager)
-			fmt.Printf("  Service:  %s\n  Binary:   %s\n  Log:      %s\n  Check:    reagent runner status\n  Remove:   reagent runner uninstall\n\n", res.File, spec.Executable, res.LogCommand)
+			fmt.Printf("  Service:  %s\n  Binary:   %s\n  Log:      %s\n  Check:    faros runner status\n  Remove:   faros runner uninstall\n\n", res.File, spec.Executable, res.LogCommand)
 			for _, note := range res.Notes {
 				fmt.Println(note)
 			}
@@ -748,16 +748,16 @@ directory unless --state-dir says otherwise.`,
 			return nil
 		},
 	}
-	install.Flags().StringVar(&installToken, "token", os.Getenv("REAGENT_RUNNER_TOKEN"), "single-use registration token; not needed when this machine is already registered (env REAGENT_RUNNER_TOKEN)")
-	install.Flags().StringVar(&installStateDir, "state-dir", os.Getenv("REAGENT_RUNNER_STATE_DIR"),
-		"where the runner keeps its credential (env REAGENT_RUNNER_STATE_DIR; default "+runner.DefaultStateDir()+")")
+	install.Flags().StringVar(&installToken, "token", os.Getenv("FAROS_RUNNER_TOKEN"), "single-use registration token; not needed when this machine is already registered (env FAROS_RUNNER_TOKEN)")
+	install.Flags().StringVar(&installStateDir, "state-dir", os.Getenv("FAROS_RUNNER_STATE_DIR"),
+		"where the runner keeps its credential (env FAROS_RUNNER_STATE_DIR; default "+runner.DefaultStateDir()+")")
 
 	restart := &cobra.Command{
 		Use:   "restart",
 		Short: "Restart the runner service on this binary, keeping its settings",
 		Long: `Restart the runner service on this binary, keeping its settings.
 
-This is the second half of an upgrade: after a newer reagent is installed, it
+This is the second half of an upgrade: after a newer faros is installed, it
 points the service installed by "runner install" at the binary it is run
 from and restarts it, with the same state directory. A review in
 progress on this machine is cut off and has to be started again.
@@ -794,13 +794,13 @@ plus the flags it had. To have it run as a service instead:
 			if err != nil {
 				return err
 			}
-			fmt.Printf("The runner service (%s) now runs reagent %s and was restarted.\n\n", res.Manager, version.Version)
+			fmt.Printf("The runner service (%s) now runs faros %s and was restarted.\n\n", res.Manager, version.Version)
 			if svc.Executable != spec.Executable {
 				fmt.Printf("  Binary:   %s (was %s)\n", spec.Executable, svc.Executable)
 			} else {
 				fmt.Printf("  Binary:   %s\n", spec.Executable)
 			}
-			fmt.Printf("  State:    %s\n  Check:    reagent runner status\n", spec.StateDir)
+			fmt.Printf("  State:    %s\n  Check:    faros runner status\n", spec.StateDir)
 			return nil
 		},
 	}
@@ -818,7 +818,7 @@ plus the flags it had. To have it run as a service instead:
 				fmt.Println("No runner service is installed for this user.")
 				return nil
 			}
-			fmt.Println("Stopped and removed the runner service. The runner is still registered: `reagent runner start` runs it again, and deleting it in the UI revokes it.")
+			fmt.Println("Stopped and removed the runner service. The runner is still registered: `faros runner start` runs it again, and deleting it in the UI revokes it.")
 			return nil
 		},
 	}
@@ -845,8 +845,8 @@ Whether the server sees the runner as online is on the Runners page.`,
 			return nil
 		},
 	}
-	statusCmd.Flags().StringVar(&statusStateDir, "state-dir", os.Getenv("REAGENT_RUNNER_STATE_DIR"),
-		"where the runner keeps its credential (env REAGENT_RUNNER_STATE_DIR; default "+runner.DefaultStateDir()+")")
+	statusCmd.Flags().StringVar(&statusStateDir, "state-dir", os.Getenv("FAROS_RUNNER_STATE_DIR"),
+		"where the runner keeps its credential (env FAROS_RUNNER_STATE_DIR; default "+runner.DefaultStateDir()+")")
 	statusCmd.Flags().IntVar(&statusLines, "lines", 15, "how many lines of the log to show")
 
 	var labels []string
@@ -865,7 +865,7 @@ Whether the server sees the runner as online is on the Runners page.`,
 			if err != nil {
 				return err
 			}
-			resp, err := reagentv1.NewHarnessProviderServiceClient(s.conn).CreateRunner(cmd.Context(), &reagentv1.CreateRunnerRequest{
+			resp, err := farosv1.NewHarnessProviderServiceClient(s.conn).CreateRunner(cmd.Context(), &farosv1.CreateRunnerRequest{
 				Org: org, Name: args[0], Labels: labels, MaxParallel: maxParallel,
 			})
 			if err != nil {
@@ -904,8 +904,8 @@ Whether the server sees the runner as online is on the Runners page.`,
 			if err != nil {
 				return err
 			}
-			providers := reagentv1.NewHarnessProviderServiceClient(s.conn)
-			list, err := providers.ListRunners(cmd.Context(), &reagentv1.ListRunnersRequest{Org: org})
+			providers := farosv1.NewHarnessProviderServiceClient(s.conn)
+			list, err := providers.ListRunners(cmd.Context(), &farosv1.ListRunnersRequest{Org: org})
 			if err != nil {
 				return err
 			}
@@ -914,7 +914,7 @@ Whether the server sees the runner as online is on the Runners page.`,
 					continue
 				}
 				// The API replaces every field, so start from what is there.
-				req := &reagentv1.UpdateRunnerRequest{Org: org, Id: r.GetId(), Name: r.GetName(), Labels: r.GetLabels(), MaxParallel: r.GetMaxParallel(), DeepDive: r.GetDeepDive(), ModelCredentialId: r.GetModelCredentialId()}
+				req := &farosv1.UpdateRunnerRequest{Org: org, Id: r.GetId(), Name: r.GetName(), Labels: r.GetLabels(), MaxParallel: r.GetMaxParallel(), DeepDive: r.GetDeepDive(), ModelCredentialId: r.GetModelCredentialId()}
 				if flags.Changed("name") {
 					req.Name = newName
 				}
@@ -973,7 +973,7 @@ Whether the server sees the runner as online is on the Runners page.`,
 				if err != nil {
 					return err
 				}
-				resp, err := reagentv1.NewHarnessProviderServiceClient(s.conn).ListRunners(cmd.Context(), &reagentv1.ListRunnersRequest{Org: org})
+				resp, err := farosv1.NewHarnessProviderServiceClient(s.conn).ListRunners(cmd.Context(), &farosv1.ListRunnersRequest{Org: org})
 				if err != nil {
 					return err
 				}
@@ -1000,8 +1000,8 @@ Whether the server sees the runner as online is on the Runners page.`,
 				if err != nil {
 					return err
 				}
-				providers := reagentv1.NewHarnessProviderServiceClient(s.conn)
-				list, err := providers.ListRunners(cmd.Context(), &reagentv1.ListRunnersRequest{Org: org})
+				providers := farosv1.NewHarnessProviderServiceClient(s.conn)
+				list, err := providers.ListRunners(cmd.Context(), &farosv1.ListRunnersRequest{Org: org})
 				if err != nil {
 					return err
 				}
@@ -1009,7 +1009,7 @@ Whether the server sees the runner as online is on the Runners page.`,
 					if r.GetName() != args[0] && r.GetId() != args[0] {
 						continue
 					}
-					if _, err := providers.DeleteRunner(cmd.Context(), &reagentv1.DeleteRunnerRequest{Org: org, Id: r.GetId()}); err != nil {
+					if _, err := providers.DeleteRunner(cmd.Context(), &farosv1.DeleteRunnerRequest{Org: org, Id: r.GetId()}); err != nil {
 						return err
 					}
 					fmt.Printf("Deleted runner %s.\n", r.GetName())
@@ -1034,7 +1034,7 @@ func orDash(v string) string {
 func (a *app) digestCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "digest", Short: "Manage digests: scheduled messages about what needs you on GitHub"}
 	// digests runs fn with the client and the organization's digests.
-	digests := func(cmd *cobra.Command, fn func(ctx context.Context, org string, c reagentv1.DigestServiceClient, list []*reagentv1.Digest) error) error {
+	digests := func(cmd *cobra.Command, fn func(ctx context.Context, org string, c farosv1.DigestServiceClient, list []*farosv1.Digest) error) error {
 		s, err := a.connect(true)
 		if err != nil {
 			return err
@@ -1044,15 +1044,15 @@ func (a *app) digestCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		c := reagentv1.NewDigestServiceClient(s.conn)
-		resp, err := c.ListDigests(cmd.Context(), &reagentv1.ListDigestsRequest{Org: org})
+		c := farosv1.NewDigestServiceClient(s.conn)
+		resp, err := c.ListDigests(cmd.Context(), &farosv1.ListDigestsRequest{Org: org})
 		if err != nil {
 			return err
 		}
 		return fn(cmd.Context(), org, c, resp.GetDigests())
 	}
 	// find is the digest with a name or ID.
-	find := func(list []*reagentv1.Digest, nameOrID, org string) (*reagentv1.Digest, error) {
+	find := func(list []*farosv1.Digest, nameOrID, org string) (*farosv1.Digest, error) {
 		for _, d := range list {
 			if d.GetSpec().GetName() == nameOrID || d.GetId() == nameOrID {
 				return d, nil
@@ -1066,8 +1066,8 @@ func (a *app) digestCmd() *cobra.Command {
 			Short: "List digests",
 			Args:  cobra.NoArgs,
 			RunE: func(cmd *cobra.Command, _ []string) error {
-				return digests(cmd, func(_ context.Context, _ string, _ reagentv1.DigestServiceClient, list []*reagentv1.Digest) error {
-					return a.print(&reagentv1.ListDigestsResponse{Digests: list}, func(w *tabwriter.Writer) {
+				return digests(cmd, func(_ context.Context, _ string, _ farosv1.DigestServiceClient, list []*farosv1.Digest) error {
+					return a.print(&farosv1.ListDigestsResponse{Digests: list}, func(w *tabwriter.Writer) {
 						fmt.Fprintln(w, "NAME\tLOGIN\tREPOSITORIES\tENABLED\tNEXT\tLAST LOOK\tOUTCOME\tLAST SENT\tID")
 						for _, d := range list {
 							spec := d.GetSpec()
@@ -1093,18 +1093,18 @@ func (a *app) digestCmd() *cobra.Command {
 			Short: "Look now and send the digest when there is something to say",
 			Args:  cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
-				return digests(cmd, func(ctx context.Context, org string, c reagentv1.DigestServiceClient, list []*reagentv1.Digest) error {
+				return digests(cmd, func(ctx context.Context, org string, c farosv1.DigestServiceClient, list []*farosv1.Digest) error {
 					d, err := find(list, args[0], org)
 					if err != nil {
 						return err
 					}
-					resp, err := c.RunDigest(ctx, &reagentv1.RunDigestRequest{Org: org, Id: d.GetId()})
+					resp, err := c.RunDigest(ctx, &farosv1.RunDigestRequest{Org: org, Id: d.GetId()})
 					if err != nil {
 						return err
 					}
 					return a.print(resp, func(w *tabwriter.Writer) {
 						fmt.Fprintf(w, "Digest %s: %s.\n", d.GetSpec().GetName(), resp.GetMessage())
-						fmt.Fprintln(w, "`reagent digest list` shows what came of it.")
+						fmt.Fprintln(w, "`faros digest list` shows what came of it.")
 					})
 				})
 			},
@@ -1114,12 +1114,12 @@ func (a *app) digestCmd() *cobra.Command {
 			Short: "Delete a digest with its runs and what it remembers",
 			Args:  cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
-				return digests(cmd, func(ctx context.Context, org string, c reagentv1.DigestServiceClient, list []*reagentv1.Digest) error {
+				return digests(cmd, func(ctx context.Context, org string, c farosv1.DigestServiceClient, list []*farosv1.Digest) error {
 					d, err := find(list, args[0], org)
 					if err != nil {
 						return err
 					}
-					if _, err := c.DeleteDigest(ctx, &reagentv1.DeleteDigestRequest{Org: org, Id: d.GetId()}); err != nil {
+					if _, err := c.DeleteDigest(ctx, &farosv1.DeleteDigestRequest{Org: org, Id: d.GetId()}); err != nil {
 						return err
 					}
 					fmt.Printf("Deleted digest %s.\n", d.GetSpec().GetName())

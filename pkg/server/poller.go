@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
-	gh "github.com/railgrid/reagent/pkg/codeprovider/github"
-	"github.com/railgrid/reagent/pkg/store"
+	gh "github.com/faros-dev/faros/pkg/codeprovider/github"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 // GitHub sends webhooks to an app for the repositories it is installed on. A

@@ -20,10 +20,10 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
 )
 
-const testNS = "reagent"
+const testNS = "faros"
 
 // harness is an agent with a fake cluster and a real listener for its pods.
 type harness struct {
@@ -70,14 +70,14 @@ func newHarness(t *testing.T, startTimeout time.Duration) *harness {
 		log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 	srv := grpc.NewServer(grpc.Creds(credentials.NewTLS(&tls.Config{Certificates: []tls.Certificate{cert}})))
-	reagentv1.RegisterAgentPodServiceServer(srv, &podService{a: h.a})
+	farosv1.RegisterAgentPodServiceServer(srv, &podService{a: h.a})
 	go srv.Serve(lis) //nolint:errcheck
 	t.Cleanup(srv.Stop)
 	return h
 }
 
 // execute runs the agent's Execute as the control plane would.
-func (h *harness) execute(ctx context.Context, job *reagentv1.JobAssignment) (*fakeStream, <-chan error) {
+func (h *harness) execute(ctx context.Context, job *farosv1.JobAssignment) (*fakeStream, <-chan error) {
 	stream := &fakeStream{ctx: ctx}
 	done := make(chan error, 1)
 	go func() { done <- (&runnerService{a: h.a}).Execute(job, stream) }()
@@ -111,11 +111,11 @@ func env(pod *corev1.Pod, name string) string {
 
 // actAsPod does what the runner in the pod would, using the pod's own
 // environment, with the review replaced by review.
-func actAsPod(t *testing.T, pod *corev1.Pod, review func(job *reagentv1.JobAssignment, send func(*reagentv1.RunMessage) error) error) error {
+func actAsPod(t *testing.T, pod *corev1.Pod, review func(job *farosv1.JobAssignment, send func(*farosv1.RunMessage) error) error) error {
 	t.Helper()
 	prev := runJob
-	runJob = func(_ context.Context, _ string, job *reagentv1.JobAssignment, sink interface {
-		Send(*reagentv1.RunMessage) error
+	runJob = func(_ context.Context, _ string, job *farosv1.JobAssignment, sink interface {
+		Send(*farosv1.RunMessage) error
 	}) error {
 		return review(job, sink.Send)
 	}
@@ -128,18 +128,18 @@ type fakeStream struct {
 	grpc.ServerStream
 	ctx  context.Context
 	mu   sync.Mutex
-	msgs []*reagentv1.RunMessage
+	msgs []*farosv1.RunMessage
 }
 
 func (f *fakeStream) Context() context.Context { return f.ctx }
-func (f *fakeStream) Send(m *reagentv1.RunMessage) error {
+func (f *fakeStream) Send(m *farosv1.RunMessage) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.msgs = append(f.msgs, m)
 	return nil
 }
 
-func (f *fakeStream) result() *reagentv1.RunResult {
+func (f *fakeStream) result() *farosv1.RunResult {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if len(f.msgs) == 0 {
@@ -159,17 +159,17 @@ func wait(t *testing.T, done <-chan error) error {
 	}
 }
 
-func event(text string) *reagentv1.RunMessage {
-	return &reagentv1.RunMessage{Msg: &reagentv1.RunMessage_Event{Event: &reagentv1.RunEvent{Kind: "log", Text: text}}}
+func event(text string) *farosv1.RunMessage {
+	return &farosv1.RunMessage{Msg: &farosv1.RunMessage_Event{Event: &farosv1.RunEvent{Kind: "log", Text: text}}}
 }
 
-func result(run, summary string) *reagentv1.RunMessage {
-	return &reagentv1.RunMessage{Msg: &reagentv1.RunMessage_Result{Result: &reagentv1.RunResult{RunId: run, Summary: summary}}}
+func result(run, summary string) *farosv1.RunMessage {
+	return &farosv1.RunMessage{Msg: &farosv1.RunMessage_Result{Result: &farosv1.RunResult{RunId: run, Summary: summary}}}
 }
 
 func TestRunInPod(t *testing.T) {
 	h := newHarness(t, time.Minute)
-	job := &reagentv1.JobAssignment{RunId: "run-1", Prompt: "review", GitToken: "git-secret", TimeoutSeconds: 600}
+	job := &farosv1.JobAssignment{RunId: "run-1", Prompt: "review", GitToken: "git-secret", TimeoutSeconds: 600}
 	stream, done := h.execute(context.Background(), job)
 	pod := h.nextPod()
 
@@ -206,10 +206,10 @@ func TestRunInPod(t *testing.T) {
 		t.Error("the job's git token is readable from the pod spec")
 	}
 
-	var got *reagentv1.JobAssignment
-	err := actAsPod(t, pod, func(j *reagentv1.JobAssignment, send func(*reagentv1.RunMessage) error) error {
+	var got *farosv1.JobAssignment
+	err := actAsPod(t, pod, func(j *farosv1.JobAssignment, send func(*farosv1.RunMessage) error) error {
 		got = j
-		for _, m := range []*reagentv1.RunMessage{event("cloning"), event("reviewing"), result(j.GetRunId(), "all good")} {
+		for _, m := range []*farosv1.RunMessage{event("cloning"), event("reviewing"), result(j.GetRunId(), "all good")} {
 			if err := send(m); err != nil {
 				return err
 			}
@@ -239,7 +239,7 @@ func TestRunInPod(t *testing.T) {
 	}
 
 	// The job cannot be collected a second time with the same token.
-	err = actAsPod(t, pod, func(*reagentv1.JobAssignment, func(*reagentv1.RunMessage) error) error {
+	err = actAsPod(t, pod, func(*farosv1.JobAssignment, func(*farosv1.RunMessage) error) error {
 		t.Error("a spent token collected a job")
 		return nil
 	})
@@ -250,7 +250,7 @@ func TestRunInPod(t *testing.T) {
 
 func TestPodThatNeverStarts(t *testing.T) {
 	h := newHarness(t, 300*time.Millisecond)
-	stream, done := h.execute(context.Background(), &reagentv1.JobAssignment{RunId: "run-2"})
+	stream, done := h.execute(context.Background(), &farosv1.JobAssignment{RunId: "run-2"})
 	pod := h.nextPod()
 
 	// The kubelet cannot pull the image.
@@ -277,7 +277,7 @@ func TestPodThatNeverStarts(t *testing.T) {
 func TestCancelDeletesThePod(t *testing.T) {
 	h := newHarness(t, time.Minute)
 	ctx, cancel := context.WithCancel(context.Background())
-	_, done := h.execute(ctx, &reagentv1.JobAssignment{RunId: "run-3"})
+	_, done := h.execute(ctx, &farosv1.JobAssignment{RunId: "run-3"})
 	pod := h.nextPod()
 	cancel()
 	if err := wait(t, done); err == nil {
@@ -290,10 +290,10 @@ func TestCancelDeletesThePod(t *testing.T) {
 
 func TestPodThatDiesMidRun(t *testing.T) {
 	h := newHarness(t, time.Minute)
-	stream, done := h.execute(context.Background(), &reagentv1.JobAssignment{RunId: "run-4"})
+	stream, done := h.execute(context.Background(), &farosv1.JobAssignment{RunId: "run-4"})
 	pod := h.nextPod()
 	// Collects the job, reports progress, then goes away without a result.
-	_ = actAsPod(t, pod, func(_ *reagentv1.JobAssignment, send func(*reagentv1.RunMessage) error) error {
+	_ = actAsPod(t, pod, func(_ *farosv1.JobAssignment, send func(*farosv1.RunMessage) error) error {
 		return send(event("cloning"))
 	})
 	if err := wait(t, done); err != nil {
@@ -309,7 +309,7 @@ func TestPodWithWrongTokenIsRejected(t *testing.T) {
 	h := newHarness(t, time.Minute)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	_, _ = h.execute(ctx, &reagentv1.JobAssignment{RunId: "run-5", GitToken: "git-secret"})
+	_, _ = h.execute(ctx, &farosv1.JobAssignment{RunId: "run-5", GitToken: "git-secret"})
 	pod := h.nextPod()
 	err := runPod(context.Background(), env(pod, EnvAgentURL), "not-the-token", env(pod, EnvAgentCA), t.TempDir(),
 		slog.New(slog.NewTextHandler(io.Discard, nil)))

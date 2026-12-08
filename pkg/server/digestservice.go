@@ -12,8 +12,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	"github.com/railgrid/reagent/pkg/store"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 // Bounds on a digest's settings.
@@ -40,14 +40,14 @@ var (
 )
 
 type digestService struct {
-	reagentv1.UnimplementedDigestServiceServer
+	farosv1.UnimplementedDigestServiceServer
 	s *Server
 }
 
-var digestFormatPB = map[string]reagentv1.DigestFormat{
-	store.FormatJSON:    reagentv1.DigestFormat_DIGEST_FORMAT_JSON,
-	store.FormatSlack:   reagentv1.DigestFormat_DIGEST_FORMAT_SLACK,
-	store.FormatDiscord: reagentv1.DigestFormat_DIGEST_FORMAT_DISCORD,
+var digestFormatPB = map[string]farosv1.DigestFormat{
+	store.FormatJSON:    farosv1.DigestFormat_DIGEST_FORMAT_JSON,
+	store.FormatSlack:   farosv1.DigestFormat_DIGEST_FORMAT_SLACK,
+	store.FormatDiscord: farosv1.DigestFormat_DIGEST_FORMAT_DISCORD,
 }
 
 // formatForWebhook refuses a format the webhook's host is known not to
@@ -80,25 +80,25 @@ func formatForWebhook(webhookURL, format string) error {
 // digestPB renders a digest. Without full, the webhook URL is cut to its
 // scheme and host: an incoming-webhook URL lets whoever has it post to the
 // channel, so only those who may edit the digest read it back whole.
-func digestPB(d *store.Digest, full bool) *reagentv1.Digest {
+func digestPB(d *store.Digest, full bool) *farosv1.Digest {
 	webhook := d.WebhookURL
 	if !full {
 		webhook = webhookOrigin(webhook)
 	}
-	spec := &reagentv1.DigestSpec{
+	spec := &farosv1.DigestSpec{
 		Name: d.Name, ConnectionId: d.ConnectionID, Login: d.Login, Prompt: d.Prompt,
-		Schedule: &reagentv1.DigestSchedule{
+		Schedule: &farosv1.DigestSchedule{
 			IntervalSeconds: d.IntervalSeconds, Times: d.Times, Weekdays: d.Weekdays, TimeZone: d.TimeZone,
 		},
 		StaleAfterSeconds: d.StaleAfterSeconds, RemindEverySeconds: d.RemindEverySeconds,
 		WebhookUrl: webhook, Format: digestFormatPB[d.Format], Enabled: d.Enabled,
 	}
 	for _, r := range d.Repositories {
-		spec.Repositories = append(spec.Repositories, &reagentv1.DigestRepository{
+		spec.Repositories = append(spec.Repositories, &farosv1.DigestRepository{
 			FullName: r.FullName, AllPullRequests: r.PullRequests, AllIssues: r.Issues, UnreviewedPullRequests: r.Unreviewed,
 		})
 	}
-	return &reagentv1.Digest{
+	return &farosv1.Digest{
 		Id: d.ID, Spec: spec, ConnectionName: d.ConnectionName, ConnectionLogin: d.ConnectionLogin,
 		HasWebhookSecret: len(d.EncWebhookSecret) > 0, CursorAt: ts(d.CursorAt), NextDueAt: tsPtr(d.NextDueAt),
 		LastRunId: deref(d.LastRunID), LastSentAt: tsPtr(d.LastSentAt), LastError: d.LastError,
@@ -120,15 +120,15 @@ func webhookOrigin(raw string) string {
 	return u.Scheme + "://" + u.Host + "/…"
 }
 
-func digestItemPB(i store.DigestItem) *reagentv1.DigestItem {
-	return &reagentv1.DigestItem{
+func digestItemPB(i store.DigestItem) *farosv1.DigestItem {
+	return &farosv1.DigestItem{
 		Key: i.Key, Kind: i.Kind, Repository: i.Repository, Number: i.Number, Title: i.Title, Url: i.URL,
 		FirstSeenAt: ts(i.FirstSeenAt), LastSentAt: tsPtr(i.LastSentAt), Text: i.Text,
 	}
 }
 
-func digestDeliveryPB(d store.DigestDelivery) *reagentv1.DigestDelivery {
-	return &reagentv1.DigestDelivery{
+func digestDeliveryPB(d store.DigestDelivery) *farosv1.DigestDelivery {
+	return &farosv1.DigestDelivery{
 		Id: d.ID, RunId: deref(d.RunID), Attempt: d.Attempt, StatusCode: d.StatusCode, Response: d.Response,
 		Error: d.Error, SentAt: ts(d.SentAt),
 	}
@@ -140,7 +140,7 @@ func invalid(format string, args ...any) error {
 
 // digestFromSpec validates what a person set and returns the digest to store,
 // without its ID. replaceSecret says a webhook secret was given.
-func (x *digestService) digestFromSpec(ctx context.Context, org *store.Org, spec *reagentv1.DigestSpec) (d *store.Digest, replaceSecret bool, err error) {
+func (x *digestService) digestFromSpec(ctx context.Context, org *store.Org, spec *farosv1.DigestSpec) (d *store.Digest, replaceSecret bool, err error) {
 	if spec == nil {
 		return nil, false, invalid("spec is required")
 	}
@@ -205,11 +205,11 @@ func (x *digestService) digestFromSpec(ctx context.Context, org *store.Org, spec
 		}
 	}
 	switch spec.GetFormat() {
-	case reagentv1.DigestFormat_DIGEST_FORMAT_UNSPECIFIED, reagentv1.DigestFormat_DIGEST_FORMAT_JSON:
+	case farosv1.DigestFormat_DIGEST_FORMAT_UNSPECIFIED, farosv1.DigestFormat_DIGEST_FORMAT_JSON:
 		d.Format = store.FormatJSON
-	case reagentv1.DigestFormat_DIGEST_FORMAT_SLACK:
+	case farosv1.DigestFormat_DIGEST_FORMAT_SLACK:
 		d.Format = store.FormatSlack
-	case reagentv1.DigestFormat_DIGEST_FORMAT_DISCORD:
+	case farosv1.DigestFormat_DIGEST_FORMAT_DISCORD:
 		d.Format = store.FormatDiscord
 	default:
 		return nil, false, invalid("unknown format")
@@ -231,7 +231,7 @@ func (x *digestService) digestFromSpec(ctx context.Context, org *store.Org, spec
 }
 
 // digestSchedule validates a schedule onto d.
-func digestSchedule(d *store.Digest, sched *reagentv1.DigestSchedule) error {
+func digestSchedule(d *store.Digest, sched *farosv1.DigestSchedule) error {
 	d.TimeZone = strings.TrimSpace(sched.GetTimeZone())
 	if d.TimeZone == "" {
 		d.TimeZone = "UTC"
@@ -288,7 +288,7 @@ func seconds(given int32, def, min, max time.Duration, field string) (int32, err
 	return given, nil
 }
 
-func (x *digestService) ListDigests(ctx context.Context, req *reagentv1.ListDigestsRequest) (*reagentv1.ListDigestsResponse, error) {
+func (x *digestService) ListDigests(ctx context.Context, req *farosv1.ListDigestsRequest) (*farosv1.ListDigestsResponse, error) {
 	org, err := x.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -297,14 +297,14 @@ func (x *digestService) ListDigests(ctx context.Context, req *reagentv1.ListDige
 	if err != nil {
 		return nil, err
 	}
-	resp := &reagentv1.ListDigestsResponse{}
+	resp := &farosv1.ListDigestsResponse{}
 	for _, d := range digests {
 		resp.Digests = append(resp.Digests, digestPB(d, org.Role.AtLeast(store.RoleAdmin)))
 	}
 	return resp, nil
 }
 
-func (x *digestService) GetDigest(ctx context.Context, req *reagentv1.GetDigestRequest) (*reagentv1.Digest, error) {
+func (x *digestService) GetDigest(ctx context.Context, req *farosv1.GetDigestRequest) (*farosv1.Digest, error) {
 	org, err := x.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -316,7 +316,7 @@ func (x *digestService) GetDigest(ctx context.Context, req *reagentv1.GetDigestR
 	return digestPB(d, org.Role.AtLeast(store.RoleAdmin)), nil
 }
 
-func (x *digestService) CreateDigest(ctx context.Context, req *reagentv1.CreateDigestRequest) (*reagentv1.Digest, error) {
+func (x *digestService) CreateDigest(ctx context.Context, req *farosv1.CreateDigestRequest) (*farosv1.Digest, error) {
 	org, err := x.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -350,7 +350,7 @@ func (x *digestService) CreateDigest(ctx context.Context, req *reagentv1.CreateD
 	return digestPB(created, true), nil
 }
 
-func (x *digestService) UpdateDigest(ctx context.Context, req *reagentv1.UpdateDigestRequest) (*reagentv1.Digest, error) {
+func (x *digestService) UpdateDigest(ctx context.Context, req *farosv1.UpdateDigestRequest) (*farosv1.Digest, error) {
 	org, err := x.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -400,7 +400,7 @@ func equalInts(a, b []int32) bool {
 	return true
 }
 
-func (x *digestService) DeleteDigest(ctx context.Context, req *reagentv1.DeleteDigestRequest) (*reagentv1.DeleteDigestResponse, error) {
+func (x *digestService) DeleteDigest(ctx context.Context, req *farosv1.DeleteDigestRequest) (*farosv1.DeleteDigestResponse, error) {
 	org, err := x.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -418,10 +418,10 @@ func (x *digestService) DeleteDigest(ctx context.Context, req *reagentv1.DeleteD
 			x.s.runs.stop(run.ID)
 		}
 	}
-	return &reagentv1.DeleteDigestResponse{}, nil
+	return &farosv1.DeleteDigestResponse{}, nil
 }
 
-func (x *digestService) RunDigest(ctx context.Context, req *reagentv1.RunDigestRequest) (*reagentv1.RunDigestResponse, error) {
+func (x *digestService) RunDigest(ctx context.Context, req *farosv1.RunDigestRequest) (*farosv1.RunDigestResponse, error) {
 	org, err := x.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -455,12 +455,12 @@ func (x *digestService) RunDigest(ctx context.Context, req *reagentv1.RunDigestR
 			x.s.log.Info("digest look found nothing", "digest", d.Name, "by", by, "message", message)
 		}
 	}()
-	return &reagentv1.RunDigestResponse{
+	return &farosv1.RunDigestResponse{
 		Message: fmt.Sprintf("looking at %d repositories; a run appears under Runs when there is something to say", len(d.Repositories)),
 	}, nil
 }
 
-func (x *digestService) ListDigestItems(ctx context.Context, req *reagentv1.ListDigestItemsRequest) (*reagentv1.ListDigestItemsResponse, error) {
+func (x *digestService) ListDigestItems(ctx context.Context, req *farosv1.ListDigestItemsRequest) (*farosv1.ListDigestItemsResponse, error) {
 	org, err := x.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -474,7 +474,7 @@ func (x *digestService) ListDigestItems(ctx context.Context, req *reagentv1.List
 	if err != nil {
 		return nil, err
 	}
-	resp := &reagentv1.ListDigestItemsResponse{}
+	resp := &farosv1.ListDigestItemsResponse{}
 	// Newest first; what the server merely remembers is not shown.
 	for i := len(items) - 1; i >= 0 && len(resp.Items) < digestMaxItems; i-- {
 		if items[i].Kind != itemMemory {
@@ -484,7 +484,7 @@ func (x *digestService) ListDigestItems(ctx context.Context, req *reagentv1.List
 	return resp, nil
 }
 
-func (x *digestService) ListDigestDeliveries(ctx context.Context, req *reagentv1.ListDigestDeliveriesRequest) (*reagentv1.ListDigestDeliveriesResponse, error) {
+func (x *digestService) ListDigestDeliveries(ctx context.Context, req *farosv1.ListDigestDeliveriesRequest) (*farosv1.ListDigestDeliveriesResponse, error) {
 	org, err := x.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -493,7 +493,7 @@ func (x *digestService) ListDigestDeliveries(ctx context.Context, req *reagentv1
 	if err != nil {
 		return nil, err
 	}
-	resp := &reagentv1.ListDigestDeliveriesResponse{}
+	resp := &farosv1.ListDigestDeliveriesResponse{}
 	for _, d := range deliveries {
 		resp.Deliveries = append(resp.Deliveries, digestDeliveryPB(d))
 	}

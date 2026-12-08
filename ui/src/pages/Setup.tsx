@@ -98,7 +98,7 @@ function RunnerStep({
   return (
     <>
       <p>
-        A runner reviews pull requests on a machine you control. The machine needs <code>reagent</code>,{" "}
+        A runner reviews pull requests on a machine you control. The machine needs <code>faros</code>,{" "}
         <code>git</code> and a logged-in harness such as <code>claude</code>. No open ports.
       </p>
       {error && <ErrorBanner message={error} />}
@@ -107,7 +107,7 @@ function RunnerStep({
       ) : offlineName ? (
         <p className="banner banner-warn" role="status">
           Runner <code>{offlineName}</code> is offline. Start it on its machine with{" "}
-          <code>reagent runner install</code> or <code>reagent runner start</code>. No token needed.
+          <code>faros runner install</code> or <code>faros runner start</code>. No token needed.
         </p>
       ) : pending ? (
         <>
@@ -273,7 +273,7 @@ export function Setup() {
           }
         >
           <p>
-            A GitHub App posts the reviews and tells reagent about pull requests. Create one, or connect one you have.
+            A GitHub App posts the reviews and tells faros about pull requests. Create one, or connect one you have.
           </p>
           <p className="muted">Where you cannot install an app, connect a GitHub account instead.</p>
           {canManage ? (

@@ -1,5 +1,5 @@
 apiVersion: v2
-name: reagent
+name: faros
 description: Code review bot that runs your own coding harness
 type: application
 version: 0.1.0

@@ -5,9 +5,9 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	gh "github.com/railgrid/reagent/pkg/codeprovider/github"
-	"github.com/railgrid/reagent/pkg/store"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	gh "github.com/faros-dev/faros/pkg/codeprovider/github"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 // Two hunks: new lines 10-13 and 40-42.
@@ -23,8 +23,8 @@ const twoHunks = `@@ -10,3 +10,4 @@ func a() {
  context forty-two
 \ No newline at end of file`
 
-func finding(path string, start, end int32, sev reagentv1.Finding_Severity, suggestion string) *reagentv1.Finding {
-	return &reagentv1.Finding{Path: path, StartLine: start, EndLine: end, Severity: sev, Body: "problem", Suggestion: suggestion}
+func finding(path string, start, end int32, sev farosv1.Finding_Severity, suggestion string) *farosv1.Finding {
+	return &farosv1.Finding{Path: path, StartLine: start, EndLine: end, Severity: sev, Body: "problem", Suggestion: suggestion}
 }
 
 func TestPlaceFindings(t *testing.T) {
@@ -32,14 +32,14 @@ func TestPlaceFindings(t *testing.T) {
 		{Filename: "a.go", Patch: twoHunks},
 		{Filename: "image.png"}, // binary: no patch
 	}
-	findings := []*reagentv1.Finding{
-		finding("a.go", 11, 11, reagentv1.Finding_SEVERITY_ERROR, "fixed"),  // 0: single added line
-		finding("a.go", 11, 12, reagentv1.Finding_SEVERITY_WARNING, "x\ny"), // 1: range within a hunk
-		finding("a.go", 13, 40, reagentv1.Finding_SEVERITY_INFO, "nope"),    // 2: spans two hunks
-		finding("a.go", 20, 20, reagentv1.Finding_SEVERITY_ERROR, ""),       // 3: between the hunks
-		finding("b.go", 1, 1, reagentv1.Finding_SEVERITY_ERROR, ""),         // 4: file not in the PR
-		finding("image.png", 1, 1, reagentv1.Finding_SEVERITY_INFO, ""),     // 5: file without a patch
-		finding("a.go", 5, 10, reagentv1.Finding_SEVERITY_INFO, "s"),        // 6: starts before the hunk
+	findings := []*farosv1.Finding{
+		finding("a.go", 11, 11, farosv1.Finding_SEVERITY_ERROR, "fixed"),  // 0: single added line
+		finding("a.go", 11, 12, farosv1.Finding_SEVERITY_WARNING, "x\ny"), // 1: range within a hunk
+		finding("a.go", 13, 40, farosv1.Finding_SEVERITY_INFO, "nope"),    // 2: spans two hunks
+		finding("a.go", 20, 20, farosv1.Finding_SEVERITY_ERROR, ""),       // 3: between the hunks
+		finding("b.go", 1, 1, farosv1.Finding_SEVERITY_ERROR, ""),         // 4: file not in the PR
+		finding("image.png", 1, 1, farosv1.Finding_SEVERITY_INFO, ""),     // 5: file without a patch
+		finding("a.go", 5, 10, farosv1.Finding_SEVERITY_INFO, "s"),        // 6: starts before the hunk
 	}
 	rows, comments := placeFindings(findings, files)
 	if len(rows) != len(findings) {

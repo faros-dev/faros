@@ -23,7 +23,7 @@ export function sortOrgs(orgs: Org[]): Org[] {
   });
 }
 
-const LAST_ORG_KEY = "reagent.lastOrg";
+const LAST_ORG_KEY = "faros.lastOrg";
 
 export function rememberOrg(slug: string): void {
   try {

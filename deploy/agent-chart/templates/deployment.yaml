@@ -33,7 +33,7 @@ metadata:
     app.kubernetes.io/component: agent
 spec:
   # One agent is one runner. For more capacity raise the runner's "max
-  # parallel" in reagent; for a second agent, install a second release with
+  # parallel" in faros; for a second agent, install a second release with
   # its own runner.
   replicas: 1
   strategy:
@@ -57,49 +57,49 @@ spec:
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
-            - name: REAGENT_SERVER
-              value: {{ required "server is required: the URL of your reagent server" .Values.server | quote }}
+            - name: FAROS_SERVER
+              value: {{ required "server is required: the URL of your faros server" .Values.server | quote }}
             {{- if or .Values.registrationToken .Values.registrationTokenSecret }}
-            - name: REAGENT_RUNNER_TOKEN
+            - name: FAROS_RUNNER_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: {{ include "agent.tokenSecret" . }}
                   key: token
             {{- end }}
-            - name: REAGENT_AGENT_NAME
+            - name: FAROS_AGENT_NAME
               value: {{ include "agent.name" . | quote }}
-            - name: REAGENT_AGENT_NAMESPACE
+            - name: FAROS_AGENT_NAMESPACE
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.namespace
-            - name: REAGENT_AGENT_STATE_SECRET
+            - name: FAROS_AGENT_STATE_SECRET
               value: {{ .Values.credentialSecret | quote }}
-            - name: REAGENT_AGENT_ADVERTISE_URL
+            - name: FAROS_AGENT_ADVERTISE_URL
               value: "https://{{ include "agent.name" . }}.{{ .Release.Namespace }}.svc:8443"
-            - name: REAGENT_RUNNER_IMAGE
+            - name: FAROS_RUNNER_IMAGE
               value: "{{ .Values.runner.image.repository }}:{{ .Values.runner.image.tag | default .Chart.AppVersion }}"
             {{- with .Values.runner.imagePullSecrets }}
-            - name: REAGENT_POD_IMAGE_PULL_SECRETS
+            - name: FAROS_POD_IMAGE_PULL_SECRETS
               value: {{ join "," . | quote }}
             {{- end }}
             {{- with .Values.runner.envFromSecret }}
-            - name: REAGENT_POD_ENV_FROM_SECRET
+            - name: FAROS_POD_ENV_FROM_SECRET
               value: {{ . | quote }}
             {{- end }}
-            - name: REAGENT_POD_CPU_REQUEST
+            - name: FAROS_POD_CPU_REQUEST
               value: {{ .Values.runner.resources.requests.cpu | quote }}
-            - name: REAGENT_POD_MEMORY_REQUEST
+            - name: FAROS_POD_MEMORY_REQUEST
               value: {{ .Values.runner.resources.requests.memory | quote }}
-            - name: REAGENT_POD_CPU_LIMIT
+            - name: FAROS_POD_CPU_LIMIT
               value: {{ .Values.runner.resources.limits.cpu | quote }}
-            - name: REAGENT_POD_MEMORY_LIMIT
+            - name: FAROS_POD_MEMORY_LIMIT
               value: {{ .Values.runner.resources.limits.memory | quote }}
             {{- with .Values.runner.runtimeClassName }}
-            - name: REAGENT_POD_RUNTIME_CLASS
+            - name: FAROS_POD_RUNTIME_CLASS
               value: {{ . | quote }}
             {{- end }}
             {{- if .Values.runner.nodeSelector }}
-            - name: REAGENT_POD_NODE_SELECTOR
+            - name: FAROS_POD_NODE_SELECTOR
               value: {{ $pairs := list }}{{ range $k, $v := .Values.runner.nodeSelector }}{{ $pairs = append $pairs (printf "%s=%s" $k $v) }}{{ end }}{{ join "," $pairs | quote }}
             {{- end }}
           args:

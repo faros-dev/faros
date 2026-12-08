@@ -172,7 +172,7 @@ export function Prompts() {
       />
       <p className="muted">
         Attach a prompt to pull requests with a rule. A repository can add its own instructions in{" "}
-        <code>.reagent/review.md</code> on its default branch.
+        <code>.faros/review.md</code> on its default branch.
       </p>
 
       {actionError && <ErrorBanner message={actionError} />}

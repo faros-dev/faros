@@ -33,7 +33,8 @@ import (
 // nothing but read and write rows the policies let through.
 
 // TenantRole is the database role restricted scopes run as. Migrations create
-// it; see migrations/0007_row_level_security.sql.
+// it; see migrations/0007_row_level_security.sql. The name predates the
+// rename from reagent and stays: databases already carry the role.
 const TenantRole = "reagent_tenant"
 
 // ErrNoScope is returned for a query whose context carries no scope.
@@ -75,6 +76,8 @@ func AsSystem(ctx context.Context) context.Context {
 }
 
 // connScopeKey is where a connection remembers the scope last applied to it.
+// Like reagent.org_id below and in the migrations, it keeps the name the
+// project had when the policies were written.
 const connScopeKey = "reagent.scope"
 
 // prepareConn applies the context's scope to a connection leaving the pool.

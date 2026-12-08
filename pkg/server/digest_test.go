@@ -21,9 +21,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	gh "github.com/railgrid/reagent/pkg/codeprovider/github"
-	"github.com/railgrid/reagent/pkg/store"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	gh "github.com/faros-dev/faros/pkg/codeprovider/github"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 func TestNextDigestDue(t *testing.T) {
@@ -97,9 +97,9 @@ func TestValidateDigestAnswer(t *testing.T) {
 		{Key: "opened:a/b#1", Kind: eventOpened, Repository: "a/b", Number: 1, URL: "https://github.invalid/a/b/pull/1", Title: "One"},
 		{Key: "stale:a/b#2", Kind: eventStale, Repository: "a/b", Number: 2, URL: "https://github.invalid/a/b/pull/2", Repeat: true},
 	}
-	answer := &reagentv1.DigestAnswer{
+	answer := &farosv1.DigestAnswer{
 		Note: "  two   lines ",
-		Items: []*reagentv1.DigestLine{
+		Items: []*farosv1.DigestLine{
 			{Key: "stale:a/b#2", Text: "still  no review\nafter 6 days"},
 			{Key: "opened:a/b#1", Text: "alice opened <#1>"},
 			{Key: "opened:a/b#1", Text: "again"},
@@ -143,7 +143,7 @@ func TestValidateDigestAnswer(t *testing.T) {
 		t.Errorf("slack text = %q", msg["text"])
 	}
 	d.Format = store.FormatJSON
-	body, err := renderDigestPayload(d, lines, note, time.Unix(0, 0).UTC(), "https://reagent.invalid/orgs/o/runs/r")
+	body, err := renderDigestPayload(d, lines, note, time.Unix(0, 0).UTC(), "https://faros.invalid/orgs/o/runs/r")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -511,12 +511,12 @@ func TestRunDigest(t *testing.T) {
 	svc := &digestService{s: s}
 
 	// The answer comes at once; the look goes on behind it.
-	resp, err := svc.RunDigest(asBob, &reagentv1.RunDigestRequest{Org: org.Slug, Id: d.ID})
+	resp, err := svc.RunDigest(asBob, &farosv1.RunDigestRequest{Org: org.Slug, Id: d.ID})
 	if err != nil || resp.GetRun() != nil || !strings.Contains(resp.GetMessage(), "looking at 1 repositories") {
 		t.Fatalf("RunDigest = %+v, %v", resp, err)
 	}
 	// Meanwhile the digest is taken.
-	if _, err := svc.RunDigest(asBob, &reagentv1.RunDigestRequest{Org: org.Slug, Id: d.ID}); status.Code(err) != codes.FailedPrecondition {
+	if _, err := svc.RunDigest(asBob, &farosv1.RunDigestRequest{Org: org.Slug, Id: d.ID}); status.Code(err) != codes.FailedPrecondition {
 		t.Errorf("a second Run now while the first looks: %v", err)
 	}
 	waitLook := func(after *time.Time) *store.Digest {
@@ -545,7 +545,7 @@ func TestRunDigest(t *testing.T) {
 	}
 	// With a run in flight, Run now is refused; once it is gone and GitHub
 	// is quiet, a look says so where the page can see it.
-	if _, err := svc.RunDigest(asBob, &reagentv1.RunDigestRequest{Org: org.Slug, Id: d.ID}); status.Code(err) != codes.FailedPrecondition {
+	if _, err := svc.RunDigest(asBob, &farosv1.RunDigestRequest{Org: org.Slug, Id: d.ID}); status.Code(err) != codes.FailedPrecondition {
 		t.Errorf("Run now with a run queued: %v", err)
 	}
 	if _, err := s.store.CancelRun(ctx, org.ID, runs[0].ID); err != nil {
@@ -554,7 +554,7 @@ func TestRunDigest(t *testing.T) {
 	forge.mu.Lock()
 	forge.issues, forge.comments, forge.line, forge.pulls = "[]", "[]", "[]", "[]"
 	forge.mu.Unlock()
-	if _, err := svc.RunDigest(asBob, &reagentv1.RunDigestRequest{Org: org.Slug, Id: d.ID}); err != nil {
+	if _, err := svc.RunDigest(asBob, &farosv1.RunDigestRequest{Org: org.Slug, Id: d.ID}); err != nil {
 		t.Fatal(err)
 	}
 	quiet := waitLook(after.LookedAt)
@@ -828,18 +828,18 @@ func TestWebhookClientRefusesPrivateAddresses(t *testing.T) {
 func TestDigestScheduleValidation(t *testing.T) {
 	tests := []struct {
 		name  string
-		sched *reagentv1.DigestSchedule
+		sched *farosv1.DigestSchedule
 		ok    bool
 	}{
-		{"interval", &reagentv1.DigestSchedule{IntervalSeconds: 3600}, true},
-		{"interval too short", &reagentv1.DigestSchedule{IntervalSeconds: 600}, false},
-		{"interval too long", &reagentv1.DigestSchedule{IntervalSeconds: 8 * 24 * 3600}, false},
-		{"times", &reagentv1.DigestSchedule{Times: []string{"09:00", "17:30"}, Weekdays: []int32{1, 3, 5}, TimeZone: "Europe/Vilnius"}, true},
-		{"times default weekdays", &reagentv1.DigestSchedule{Times: []string{"09:00"}}, true},
-		{"bad time", &reagentv1.DigestSchedule{Times: []string{"9am"}}, false},
-		{"bad weekday", &reagentv1.DigestSchedule{Times: []string{"09:00"}, Weekdays: []int32{7}}, false},
-		{"bad zone", &reagentv1.DigestSchedule{Times: []string{"09:00"}, TimeZone: "Mars/Olympus"}, false},
-		{"nothing", &reagentv1.DigestSchedule{}, false},
+		{"interval", &farosv1.DigestSchedule{IntervalSeconds: 3600}, true},
+		{"interval too short", &farosv1.DigestSchedule{IntervalSeconds: 600}, false},
+		{"interval too long", &farosv1.DigestSchedule{IntervalSeconds: 8 * 24 * 3600}, false},
+		{"times", &farosv1.DigestSchedule{Times: []string{"09:00", "17:30"}, Weekdays: []int32{1, 3, 5}, TimeZone: "Europe/Vilnius"}, true},
+		{"times default weekdays", &farosv1.DigestSchedule{Times: []string{"09:00"}}, true},
+		{"bad time", &farosv1.DigestSchedule{Times: []string{"9am"}}, false},
+		{"bad weekday", &farosv1.DigestSchedule{Times: []string{"09:00"}, Weekdays: []int32{7}}, false},
+		{"bad zone", &farosv1.DigestSchedule{Times: []string{"09:00"}, TimeZone: "Mars/Olympus"}, false},
+		{"nothing", &farosv1.DigestSchedule{}, false},
 		{"nil", nil, false},
 	}
 	for _, tc := range tests {
@@ -900,8 +900,8 @@ func TestLookDigest(t *testing.T) {
 		t.Fatalf("second look: %v", err)
 	}
 	claimed := f.claim(t, run2.ID)
-	s.finishDigest(ctx, claimed, &reagentv1.RunResult{Digest: &reagentv1.DigestAnswer{
-		Items: []*reagentv1.DigestLine{{Key: "opened:upstream/project#3", Text: "alice opened #3"}},
+	s.finishDigest(ctx, claimed, &farosv1.RunResult{Digest: &farosv1.DigestAnswer{
+		Items: []*farosv1.DigestLine{{Key: "opened:upstream/project#3", Text: "alice opened #3"}},
 	}}, func(string, string) {})
 	items, _ := s.store.ListDigestItems(ctx, d.ID)
 	keys := map[string]bool{}
@@ -947,7 +947,7 @@ func TestLookDigest(t *testing.T) {
 
 func TestFinishDigest(t *testing.T) {
 	s := testServer(t)
-	s.cfg.ExternalURL = "https://reagent.invalid"
+	s.cfg.ExternalURL = "https://faros.invalid"
 	s.cfg.WebhookAllowPrivate = true
 	ctx := store.AsSystem(context.Background())
 
@@ -1000,8 +1000,8 @@ func TestFinishDigest(t *testing.T) {
 	// Delivery fails twice and then works: three attempts, one message.
 	got.fail = 2
 	run := queue("memory:upstream/project#3")
-	s.finishDigest(ctx, run, &reagentv1.RunResult{Digest: &reagentv1.DigestAnswer{
-		Items: []*reagentv1.DigestLine{{Key: "opened:upstream/project#3", Text: "alice opened #3 and asked you"}, {Key: "nope", Text: "x"}},
+	s.finishDigest(ctx, run, &farosv1.RunResult{Digest: &farosv1.DigestAnswer{
+		Items: []*farosv1.DigestLine{{Key: "opened:upstream/project#3", Text: "alice opened #3 and asked you"}, {Key: "nope", Text: "x"}},
 		Note:  "quiet otherwise",
 	}}, logLine)
 	finished, err := s.store.GetRun(ctx, org.ID, run.ID)
@@ -1066,8 +1066,8 @@ func TestFinishDigest(t *testing.T) {
 	cursorNow := after.CursorAt
 	got.fail = 10
 	run = queue("memory:upstream/project#9")
-	s.finishDigest(ctx, run, &reagentv1.RunResult{Digest: &reagentv1.DigestAnswer{
-		Items: []*reagentv1.DigestLine{{Key: "stale:upstream/project#8", Text: "#8 has no review"}},
+	s.finishDigest(ctx, run, &farosv1.RunResult{Digest: &farosv1.DigestAnswer{
+		Items: []*farosv1.DigestLine{{Key: "stale:upstream/project#8", Text: "#8 has no review"}},
 	}}, logLine)
 	failed, _ := s.store.GetRun(ctx, org.ID, run.ID)
 	if failed.Status != store.RunFailed || !strings.Contains(failed.StatusDetail, "could not be delivered") {
@@ -1091,7 +1091,7 @@ func TestFinishDigest(t *testing.T) {
 	// Nothing worth saying moves the cursor without sending.
 	got.fail = 0
 	run = queue("memory:upstream/project#3")
-	s.finishDigest(ctx, run, &reagentv1.RunResult{Digest: &reagentv1.DigestAnswer{}}, logLine)
+	s.finishDigest(ctx, run, &farosv1.RunResult{Digest: &farosv1.DigestAnswer{}}, logLine)
 	quiet, _ := s.store.GetRun(ctx, org.ID, run.ID)
 	if quiet.Status != store.RunSucceeded || quiet.StatusDetail != "nothing worth saying" {
 		t.Errorf("run = %s %q", quiet.Status, quiet.StatusDetail)

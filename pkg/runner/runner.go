@@ -22,10 +22,10 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/status"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	"github.com/railgrid/reagent/pkg/client"
-	"github.com/railgrid/reagent/pkg/tunnel"
-	"github.com/railgrid/reagent/pkg/version"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	"github.com/faros-dev/faros/pkg/client"
+	"github.com/faros-dev/faros/pkg/tunnel"
+	"github.com/faros-dev/faros/pkg/version"
 )
 
 // Options configure a runner.
@@ -44,7 +44,7 @@ type Options struct {
 	// Service overrides what answers the control plane. Nil means this
 	// process reviews locally; the cluster agent supplies one that starts a
 	// pod per run.
-	Service reagentv1.RunnerServiceServer
+	Service farosv1.RunnerServiceServer
 }
 
 // StateStore keeps a registered runner's credential between starts.
@@ -94,13 +94,13 @@ type state struct {
 // not given.
 func DefaultStateDir() string {
 	if dir := os.Getenv("XDG_STATE_HOME"); dir != "" {
-		return filepath.Join(dir, "reagent", "runner")
+		return filepath.Join(dir, "faros", "runner")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return filepath.Join(".reagent", "runner")
+		return filepath.Join(".faros", "runner")
 	}
-	return filepath.Join(home, ".local", "state", "reagent", "runner")
+	return filepath.Join(home, ".local", "state", "faros", "runner")
 }
 
 func statePath(dir string) string { return filepath.Join(dir, "runner.json") }
@@ -145,7 +145,7 @@ func register(ctx context.Context, o Options) (*state, error) {
 	defer conn.Close()
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	resp, err := reagentv1.NewRunnerRegistrationServiceClient(conn).Register(ctx, &reagentv1.RegisterRequest{
+	resp, err := farosv1.NewRunnerRegistrationServiceClient(conn).Register(ctx, &farosv1.RegisterRequest{
 		RegistrationToken: o.Token,
 		Hostname:          hostname(),
 		Version:           version.Version,
@@ -214,7 +214,7 @@ func Start(ctx context.Context, o Options) error {
 	backoff := time.Second
 	for {
 		srv := grpc.NewServer()
-		reagentv1.RegisterRunnerServiceServer(srv, svc)
+		farosv1.RegisterRunnerServiceServer(srv, svc)
 		connected := false
 		err := tunnel.Serve(ctx, st.Server, st.Credential, srv, func() {
 			connected = true
@@ -267,7 +267,7 @@ func DetectHarnesses() []string {
 // yet and answer Unimplemented; a run is cancelled by the control plane
 // ending its Execute call.
 type service struct {
-	reagentv1.UnimplementedRunnerServiceServer
+	farosv1.UnimplementedRunnerServiceServer
 	// workDir holds one subdirectory per run in progress.
 	workDir string
 	active  atomic.Int32
@@ -279,8 +279,8 @@ type service struct {
 	pod bool
 }
 
-func (s *service) Info(context.Context, *reagentv1.InfoRequest) (*reagentv1.RunnerInfo, error) {
-	return &reagentv1.RunnerInfo{
+func (s *service) Info(context.Context, *farosv1.InfoRequest) (*farosv1.RunnerInfo, error) {
+	return &farosv1.RunnerInfo{
 		Hostname:   hostname(),
 		Version:    version.Version,
 		Harnesses:  DetectHarnesses(),

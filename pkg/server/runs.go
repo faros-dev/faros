@@ -14,13 +14,13 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	gh "github.com/railgrid/reagent/pkg/codeprovider/github"
-	"github.com/railgrid/reagent/pkg/store"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	gh "github.com/faros-dev/faros/pkg/codeprovider/github"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 const (
-	checkName        = "reagent review"
+	checkName        = "faros review"
 	runTimeout       = 20 * time.Minute
 	dispatchInterval = 3 * time.Second
 	runLogPageSize   = 2000
@@ -405,16 +405,16 @@ func (s *Server) executeRun(parent context.Context, run *store.Run) {
 	// A follow-up and an iteration are the same to a runner: something to
 	// answer, possibly by changing the code. What becomes of the change is
 	// decided here.
-	kind := reagentv1.JobKind_JOB_KIND_REVIEW
+	kind := farosv1.JobKind_JOB_KIND_REVIEW
 	switch run.Kind {
 	case store.KindFollowUp, store.KindIteration:
-		kind = reagentv1.JobKind_JOB_KIND_FOLLOW_UP
+		kind = farosv1.JobKind_JOB_KIND_FOLLOW_UP
 	case store.KindDigest:
-		kind, deepDive = reagentv1.JobKind_JOB_KIND_DIGEST, false
+		kind, deepDive = farosv1.JobKind_JOB_KIND_DIGEST, false
 	}
-	stream, err := reagentv1.NewRunnerServiceClient(cc).Execute(ctx, &reagentv1.JobAssignment{
+	stream, err := farosv1.NewRunnerServiceClient(cc).Execute(ctx, &farosv1.JobAssignment{
 		Kind:           kind,
-		MayChange:      kind == reagentv1.JobKind_JOB_KIND_FOLLOW_UP,
+		MayChange:      kind == farosv1.JobKind_JOB_KIND_FOLLOW_UP,
 		DeepDive:       deepDive,
 		RunId:          run.ID,
 		CloneUrl:       cloneURL,
@@ -429,9 +429,9 @@ func (s *Server) executeRun(parent context.Context, run *store.Run) {
 		Model:          model,
 		TimeoutSeconds: int64((runTimeout - time.Minute).Seconds()),
 	})
-	var result *reagentv1.RunResult
+	var result *farosv1.RunResult
 	for err == nil && result == nil {
-		var msg *reagentv1.RunMessage
+		var msg *farosv1.RunMessage
 		if msg, err = stream.Recv(); err != nil {
 			break
 		}
@@ -539,12 +539,12 @@ func (s *Server) failRun(ctx context.Context, t *store.RepositoryTarget, run *st
 	}
 }
 
-func skillBundles(skills []store.SkillSnapshot) []*reagentv1.SkillBundle {
-	out := make([]*reagentv1.SkillBundle, 0, len(skills))
+func skillBundles(skills []store.SkillSnapshot) []*farosv1.SkillBundle {
+	out := make([]*farosv1.SkillBundle, 0, len(skills))
 	for _, k := range skills {
-		b := &reagentv1.SkillBundle{Name: k.Name, Description: k.Description}
+		b := &farosv1.SkillBundle{Name: k.Name, Description: k.Description}
 		for _, f := range k.Files {
-			b.Files = append(b.Files, &reagentv1.SkillFile{Path: f.Path, Content: []byte(f.Content)})
+			b.Files = append(b.Files, &farosv1.SkillFile{Path: f.Path, Content: []byte(f.Content)})
 		}
 		out = append(out, b)
 	}
@@ -578,36 +578,36 @@ func errText(err error) string {
 // ---- RunService ----
 
 type runService struct {
-	reagentv1.UnimplementedRunServiceServer
+	farosv1.UnimplementedRunServiceServer
 	s *Server
 }
 
-var runStatusPB = map[string]reagentv1.Run_Status{
-	store.RunQueued:     reagentv1.Run_STATUS_QUEUED,
-	store.RunRunning:    reagentv1.Run_STATUS_RUNNING,
-	store.RunSucceeded:  reagentv1.Run_STATUS_SUCCEEDED,
-	store.RunFailed:     reagentv1.Run_STATUS_FAILED,
-	store.RunCancelled:  reagentv1.Run_STATUS_CANCELLED,
-	store.RunSuperseded: reagentv1.Run_STATUS_SUPERSEDED,
+var runStatusPB = map[string]farosv1.Run_Status{
+	store.RunQueued:     farosv1.Run_STATUS_QUEUED,
+	store.RunRunning:    farosv1.Run_STATUS_RUNNING,
+	store.RunSucceeded:  farosv1.Run_STATUS_SUCCEEDED,
+	store.RunFailed:     farosv1.Run_STATUS_FAILED,
+	store.RunCancelled:  farosv1.Run_STATUS_CANCELLED,
+	store.RunSuperseded: farosv1.Run_STATUS_SUPERSEDED,
 }
 
-var runKindPB = map[string]reagentv1.Run_Kind{
-	store.KindReview:    reagentv1.Run_KIND_REVIEW,
-	store.KindFollowUp:  reagentv1.Run_KIND_FOLLOW_UP,
-	store.KindIteration: reagentv1.Run_KIND_ITERATION,
-	store.KindDigest:    reagentv1.Run_KIND_DIGEST,
+var runKindPB = map[string]farosv1.Run_Kind{
+	store.KindReview:    farosv1.Run_KIND_REVIEW,
+	store.KindFollowUp:  farosv1.Run_KIND_FOLLOW_UP,
+	store.KindIteration: farosv1.Run_KIND_ITERATION,
+	store.KindDigest:    farosv1.Run_KIND_DIGEST,
 }
 
-var runTriggerPB = map[string]reagentv1.Run_Trigger{
-	store.TriggerWebhook:  reagentv1.Run_TRIGGER_WEBHOOK,
-	store.TriggerManual:   reagentv1.Run_TRIGGER_MANUAL,
-	store.TriggerRetry:    reagentv1.Run_TRIGGER_RETRY,
-	store.TriggerComment:  reagentv1.Run_TRIGGER_COMMENT,
-	store.TriggerSchedule: reagentv1.Run_TRIGGER_SCHEDULE,
+var runTriggerPB = map[string]farosv1.Run_Trigger{
+	store.TriggerWebhook:  farosv1.Run_TRIGGER_WEBHOOK,
+	store.TriggerManual:   farosv1.Run_TRIGGER_MANUAL,
+	store.TriggerRetry:    farosv1.Run_TRIGGER_RETRY,
+	store.TriggerComment:  farosv1.Run_TRIGGER_COMMENT,
+	store.TriggerSchedule: farosv1.Run_TRIGGER_SCHEDULE,
 }
 
-func runPB(r *store.Run) *reagentv1.Run {
-	return &reagentv1.Run{
+func runPB(r *store.Run) *farosv1.Run {
+	return &farosv1.Run{
 		Id:                r.ID,
 		RepositoryId:      r.RepositoryID,
 		Repository:        r.Repository,
@@ -642,7 +642,7 @@ func runPB(r *store.Run) *reagentv1.Run {
 	}
 }
 
-func (r *runService) ListRuns(ctx context.Context, req *reagentv1.ListRunsRequest) (*reagentv1.ListRunsResponse, error) {
+func (r *runService) ListRuns(ctx context.Context, req *farosv1.ListRunsRequest) (*farosv1.ListRunsResponse, error) {
 	org, err := r.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -663,14 +663,14 @@ func (r *runService) ListRuns(ctx context.Context, req *reagentv1.ListRunsReques
 	if err != nil {
 		return nil, err
 	}
-	resp := &reagentv1.ListRunsResponse{}
+	resp := &farosv1.ListRunsResponse{}
 	for _, run := range runs {
 		resp.Runs = append(resp.Runs, runPB(run))
 	}
 	return resp, nil
 }
 
-func (r *runService) GetRun(ctx context.Context, req *reagentv1.GetRunRequest) (*reagentv1.Run, error) {
+func (r *runService) GetRun(ctx context.Context, req *farosv1.GetRunRequest) (*farosv1.Run, error) {
 	org, err := r.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -686,7 +686,7 @@ func (r *runService) GetRun(ctx context.Context, req *reagentv1.GetRunRequest) (
 	pb := runPB(run)
 	pb.DigestMessage = digestMessagePB(run.DigestMessage)
 	for _, f := range findings {
-		pb.Findings = append(pb.Findings, &reagentv1.RunFinding{
+		pb.Findings = append(pb.Findings, &farosv1.RunFinding{
 			Path: f.Path, StartLine: f.StartLine, EndLine: f.EndLine, Severity: severityPB(f.Severity),
 			Body: f.Body, Suggestion: f.Suggestion, Inline: f.Inline,
 		})
@@ -694,7 +694,7 @@ func (r *runService) GetRun(ctx context.Context, req *reagentv1.GetRunRequest) (
 	return pb, nil
 }
 
-func (r *runService) ListRunLog(ctx context.Context, req *reagentv1.ListRunLogRequest) (*reagentv1.ListRunLogResponse, error) {
+func (r *runService) ListRunLog(ctx context.Context, req *farosv1.ListRunLogRequest) (*farosv1.ListRunLogResponse, error) {
 	org, err := r.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -708,9 +708,9 @@ func (r *runService) ListRunLog(ctx context.Context, req *reagentv1.ListRunLogRe
 	if err != nil {
 		return nil, err
 	}
-	resp := &reagentv1.ListRunLogResponse{}
+	resp := &farosv1.ListRunLogResponse{}
 	for _, e := range entries {
-		resp.Entries = append(resp.Entries, &reagentv1.RunLogEntry{Seq: e.Seq, Kind: e.Kind, Text: e.Text, CreatedAt: ts(e.CreatedAt)})
+		resp.Entries = append(resp.Entries, &farosv1.RunLogEntry{Seq: e.Seq, Kind: e.Kind, Text: e.Text, CreatedAt: ts(e.CreatedAt)})
 	}
 	return resp, nil
 }
@@ -746,7 +746,7 @@ func (s *Server) loadPullRequest(ctx context.Context, org *store.Org, repository
 // queueFromGitHub reads the pull request's current state and queues a run. A
 // person asked for this review, so a rule that would skip the pull request
 // and its draft state do not stop it; the rest of the configuration applies.
-func (r *runService) queueFromGitHub(ctx context.Context, org *store.Org, repositoryID string, number int32, trigger string, picked []*store.Runner) (*reagentv1.Run, error) {
+func (r *runService) queueFromGitHub(ctx context.Context, org *store.Org, repositoryID string, number int32, trigger string, picked []*store.Runner) (*farosv1.Run, error) {
 	t, pr, err := r.s.loadPullRequest(ctx, org, repositoryID, number)
 	if err != nil {
 		return nil, err
@@ -803,7 +803,7 @@ func (r *runService) pickedRunners(ctx context.Context, org *store.Org, ids []st
 	return picked, nil
 }
 
-func (r *runService) CreateRun(ctx context.Context, req *reagentv1.CreateRunRequest) (*reagentv1.Run, error) {
+func (r *runService) CreateRun(ctx context.Context, req *farosv1.CreateRunRequest) (*farosv1.Run, error) {
 	org, err := r.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -815,7 +815,7 @@ func (r *runService) CreateRun(ctx context.Context, req *reagentv1.CreateRunRequ
 	return r.queueFromGitHub(ctx, org, req.GetRepositoryId(), req.GetPullRequestNumber(), store.TriggerManual, picked)
 }
 
-func (r *runService) RetryRun(ctx context.Context, req *reagentv1.RetryRunRequest) (*reagentv1.Run, error) {
+func (r *runService) RetryRun(ctx context.Context, req *farosv1.RetryRunRequest) (*farosv1.Run, error) {
 	org, err := r.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -867,7 +867,7 @@ func (r *runService) RetryRun(ctx context.Context, req *reagentv1.RetryRunReques
 // prompt and skills the run was queued with. Nothing is read from GitHub
 // again, so what was said in the thread since is not part of it; a new reply
 // there is how to ask about that.
-func (r *runService) rerunFollowUp(ctx context.Context, old *store.Run, picked []*store.Runner) (*reagentv1.Run, error) {
+func (r *runService) rerunFollowUp(ctx context.Context, old *store.Run, picked []*store.Runner) (*farosv1.Run, error) {
 	n := store.NewRun{
 		Kind:            store.KindFollowUp,
 		ThreadCommentID: old.ThreadCommentID,
@@ -920,7 +920,7 @@ func (r *runService) rerunFollowUp(ctx context.Context, old *store.Run, picked [
 	return runPB(run), nil
 }
 
-func (r *runService) CancelRun(ctx context.Context, req *reagentv1.CancelRunRequest) (*reagentv1.Run, error) {
+func (r *runService) CancelRun(ctx context.Context, req *farosv1.CancelRunRequest) (*farosv1.Run, error) {
 	org, err := r.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -937,7 +937,7 @@ func (r *runService) CancelRun(ctx context.Context, req *reagentv1.CancelRunRequ
 		r.s.background(func(ctx context.Context) {
 			if t, err := r.s.store.RepositoryTarget(ctx, run.OrgID, run.RepositoryID); err == nil {
 				r.s.setCheck(ctx, t, run, gh.CheckRun{Status: "completed", Conclusion: "cancelled",
-					Title: "Cancelled", Summary: "The review was cancelled in reagent."})
+					Title: "Cancelled", Summary: "The review was cancelled in faros."})
 			}
 		})
 	}
@@ -945,20 +945,20 @@ func (r *runService) CancelRun(ctx context.Context, req *reagentv1.CancelRunRequ
 	return runPB(run), nil
 }
 
-func (r *runService) DeleteRun(ctx context.Context, req *reagentv1.DeleteRunRequest) (*reagentv1.DeleteRunResponse, error) {
+func (r *runService) DeleteRun(ctx context.Context, req *farosv1.DeleteRunRequest) (*farosv1.DeleteRunResponse, error) {
 	org, err := r.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
 	}
 	// A run that is still going is stopped first, the way Cancel stops it:
 	// the runner must not go on working for a run nobody can see.
-	if _, err := r.CancelRun(ctx, &reagentv1.CancelRunRequest{Org: req.GetOrg(), Id: req.GetId()}); err != nil && status.Code(err) != codes.FailedPrecondition {
+	if _, err := r.CancelRun(ctx, &farosv1.CancelRunRequest{Org: req.GetOrg(), Id: req.GetId()}); err != nil && status.Code(err) != codes.FailedPrecondition {
 		return nil, err
 	}
 	if err := r.s.store.DeleteRun(ctx, org.ID, req.GetId()); err != nil {
 		return nil, err
 	}
-	return &reagentv1.DeleteRunResponse{}, nil
+	return &farosv1.DeleteRunResponse{}, nil
 }
 
 // queueFromWebhook handles a pull request event for a known installation and

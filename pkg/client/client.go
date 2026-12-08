@@ -10,7 +10,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
-	"github.com/railgrid/reagent/pkg/tunnel"
+	"github.com/faros-dev/faros/pkg/tunnel"
 )
 
 type bearer struct{ token string }

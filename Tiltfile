@@ -4,7 +4,7 @@
 # The Go binary is compiled on the host and synced into the running container,
 # so a code change takes a few seconds.
 
-allow_k8s_contexts('kind-reagent')
+allow_k8s_contexts('kind-faros')
 load('ext://restart_process', 'docker_build_with_restart')
 
 # Web UI, embedded into the binary.
@@ -26,19 +26,19 @@ local_resource(
 
 local_resource(
     'compile',
-    cmd='CGO_ENABLED=0 GOOS=linux go build -o build/reagent ./cmd/reagent',
+    cmd='CGO_ENABLED=0 GOOS=linux go build -o build/faros ./cmd/faros',
     deps=['cmd', 'pkg', 'api/gen', 'api/openapi', 'ui/dist', 'ui/embed.go', 'go.mod', 'go.sum'],
     resource_deps=['ui-build'],
     labels=['build'],
 )
 
 docker_build_with_restart(
-    'reagent',
+    'faros',
     '.',
     dockerfile='hack/Dockerfile.dev',
-    entrypoint=['/app/reagent', 'server'],
-    only=['build/reagent'],
-    live_update=[sync('build/reagent', '/app/reagent')],
+    entrypoint=['/app/faros', 'server'],
+    only=['build/faros'],
+    live_update=[sync('build/faros', '/app/faros')],
 )
 
 # GitHub cannot reach localhost. `make dev-webhook-relay` creates a public
@@ -51,24 +51,24 @@ if webhook_url:
     local_resource(
         'webhook-relay',
         serve_cmd='npx --yes smee-client --url ' + webhook_url + ' --target http://localhost:8080/webhooks/github',
-        resource_deps=['reagent'],
-        labels=['reagent'],
+        resource_deps=['faros'],
+        labels=['faros'],
     )
 
-k8s_yaml(helm('deploy/chart', name='reagent', values=['deploy/chart/values-dev.yaml'], set=helm_set))
+k8s_yaml(helm('deploy/chart', name='faros', values=['deploy/chart/values-dev.yaml'], set=helm_set))
 
 k8s_resource(
-    'reagent-postgres',
+    'faros-postgres',
     port_forwards=['5434:5432'],
-    labels=['reagent'],
+    labels=['faros'],
 )
 k8s_resource(
-    'reagent',
+    'faros',
     # 5556 is the Dex sidecar; the browser must reach it at the issuer URL.
     port_forwards=['8080:8080', '5556:5556'],
-    resource_deps=['reagent-postgres', 'compile'],
+    resource_deps=['faros-postgres', 'compile'],
     links=[link('http://localhost:8080', 'UI'), link('http://localhost:8080/swagger', 'Swagger')],
-    labels=['reagent'],
+    labels=['faros'],
 )
 
 # A runner on this machine, registered against the dev instance through the
@@ -77,8 +77,8 @@ local_resource(
     'dev-runner',
     serve_cmd='hack/dev-runner.sh',
     deps=['pkg/runner', 'pkg/tunnel', 'hack/dev-runner.sh'],
-    resource_deps=['reagent'],
-    labels=['reagent'],
+    resource_deps=['faros'],
+    labels=['faros'],
 )
 
 # A cluster agent in the same kind cluster: reviews run in pods instead of on
@@ -88,8 +88,8 @@ local_resource(
 local_resource(
     'cluster-agent',
     cmd='hack/dev-agent.sh',
-    resource_deps=['reagent'],
-    labels=['reagent'],
+    resource_deps=['faros'],
+    labels=['faros'],
     auto_init=False,
     trigger_mode=TRIGGER_MODE_MANUAL,
 )
@@ -101,6 +101,6 @@ local_resource(
     serve_cmd='cd ui && npm run dev',
     links=[link('http://localhost:5173', 'UI (hot reload)')],
     resource_deps=['ui-build'],
-    labels=['reagent'],
+    labels=['faros'],
     auto_init=False,
 )

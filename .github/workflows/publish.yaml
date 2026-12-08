@@ -2,11 +2,11 @@
 # binaries when a version tag is pushed. Pull requests are tested by Prow (.prow.yaml), not
 # here: this workflow only publishes a commit that was tagged as a release.
 #
-#   v1.2.3:  ghcr.io/railgrid/reagent:v1.2.3          server and cluster agent
-#            ghcr.io/railgrid/reagent-runner:v1.2.3   what a review pod runs
-#            oci://ghcr.io/railgrid/charts/reagent        1.2.3
-#            oci://ghcr.io/railgrid/charts/reagent-agent  1.2.3
-#            GitHub release v1.2.3                    reagent_<os>_<arch>.tar.gz
+#   v1.2.3:  ghcr.io/faros-dev/faros:v1.2.3          server and cluster agent
+#            ghcr.io/faros-dev/faros-runner:v1.2.3   what a review pod runs
+#            oci://ghcr.io/faros-dev/charts/faros        1.2.3
+#            oci://ghcr.io/faros-dev/charts/faros-agent  1.2.3
+#            GitHub release v1.2.3                    faros_<os>_<arch>.tar.gz
 #
 # Each chart's appVersion is the image tag of the same build, and both charts
 # default their image tags to it, so a published chart installs the images it
@@ -28,9 +28,9 @@ permissions:
   packages: write
 
 env:
-  IMAGE: ghcr.io/railgrid/reagent
-  RUNNER_IMAGE: ghcr.io/railgrid/reagent-runner
-  CHART_REGISTRY: oci://ghcr.io/railgrid/charts
+  IMAGE: ghcr.io/faros-dev/faros
+  RUNNER_IMAGE: ghcr.io/faros-dev/faros-runner
+  CHART_REGISTRY: oci://ghcr.io/faros-dev/charts
 
 jobs:
   publish:

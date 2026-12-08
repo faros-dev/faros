@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
 )
 
 // fakeSandboxTools puts the sandbox's programs on PATH, for machines that do
@@ -64,7 +64,7 @@ func TestDeepDiveRunsTheHarnessSandboxed(t *testing.T) {
 	work := filepath.Join(state, "work")
 	svc := &service{workDir: work, allowLocalClone: true}
 	stream := &fakeStream{ctx: context.Background()}
-	if err := svc.Execute(&reagentv1.JobAssignment{
+	if err := svc.Execute(&farosv1.JobAssignment{
 		RunId: "run-1", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: "Review this change.", DeepDive: true,
 	}, stream); err != nil {
 		t.Fatalf("Execute: %v", err)
@@ -168,10 +168,10 @@ func TestSandboxEnvironment(t *testing.T) {
 
 // TestDeepDiveLive runs a real deep dive with the Claude Code CLI on a small
 // Go module whose change breaks a test. It uses the model account configured
-// on this machine: REAGENT_LIVE_HARNESS=1 go test ./pkg/runner -run DeepDiveLive -v
+// on this machine: FAROS_LIVE_HARNESS=1 go test ./pkg/runner -run DeepDiveLive -v
 func TestDeepDiveLive(t *testing.T) {
-	if os.Getenv("REAGENT_LIVE_HARNESS") != "1" {
-		t.Skip("set REAGENT_LIVE_HARNESS=1 to run against the real Claude Code CLI")
+	if os.Getenv("FAROS_LIVE_HARNESS") != "1" {
+		t.Skip("set FAROS_LIVE_HARNESS=1 to run against the real Claude Code CLI")
 	}
 	origin := t.TempDir()
 	git := func(args ...string) string {
@@ -209,7 +209,7 @@ func TestDeepDiveLive(t *testing.T) {
 	stream := &fakeStream{ctx: context.Background()}
 	prompt := "Review the pull request checked out here: \"git diff " + base + "...HEAD\". " +
 		`Answer with a JSON object and nothing else: {"summary": "...", "findings": [{"path": "...", "start_line": 1, "end_line": 1, "severity": "info|warning|error", "body": "...", "suggestion": ""}]}`
-	if err := svc.Execute(&reagentv1.JobAssignment{RunId: "live", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: prompt, DeepDive: true}, stream); err != nil {
+	if err := svc.Execute(&farosv1.JobAssignment{RunId: "live", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: prompt, DeepDive: true}, stream); err != nil {
 		t.Fatal(err)
 	}
 	ranTests := false

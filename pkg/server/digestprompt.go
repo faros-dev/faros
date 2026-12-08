@@ -8,8 +8,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	"github.com/railgrid/reagent/pkg/store"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 // Bounds on what the harness writes for a digest.
@@ -72,7 +72,7 @@ type digestLine struct {
 // validateDigestAnswer keeps the lines of an answer that name an event the
 // harness was given, once each, with text, bounded. It returns how many
 // lines were dropped.
-func validateDigestAnswer(events []digestEvent, answer *reagentv1.DigestAnswer) (lines []digestLine, note string, dropped int) {
+func validateDigestAnswer(events []digestEvent, answer *farosv1.DigestAnswer) (lines []digestLine, note string, dropped int) {
 	byKey := map[string]digestEvent{}
 	for _, e := range events {
 		byKey[e.Key] = e
@@ -180,7 +180,7 @@ func renderDigestMessage(lines []digestLine, note string) ([]byte, error) {
 
 // digestMessagePB reads a run's kept message for the API; nil when the run
 // has none.
-func digestMessagePB(data []byte) *reagentv1.DigestMessage {
+func digestMessagePB(data []byte) *farosv1.DigestMessage {
 	if len(data) == 0 {
 		return nil
 	}
@@ -188,9 +188,9 @@ func digestMessagePB(data []byte) *reagentv1.DigestMessage {
 	if err := json.Unmarshal(data, &m); err != nil {
 		return nil
 	}
-	pb := &reagentv1.DigestMessage{Note: m.Note}
+	pb := &farosv1.DigestMessage{Note: m.Note}
 	for _, l := range m.Lines {
-		pb.Lines = append(pb.Lines, &reagentv1.DigestMessageLine{
+		pb.Lines = append(pb.Lines, &farosv1.DigestMessageLine{
 			Key: l.Key, Kind: l.Kind, Repository: l.Repository, Number: int32(l.Number), Issue: l.Issue, Title: l.Title,
 			Url: l.URL, Text: l.Text, Repeat: l.Repeat,
 		})

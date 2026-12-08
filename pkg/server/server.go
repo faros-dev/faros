@@ -1,4 +1,4 @@
-// Package server is the reagent control plane: gRPC API, REST gateway, web UI,
+// Package server is the faros control plane: gRPC API, REST gateway, web UI,
 // sign-in endpoints and the runner tunnel endpoint, all on one port.
 package server
 
@@ -22,12 +22,12 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	"github.com/railgrid/reagent/api/openapi"
-	"github.com/railgrid/reagent/pkg/secrets"
-	"github.com/railgrid/reagent/pkg/store"
-	"github.com/railgrid/reagent/pkg/tunnel"
-	"github.com/railgrid/reagent/ui"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	"github.com/faros-dev/faros/api/openapi"
+	"github.com/faros-dev/faros/pkg/secrets"
+	"github.com/faros-dev/faros/pkg/store"
+	"github.com/faros-dev/faros/pkg/tunnel"
+	"github.com/faros-dev/faros/ui"
 )
 
 // Config is everything the server needs to start.
@@ -63,8 +63,8 @@ type Config struct {
 	// <ExternalURL>/webhooks/github; set it when webhooks arrive through a
 	// relay or a different public address.
 	WebhookURL string
-	// DownloadsDir holds the reagent binaries the server hands out for
-	// installing runners: reagent_<os>_<arch>.tar.gz and checksums.txt. Empty
+	// DownloadsDir holds the faros binaries the server hands out for
+	// installing runners: faros_<os>_<arch>.tar.gz and checksums.txt. Empty
 	// means the server has none and /install.sh says so.
 	DownloadsDir string
 	// WebhookAllowPrivate lets digests be sent to http URLs and to private or
@@ -74,7 +74,7 @@ type Config struct {
 
 func (c *Config) validate() error {
 	if c.DatabaseURL == "" {
-		return errors.New("a database URL is required (--database-url or REAGENT_DATABASE_URL)")
+		return errors.New("a database URL is required (--database-url or FAROS_DATABASE_URL)")
 	}
 	u, err := url.Parse(c.ExternalURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
@@ -205,14 +205,14 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 		grpc.ChainUnaryInterceptor(s.unaryInterceptor),
 		grpc.ChainStreamInterceptor(s.streamInterceptor),
 	)
-	reagentv1.RegisterAuthServiceServer(grpcSrv, &authService{s: s})
-	reagentv1.RegisterOrgServiceServer(grpcSrv, &orgService{s: s})
-	reagentv1.RegisterHarnessProviderServiceServer(grpcSrv, &providerService{s: s})
-	reagentv1.RegisterCodeProviderServiceServer(grpcSrv, &codeProviderService{s: s})
-	reagentv1.RegisterRunServiceServer(grpcSrv, &runService{s: s})
-	reagentv1.RegisterConfigServiceServer(grpcSrv, &configService{s: s})
-	reagentv1.RegisterDigestServiceServer(grpcSrv, &digestService{s: s})
-	reagentv1.RegisterRunnerRegistrationServiceServer(grpcSrv, &registrationService{s: s})
+	farosv1.RegisterAuthServiceServer(grpcSrv, &authService{s: s})
+	farosv1.RegisterOrgServiceServer(grpcSrv, &orgService{s: s})
+	farosv1.RegisterHarnessProviderServiceServer(grpcSrv, &providerService{s: s})
+	farosv1.RegisterCodeProviderServiceServer(grpcSrv, &codeProviderService{s: s})
+	farosv1.RegisterRunServiceServer(grpcSrv, &runService{s: s})
+	farosv1.RegisterConfigServiceServer(grpcSrv, &configService{s: s})
+	farosv1.RegisterDigestServiceServer(grpcSrv, &digestService{s: s})
+	farosv1.RegisterRunnerRegistrationServiceServer(grpcSrv, &registrationService{s: s})
 
 	inproc := bufconn.Listen(1 << 20)
 	go grpcSrv.Serve(inproc) //nolint:errcheck
@@ -243,13 +243,13 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 		}),
 	)
 	for _, register := range []func(context.Context, *runtime.ServeMux, *grpc.ClientConn) error{
-		reagentv1.RegisterAuthServiceHandler,
-		reagentv1.RegisterOrgServiceHandler,
-		reagentv1.RegisterHarnessProviderServiceHandler,
-		reagentv1.RegisterCodeProviderServiceHandler,
-		reagentv1.RegisterRunServiceHandler,
-		reagentv1.RegisterConfigServiceHandler,
-		reagentv1.RegisterDigestServiceHandler,
+		farosv1.RegisterAuthServiceHandler,
+		farosv1.RegisterOrgServiceHandler,
+		farosv1.RegisterHarnessProviderServiceHandler,
+		farosv1.RegisterCodeProviderServiceHandler,
+		farosv1.RegisterRunServiceHandler,
+		farosv1.RegisterConfigServiceHandler,
+		farosv1.RegisterDigestServiceHandler,
 	} {
 		if err := register(ctx, gw, gwConn); err != nil {
 			return err
@@ -319,7 +319,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- httpSrv.ListenAndServe() }()
-	log.Info("reagent server started", "listen", cfg.Listen, "external_url", cfg.ExternalURL)
+	log.Info("faros server started", "listen", cfg.Listen, "external_url", cfg.ExternalURL)
 
 	select {
 	case err := <-errCh:
@@ -363,7 +363,7 @@ const swaggerUIPage = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>reagent API</title>
+<title>faros API</title>
 <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui.css">
 </head>
 <body>

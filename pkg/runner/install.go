@@ -22,13 +22,13 @@ import (
 // system: reviews run the user's coding harness with the login kept in their
 // home directory, and nothing here needs root.
 const (
-	launchdLabel = "ai.railgrid.reagent.runner"
-	systemdUnit  = "reagent-runner.service"
+	launchdLabel = "sh.faros.runner"
+	systemdUnit  = "faros-runner.service"
 )
 
 // ServiceSpec is what the installed service runs.
 type ServiceSpec struct {
-	// Executable is the absolute path of the reagent binary.
+	// Executable is the absolute path of the faros binary.
 	Executable string
 	// StateDir is the absolute path of the registered runner's state.
 	StateDir string
@@ -102,7 +102,7 @@ func InstallService(ctx context.Context, spec ServiceSpec) (*Installed, error) {
 	case "linux":
 		return installSystemd(ctx, spec)
 	}
-	return nil, fmt.Errorf("installing a service is not supported on %s; run `reagent runner start` under a supervisor of your choice", runtime.GOOS)
+	return nil, fmt.Errorf("installing a service is not supported on %s; run `faros runner start` under a supervisor of your choice", runtime.GOOS)
 }
 
 // UninstallService stops and removes the service. It reports whether one was
@@ -119,7 +119,7 @@ func UninstallService(ctx context.Context) (bool, error) {
 	case "linux":
 		file = systemdPath(home)
 	default:
-		return false, fmt.Errorf("no service is installed by reagent on %s", runtime.GOOS)
+		return false, fmt.Errorf("no service is installed by faros on %s", runtime.GOOS)
 	}
 	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -214,7 +214,7 @@ func launchdPath(home string) string {
 }
 
 func launchdLogPath(home string) string {
-	return filepath.Join(home, "Library", "Logs", "reagent-runner.log")
+	return filepath.Join(home, "Library", "Logs", "faros-runner.log")
 }
 
 // launchdTarget is the domain of the user's login session.
@@ -356,8 +356,8 @@ func systemdUnitFile(spec ServiceSpec) string {
 		args += " " + systemdQuote(a)
 	}
 	return `[Unit]
-Description=reagent runner
-Documentation=https://github.com/railgrid/reagent
+Description=faros runner
+Documentation=https://github.com/faros-dev/faros
 After=network-online.target
 Wants=network-online.target
 
@@ -375,7 +375,7 @@ WantedBy=default.target
 
 func installSystemd(ctx context.Context, spec ServiceSpec) (*Installed, error) {
 	if _, err := exec.LookPath("systemctl"); err != nil {
-		return nil, errors.New("systemctl was not found: this machine does not use systemd; run `reagent runner start` under a supervisor of your choice")
+		return nil, errors.New("systemctl was not found: this machine does not use systemd; run `faros runner start` under a supervisor of your choice")
 	}
 	file := systemdPath(spec.Home)
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
@@ -472,7 +472,7 @@ func ReadInstalledService() (*InstalledService, error) {
 	}
 	argv := parse(string(data))
 	if len(argv) == 0 {
-		return nil, fmt.Errorf("%s does not say what it runs; remove it with `reagent runner uninstall` and install again", file)
+		return nil, fmt.Errorf("%s does not say what it runs; remove it with `faros runner uninstall` and install again", file)
 	}
 	svc := &InstalledService{Manager: manager, Executable: argv[0]}
 	for i := 1; i+1 < len(argv); i++ {

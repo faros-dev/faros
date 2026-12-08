@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/railgrid/reagent/pkg/store"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 // A rule's credential stays with the run. Otherwise the credential of the

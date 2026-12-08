@@ -18,21 +18,21 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/railgrid/reagent/pkg/secrets"
-	"github.com/railgrid/reagent/pkg/store"
+	"github.com/faros-dev/faros/pkg/secrets"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 // testServer returns a Server on a fresh, migrated database, without its HTTP
 // side. Like the store's tests it needs a real Postgres: run with
-// `make test-db`, or set REAGENT_TEST_DATABASE_URL.
+// `make test-db`, or set FAROS_TEST_DATABASE_URL.
 func testServer(t *testing.T) *Server {
 	t.Helper()
-	admin := os.Getenv("REAGENT_TEST_DATABASE_URL")
+	admin := os.Getenv("FAROS_TEST_DATABASE_URL")
 	if admin == "" {
-		t.Skip("REAGENT_TEST_DATABASE_URL is not set; run `make test-db`")
+		t.Skip("FAROS_TEST_DATABASE_URL is not set; run `make test-db`")
 	}
 	ctx := store.AsSystem(context.Background())
-	name := fmt.Sprintf("reagent_server_test_%d", time.Now().UnixNano())
+	name := fmt.Sprintf("faros_server_test_%d", time.Now().UnixNano())
 	conn, err := pgx.Connect(ctx, admin)
 	if err != nil {
 		t.Fatalf("connect to test server: %v", err)

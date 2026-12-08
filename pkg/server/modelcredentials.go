@@ -10,8 +10,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	"github.com/railgrid/reagent/pkg/store"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 const (
@@ -23,21 +23,21 @@ var modelNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$`
 
 func modelSecretLabel(id string) string { return "model_credential/" + id + "/secret" }
 
-var authSchemePB = map[string]reagentv1.ModelCredential_AuthScheme{
-	store.AuthAPIKey:     reagentv1.ModelCredential_AUTH_SCHEME_API_KEY,
-	store.AuthBearer:     reagentv1.ModelCredential_AUTH_SCHEME_BEARER,
-	store.AuthOAuthToken: reagentv1.ModelCredential_AUTH_SCHEME_OAUTH_TOKEN,
+var authSchemePB = map[string]farosv1.ModelCredential_AuthScheme{
+	store.AuthAPIKey:     farosv1.ModelCredential_AUTH_SCHEME_API_KEY,
+	store.AuthBearer:     farosv1.ModelCredential_AUTH_SCHEME_BEARER,
+	store.AuthOAuthToken: farosv1.ModelCredential_AUTH_SCHEME_OAUTH_TOKEN,
 }
 
 // authSchemeFromPB also checks the scheme against the endpoint: a subscription
 // token signs in to Anthropic itself, so it cannot be paired with a gateway.
-func authSchemeFromPB(a reagentv1.ModelCredential_AuthScheme, baseURL string) (string, error) {
+func authSchemeFromPB(a farosv1.ModelCredential_AuthScheme, baseURL string) (string, error) {
 	switch a {
-	case reagentv1.ModelCredential_AUTH_SCHEME_API_KEY, reagentv1.ModelCredential_AUTH_SCHEME_UNSPECIFIED:
+	case farosv1.ModelCredential_AUTH_SCHEME_API_KEY, farosv1.ModelCredential_AUTH_SCHEME_UNSPECIFIED:
 		return store.AuthAPIKey, nil
-	case reagentv1.ModelCredential_AUTH_SCHEME_BEARER:
+	case farosv1.ModelCredential_AUTH_SCHEME_BEARER:
 		return store.AuthBearer, nil
-	case reagentv1.ModelCredential_AUTH_SCHEME_OAUTH_TOKEN:
+	case farosv1.ModelCredential_AUTH_SCHEME_OAUTH_TOKEN:
 		if baseURL != "" {
 			return "", status.Error(codes.InvalidArgument, "a Claude subscription token works only with the Anthropic API: leave the base URL empty")
 		}
@@ -47,11 +47,11 @@ func authSchemeFromPB(a reagentv1.ModelCredential_AuthScheme, baseURL string) (s
 }
 
 // modelCredentialPB never includes the secret: there is no field for it.
-func modelCredentialPB(c *store.ModelCredential) *reagentv1.ModelCredential {
-	return &reagentv1.ModelCredential{
+func modelCredentialPB(c *store.ModelCredential) *farosv1.ModelCredential {
+	return &farosv1.ModelCredential{
 		Id:          c.ID,
 		Name:        c.Name,
-		Kind:        reagentv1.ModelCredential_KIND_ANTHROPIC,
+		Kind:        farosv1.ModelCredential_KIND_ANTHROPIC,
 		BaseUrl:     c.BaseURL,
 		AuthScheme:  authSchemePB[c.AuthScheme],
 		Model:       c.Model,
@@ -103,7 +103,7 @@ func (p *providerService) requireBox() error {
 	return nil
 }
 
-func (p *providerService) ListModelCredentials(ctx context.Context, req *reagentv1.ListModelCredentialsRequest) (*reagentv1.ListModelCredentialsResponse, error) {
+func (p *providerService) ListModelCredentials(ctx context.Context, req *farosv1.ListModelCredentialsRequest) (*farosv1.ListModelCredentialsResponse, error) {
 	org, err := p.s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
 		return nil, err
@@ -112,14 +112,14 @@ func (p *providerService) ListModelCredentials(ctx context.Context, req *reagent
 	if err != nil {
 		return nil, err
 	}
-	resp := &reagentv1.ListModelCredentialsResponse{}
+	resp := &farosv1.ListModelCredentialsResponse{}
 	for _, c := range creds {
 		resp.Credentials = append(resp.Credentials, modelCredentialPB(c))
 	}
 	return resp, nil
 }
 
-func (p *providerService) CreateModelCredential(ctx context.Context, req *reagentv1.CreateModelCredentialRequest) (*reagentv1.ModelCredential, error) {
+func (p *providerService) CreateModelCredential(ctx context.Context, req *farosv1.CreateModelCredentialRequest) (*farosv1.ModelCredential, error) {
 	org, err := p.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -127,7 +127,7 @@ func (p *providerService) CreateModelCredential(ctx context.Context, req *reagen
 	if err := p.requireBox(); err != nil {
 		return nil, err
 	}
-	if k := req.GetKind(); k != reagentv1.ModelCredential_KIND_ANTHROPIC && k != reagentv1.ModelCredential_KIND_UNSPECIFIED {
+	if k := req.GetKind(); k != farosv1.ModelCredential_KIND_ANTHROPIC && k != farosv1.ModelCredential_KIND_UNSPECIFIED {
 		return nil, status.Error(codes.InvalidArgument, "kind must be KIND_ANTHROPIC")
 	}
 	name, baseURL, model, err := validModelEndpoint(req.GetName(), req.GetBaseUrl(), req.GetModel())
@@ -161,7 +161,7 @@ func (p *providerService) CreateModelCredential(ctx context.Context, req *reagen
 	return modelCredentialPB(c), nil
 }
 
-func (p *providerService) UpdateModelCredential(ctx context.Context, req *reagentv1.UpdateModelCredentialRequest) (*reagentv1.ModelCredential, error) {
+func (p *providerService) UpdateModelCredential(ctx context.Context, req *farosv1.UpdateModelCredentialRequest) (*farosv1.ModelCredential, error) {
 	org, err := p.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -206,7 +206,7 @@ func (p *providerService) UpdateModelCredential(ctx context.Context, req *reagen
 	return modelCredentialPB(c), nil
 }
 
-func (p *providerService) DeleteModelCredential(ctx context.Context, req *reagentv1.DeleteModelCredentialRequest) (*reagentv1.DeleteModelCredentialResponse, error) {
+func (p *providerService) DeleteModelCredential(ctx context.Context, req *farosv1.DeleteModelCredentialRequest) (*farosv1.DeleteModelCredentialResponse, error) {
 	org, err := p.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -214,7 +214,7 @@ func (p *providerService) DeleteModelCredential(ctx context.Context, req *reagen
 	if err := p.s.store.DeleteModelCredential(ctx, org.ID, req.GetId()); err != nil {
 		return nil, err
 	}
-	return &reagentv1.DeleteModelCredentialResponse{}, nil
+	return &farosv1.DeleteModelCredentialResponse{}, nil
 }
 
 // modelAccess opens a run's model credential for handing to the runner. It
@@ -255,7 +255,7 @@ func (s *Server) runnerCredential(ctx context.Context, run *store.Run, runner *s
 	return nil
 }
 
-func (s *Server) modelAccess(ctx context.Context, run *store.Run) (*reagentv1.ModelAccess, error) {
+func (s *Server) modelAccess(ctx context.Context, run *store.Run) (*farosv1.ModelAccess, error) {
 	if run.ModelCredentialID == nil {
 		if run.ModelCredentialName != "" {
 			// Falling back to whatever the runner is logged in to would run
@@ -278,7 +278,7 @@ func (s *Server) modelAccess(ctx context.Context, run *store.Run) (*reagentv1.Mo
 	if err := s.store.ModelCredentialUsed(ctx, c.ID); err != nil {
 		s.log.Warn("could not record model credential use", "error", err)
 	}
-	return &reagentv1.ModelAccess{
+	return &farosv1.ModelAccess{
 		Kind: c.Kind, BaseUrl: c.BaseURL, Secret: string(secret), AuthScheme: c.AuthScheme, Model: c.Model,
 	}, nil
 }

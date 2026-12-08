@@ -26,18 +26,18 @@ func get(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {
 func TestDownloads(t *testing.T) {
 	dir := t.TempDir()
 	for name, content := range map[string]string{
-		"reagent_linux_amd64.tar.gz": "archive",
-		checksumsFile:                "abc  reagent_linux_amd64.tar.gz\n",
-		"secret.txt":                 "not for handing out",
+		"faros_linux_amd64.tar.gz": "archive",
+		checksumsFile:              "abc  faros_linux_amd64.tar.gz\n",
+		"secret.txt":               "not for handing out",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	s := &Server{cfg: Config{ExternalURL: "https://reagent.example.com/", DownloadsDir: dir}}
+	s := &Server{cfg: Config{ExternalURL: "https://faros.example.com/", DownloadsDir: dir}}
 	mux := downloadsMux(s)
 
-	if got := s.cliInstallCommand(); got != "curl -fsSL https://reagent.example.com/install.sh | sh" {
+	if got := s.cliInstallCommand(); got != "curl -fsSL https://faros.example.com/install.sh | sh" {
 		t.Errorf("install command = %q", got)
 	}
 
@@ -49,24 +49,24 @@ func TestDownloads(t *testing.T) {
 	if strings.Contains(script, "@@") {
 		t.Error("install.sh still has placeholders")
 	}
-	if !strings.Contains(script, `SERVER="https://reagent.example.com"`) {
+	if !strings.Contains(script, `SERVER="https://faros.example.com"`) {
 		t.Error("install.sh does not name the server without its trailing slash")
 	}
 
 	for path, want := range map[string]int{
-		"/download/reagent_linux_amd64.tar.gz":   http.StatusOK,
-		"/download/checksums.txt":                http.StatusOK,
-		"/download/reagent_darwin_arm64.tar.gz":  http.StatusNotFound, // not in the directory
-		"/download/secret.txt":                   http.StatusNotFound, // there, but not a download
-		"/download/reagent_windows_amd64.tar.gz": http.StatusNotFound,
-		"/download/":                             http.StatusNotFound,
-		"/download/sub/checksums.txt":            http.StatusNotFound,
+		"/download/faros_linux_amd64.tar.gz":   http.StatusOK,
+		"/download/checksums.txt":              http.StatusOK,
+		"/download/faros_darwin_arm64.tar.gz":  http.StatusNotFound, // not in the directory
+		"/download/secret.txt":                 http.StatusNotFound, // there, but not a download
+		"/download/faros_windows_amd64.tar.gz": http.StatusNotFound,
+		"/download/":                           http.StatusNotFound,
+		"/download/sub/checksums.txt":          http.StatusNotFound,
 	} {
 		if rec := get(t, mux, path); rec.Code != want {
 			t.Errorf("GET %s = %d, want %d", path, rec.Code, want)
 		}
 	}
-	if body := get(t, mux, "/download/reagent_linux_amd64.tar.gz").Body.String(); body != "archive" {
+	if body := get(t, mux, "/download/faros_linux_amd64.tar.gz").Body.String(); body != "archive" {
 		t.Errorf("archive body = %q", body)
 	}
 }

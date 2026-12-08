@@ -1,15 +1,23 @@
-# reagent
+# faros
 
 A code review bot where the reviewer is your own coding harness (Claude Code,
 Codex, OpenCode) running against a real checkout of the pull request, on your
 own model. See [DESIGN.md](DESIGN.md) for the design and what is built so far.
+
+Faros was called reagent until December 2026. Coming from it: the binary,
+CLI and environment variables are now `faros` and `FAROS_*`, the images and
+charts are under `ghcr.io/faros-dev`, and a runner keeps its state in a new
+directory, so each runner is created again and installed with
+`faros runner install`. A repository's `.reagent/review.md` is still read when
+it has no `.faros/review.md`, and the database keeps its names, so an existing
+database works unchanged.
 
 ## Run it as a single binary
 
 Needs Go, Node and a Postgres database.
 
 ```sh
-make build            # builds the UI and bin/reagent
+make build            # builds the UI and bin/faros
 make dev-postgres     # Postgres in Docker on 127.0.0.1:5433
 make dev-server       # server with the development login on http://localhost:8080
 ```
@@ -18,7 +26,7 @@ Open http://localhost:8080, sign in with any name, create a runner, and run the
 command the UI shows:
 
 ```sh
-bin/reagent runner start --server http://localhost:8080 --token rgr_...
+bin/faros runner start --server http://localhost:8080 --token rgr_...
 ```
 
 A new organization opens on **Get started**, which walks through the four
@@ -28,7 +36,7 @@ checks each one off as it is done.
 To keep a runner going without a terminal, install it as a service instead:
 
 ```sh
-bin/reagent runner install --server http://localhost:8080 --token rgr_...
+bin/faros runner install --server http://localhost:8080 --token rgr_...
 ```
 
 This registers the runner and installs a service of the current user that
@@ -37,25 +45,25 @@ needed. The service runs the binary from where it is and with the `PATH` of
 the shell you ran the command in, so it finds the same `claude` and `git`;
 environment variables such as `ANTHROPIC_API_KEY` are not carried over, so
 use the harness's own login or a model credential. The command prints where
-the log is. `bin/reagent runner uninstall` removes the service and leaves the
+the log is. `bin/faros runner uninstall` removes the service and leaves the
 runner registered.
 
 A machine that only runs reviews does not need this repository. A server
-started from the published image hands out the `reagent` binary itself, for
+started from the published image hands out the `faros` binary itself, for
 Linux and macOS on amd64 and arm64, and the UI shows the command next to the
 runner's token:
 
 ```sh
-curl -fsSL https://reagent.example.com/install.sh | sh
+curl -fsSL https://faros.example.com/install.sh | sh
 ```
 
 It downloads the binary of the server's own version from the server, checks
 it against the server's checksum and puts it in `~/.local/bin` (or
-`REAGENT_INSTALL_DIR`), without root. Run it again to upgrade. A server built
+`FAROS_INSTALL_DIR`), without root. Run it again to upgrade. A server built
 from source has no binaries to hand out unless you build them with
 `make downloads` and start it with `--downloads-dir build/downloads`.
 
-When a runner shows as offline, `bin/reagent runner status` on its machine
+When a runner shows as offline, `bin/faros runner status` on its machine
 says whether it is registered, whether the service is running and what the
 end of its log means. The Runners page lists the same checks by hand.
 
@@ -68,7 +76,7 @@ session mode, not transaction mode.
 
 The development login (`--dev`) accepts any name without a password. For real
 use, configure sign-in through GitHub or any OpenID Connect issuer (Dex,
-Keycloak, Okta); `bin/reagent server --help` lists every flag and its
+Keycloak, Okta); `bin/faros server --help` lists every flag and its
 environment variable. The OIDC redirect URI to register is
 `<external-url>/auth/oidc/callback`, and the GitHub one is
 `<external-url>/auth/github/callback`.
@@ -80,9 +88,9 @@ own instead of on a machine. Create a runner in the UI, copy the "Install as a
 cluster agent" command it shows, and run it against your cluster:
 
 ```sh
-helm upgrade --install reagent-agent deploy/agent-chart \
-  --namespace reagent-agent --create-namespace \
-  --set server=https://your-reagent-server \
+helm upgrade --install faros-agent deploy/agent-chart \
+  --namespace faros-agent --create-namespace \
+  --set server=https://your-faros-server \
   --set registrationToken=rgr_...
 ```
 
@@ -101,7 +109,7 @@ Needs Docker, kind, Tilt, Helm, Go, Node and jq.
 make tilt-up
 ```
 
-This creates a kind cluster named `reagent` with its own kubeconfig in
+This creates a kind cluster named `faros` with its own kubeconfig in
 `.tilt-dev/` (your current kube context is not changed), deploys the Helm chart
 with an in-cluster Postgres, forwards the server to http://localhost:8080 and
 starts a runner on your machine. Sign in with "Dex (test users)" as
@@ -191,11 +199,11 @@ the tests.
 
 ### Upgrade a runner
 
-The Runners page marks a runner whose reagent is older than the server's and
+The Runners page marks a runner whose faros is older than the server's and
 shows the command for it. On the runner's machine:
 
 ```sh
-curl -fsSL https://reagent.example.com/install.sh | sh && ~/.local/bin/reagent runner restart
+curl -fsSL https://faros.example.com/install.sh | sh && ~/.local/bin/faros runner restart
 ```
 
 `runner restart` points the service installed by `runner install` (launchd on
@@ -231,7 +239,7 @@ connecting an app; it seals the app's private key in the database.
   the format of its answer are fixed and cannot be changed from a prompt.
 - **Skills** are reference files (coding standards, checklists) the reviewer
   can read during a review. Attach them to rules.
-- A repository can add its own instructions in `.reagent/review.md` on its
+- A repository can add its own instructions in `.faros/review.md` on its
   default branch. They are read from the base branch, never from the pull
   request.
 
@@ -251,7 +259,7 @@ decides and the exact prompt, without starting a review.
 ### Review repositories where you cannot install an app
 
 A GitHub App reviews only where someone installed it. For other repositories,
-such as an open source project you contribute to, reagent can review as an
+such as an open source project you contribute to, faros can review as an
 ordinary GitHub account instead:
 
 1. On **GitHub Apps** choose **Connect a GitHub account** and paste a personal
@@ -276,7 +284,7 @@ since only apps can set one.
 Comments are read once a minute unless the account's **Edit** form says
 otherwise. Each repository with new comments costs one or two requests per check
 against the token's rate limit, which the account shares with everything else
-that uses it. When GitHub rate limits the token, reagent waits until the limit
+that uses it. When GitHub rate limits the token, faros waits until the limit
 lifts and then checks half as often, each time it happens. The account's card
 says so and offers the interval it arrived at as the new setting.
 
@@ -305,7 +313,7 @@ Reply to a comment the reviewer left on a line, in that comment's thread,
 mentioning the reviewer:
 
 ```
-@reagent-dev load() never returns nil, see its doc comment. Is this still a problem?
+@faros-dev load() never returns nil, see its doc comment. Is this still a problem?
 ```
 
 The reviewer answers in the same thread. It checks out the pull request as it
@@ -316,7 +324,7 @@ on it can also build and run things to settle the question. Reply again,
 mentioning it, to go on; each answer sees everything said before it.
 
 - Only a reply that mentions the reviewer is for it; the mention can be
-  anywhere in the reply (`I think @reagent-dev is wrong here`), but not in a
+  anywhere in the reply (`I think @faros-dev is wrong here`), but not in a
   quoted line or in code. Replies between people in its thread are left alone.
 - The same people who can ask for a review can ask: those with write access
   to the repository, or with a GitHub account, the logins named on it. Replies
@@ -330,18 +338,18 @@ mentioning it, to go on; each answer sees everything said before it.
   reply in a thread replaces an answer to the first that has not been posted.
 
 The reviewer can also be addressed on the pull request's conversation, by a
-comment that starts with a mention of it: the app's name (`@reagent-dev why
+comment that starts with a mention of it: the app's name (`@faros-dev why
 was this flagged?`), or the account's login with a GitHub user. It answers
 there. This is how to ask about findings that are only in the summary.
 
 A new comment on a line that starts with a mention of the reviewer asks it
-about that line (`@reagent-dev is this copied from the chart?`). It answers in
+about that line (`@faros-dev is this copied from the chart?`). It answers in
 that comment's thread, and the pull request need not have been reviewed.
 The same goes for a reply in a thread someone else started: one that starts
-with a mention of the reviewer (`@reagent-dev please open a follow-up pull
+with a mention of the reviewer (`@faros-dev please open a follow-up pull
 request for this`) is answered in that thread, with the thread as context.
 
-A comment can point the reviewer at a thread by linking to it (`@reagent-dev
+A comment can point the reviewer at a thread by linking to it (`@faros-dev
 about https://github.com/org/repo/pull/12#discussion_r34, open a follow-up`).
 The reviewer is given that thread, as long as it is on the same pull request.
 
@@ -350,7 +358,7 @@ The reviewer is given that thread, as long as it is on the same pull request.
 Ask in either place, in your own words:
 
 ```
-@reagent-dev can you open a follow-up PR for this?
+@faros-dev can you open a follow-up PR for this?
 ```
 
 The reviewer makes the change and opens a pull request with it, then says so
@@ -426,11 +434,11 @@ the reviewer asks within a minute of the failure.
 ## CLI
 
 ```sh
-bin/reagent login --server http://localhost:8080
-bin/reagent whoami
-bin/reagent runner create my-laptop
-bin/reagent runner list
-bin/reagent runner update my-laptop --max-parallel 2 --label linux --label gpu
+bin/faros login --server http://localhost:8080
+bin/faros whoami
+bin/faros runner create my-laptop
+bin/faros runner list
+bin/faros runner update my-laptop --max-parallel 2 --label linux --label gpu
 ```
 
 ## Development
@@ -447,12 +455,12 @@ make test
 
 To release, push a version tag (`git tag v0.1.0 && git push origin v0.1.0`).
 The `publish` workflow builds both images for amd64 and arm64 and pushes them
-to `ghcr.io/railgrid/reagent` and `ghcr.io/railgrid/reagent-runner` under that
-tag, then publishes both charts to `oci://ghcr.io/railgrid/charts` as version
+to `ghcr.io/faros-dev/faros` and `ghcr.io/faros-dev/faros-runner` under that
+tag, then publishes both charts to `oci://ghcr.io/faros-dev/charts` as version
 `0.1.0`, set to install those images. It also attaches the binary for Linux
 and macOS to the tag's GitHub release, built by GoReleaser
 (`.goreleaser.yaml`). The server image carries the same four binaries for
 `/install.sh`, so installing a runner needs no access to this repository.
 
-The API is defined in `api/proto/reagent/v1`. REST and the Swagger spec are
+The API is defined in `api/proto/faros/v1`. REST and the Swagger spec are
 generated from it; Swagger UI is served at `/swagger`.

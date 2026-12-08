@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
 )
 
 // reviewSchema is the JSON Schema a harness's answer must satisfy.
@@ -141,7 +141,7 @@ var modelEnvVars = []string{
 // credential. Whatever this machine has configured for itself is removed
 // first, so the review runs on the org's account and endpoint and never on a
 // mixture of the two.
-func claudeEnv(base []string, m *reagentv1.ModelAccess) []string {
+func claudeEnv(base []string, m *farosv1.ModelAccess) []string {
 	env := make([]string, 0, len(base)+3)
 	for _, kv := range base {
 		name, _, _ := strings.Cut(kv, "=")

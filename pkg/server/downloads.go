@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/railgrid/reagent/pkg/version"
+	"github.com/faros-dev/faros/pkg/version"
 )
 
 // A runner is the same binary as the server, on someone's laptop or VM. The
@@ -17,7 +17,7 @@ import (
 // binary is the server's own version.
 //
 //	GET /install.sh               a script that installs the binary
-//	GET /download/<archive>       reagent_<os>_<arch>.tar.gz, holding `reagent`
+//	GET /download/<archive>       faros_<os>_<arch>.tar.gz, holding `faros`
 //	GET /download/checksums.txt   SHA-256 of each archive, as sha256sum prints
 //
 // The archives come from Config.DownloadsDir, which the published image fills
@@ -34,7 +34,7 @@ const (
 var installScript string
 
 // downloadRE is the only shape of file name the server hands out.
-var downloadRE = regexp.MustCompile(`^reagent_(linux|darwin)_(amd64|arm64)\.tar\.gz$`)
+var downloadRE = regexp.MustCompile(`^faros_(linux|darwin)_(amd64|arm64)\.tar\.gz$`)
 
 // hasDownloads reports whether this server carries binaries to hand out.
 func (s *Server) hasDownloads() bool {
@@ -45,7 +45,7 @@ func (s *Server) hasDownloads() bool {
 	return err == nil
 }
 
-// cliInstallCommand installs the reagent binary on a machine, or is empty
+// cliInstallCommand installs the faros binary on a machine, or is empty
 // when this server has none to hand out.
 func (s *Server) cliInstallCommand() string {
 	if !s.hasDownloads() {
@@ -54,19 +54,19 @@ func (s *Server) cliInstallCommand() string {
 	return "curl -fsSL " + strings.TrimRight(s.cfg.ExternalURL, "/") + installScriptPath + " | sh"
 }
 
-const noDownloads = "this reagent server carries no binaries to install; build reagent from source, or ask whoever runs the server to set --downloads-dir"
+const noDownloads = "this faros server carries no binaries to install; build faros from source, or ask whoever runs the server to set --downloads-dir"
 
-// runnerUpgradeCommand upgrades reagent on a runner's machine and restarts
+// runnerUpgradeCommand upgrades faros on a runner's machine and restarts
 // the runner service there on the new binary. `runner restart` changes
 // nothing where no service is installed and says what to do instead. The
 // path is where install.sh puts the binary unless told otherwise; naming it
-// keeps an older reagent elsewhere on PATH from being the one that is run.
+// keeps an older faros elsewhere on PATH from being the one that is run.
 func (s *Server) runnerUpgradeCommand() string {
 	install := s.cliInstallCommand()
 	if install == "" {
 		return ""
 	}
-	return install + " && ~/.local/bin/reagent runner restart"
+	return install + " && ~/.local/bin/faros runner restart"
 }
 
 // olderVersion reports whether a runner's version is a release older than
@@ -112,7 +112,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	file := filepath.Join(s.cfg.DownloadsDir, name)
 	if info, err := os.Stat(file); err != nil || info.IsDir() {
-		http.Error(w, "this reagent server has no "+name, http.StatusNotFound)
+		http.Error(w, "this faros server has no "+name, http.StatusNotFound)
 		return
 	}
 	// The same URL serves another build after the server is upgraded.

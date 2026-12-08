@@ -17,15 +17,15 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	"github.com/railgrid/reagent/pkg/store"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 const (
-	sessionCookie    = "reagent_session"
-	oauthStateCookie = "reagent_oauth_state"
+	sessionCookie    = "faros_session"
+	oauthStateCookie = "faros_oauth_state"
 	sessionTTL       = 30 * 24 * time.Hour
-	csrfHeader       = "X-Reagent-CSRF"
+	csrfHeader       = "X-Faros-CSRF"
 
 	// providerGitHub is the identity provider ID of GitHub sign-in. Sign-in
 	// routes are /auth/{provider}/login and /auth/{provider}/callback.
@@ -34,10 +34,10 @@ const (
 
 // publicMethods need no signed-in user.
 var publicMethods = map[string]bool{
-	reagentv1.AuthService_GetAuthConfig_FullMethodName:          true,
-	reagentv1.AuthService_CreateCLILogin_FullMethodName:         true,
-	reagentv1.AuthService_PollCLILogin_FullMethodName:           true,
-	reagentv1.RunnerRegistrationService_Register_FullMethodName: true,
+	farosv1.AuthService_GetAuthConfig_FullMethodName:          true,
+	farosv1.AuthService_CreateCLILogin_FullMethodName:         true,
+	farosv1.AuthService_PollCLILogin_FullMethodName:           true,
+	farosv1.RunnerRegistrationService_Register_FullMethodName: true,
 }
 
 type identity struct {
@@ -104,7 +104,7 @@ func (s *Server) authenticate(ctx context.Context) (*identity, error) {
 // none.
 var systemMethods = map[string]bool{
 	// A runner presents a token and does not yet know its organization.
-	reagentv1.RunnerRegistrationService_Register_FullMethodName: true,
+	farosv1.RunnerRegistrationService_Register_FullMethodName: true,
 }
 
 // scopedOrg is the organization a request was confined to, with the name the

@@ -1,0 +1,151 @@
+syntax = "proto3";
+
+package faros.v1;
+
+option go_package = "github.com/faros-dev/faros/api/gen/faros/v1;farosv1";
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "faros/v1/code_provider.proto";
+
+// Sessions, the current user, API tokens and CLI login.
+service AuthService {
+  // Which sign-in methods this instance offers. No authentication required.
+  rpc GetAuthConfig(GetAuthConfigRequest) returns (AuthConfig) {
+    option (google.api.http) = {get: "/api/v1/auth/config"};
+  }
+  // The signed-in user.
+  rpc GetCurrentUser(GetCurrentUserRequest) returns (User) {
+    option (google.api.http) = {get: "/api/v1/me"};
+  }
+  // Ends the current browser session.
+  rpc Logout(LogoutRequest) returns (LogoutResponse) {
+    option (google.api.http) = {post: "/api/v1/auth/logout" body: "*"};
+  }
+  // API tokens of the signed-in user.
+  rpc ListAPITokens(ListAPITokensRequest) returns (ListAPITokensResponse) {
+    option (google.api.http) = {get: "/api/v1/me/tokens"};
+  }
+  // Revokes an API token.
+  rpc DeleteAPIToken(DeleteAPITokenRequest) returns (DeleteAPITokenResponse) {
+    option (google.api.http) = {delete: "/api/v1/me/tokens/{id}"};
+  }
+
+  // Starts a CLI login. No authentication required.
+  rpc CreateCLILogin(CreateCLILoginRequest) returns (CreateCLILoginResponse) {
+    option (google.api.http) = {post: "/api/v1/cli/logins" body: "*"};
+  }
+  // Shows a pending CLI login to the signed-in user before they approve it.
+  rpc GetCLILogin(GetCLILoginRequest) returns (CLILogin) {
+    option (google.api.http) = {get: "/api/v1/cli/logins/{user_code}"};
+  }
+  // Approves a CLI login as the signed-in user.
+  rpc ApproveCLILogin(ApproveCLILoginRequest) returns (CLILogin) {
+    option (google.api.http) = {post: "/api/v1/cli/logins/{user_code}:approve" body: "*"};
+  }
+  // Polled by the CLI. Returns the API token once, after approval. No authentication required.
+  rpc PollCLILogin(PollCLILoginRequest) returns (PollCLILoginResponse) {
+    option (google.api.http) = {post: "/api/v1/cli/logins:poll" body: "*"};
+  }
+}
+
+message GetAuthConfigRequest {}
+
+message AuthConfig {
+  // Sign-in methods to offer, in display order. Empty when none is configured.
+  repeated IdentityProvider identity_providers = 1;
+  // Insecure development login is enabled. Never true in production.
+  bool dev_login_enabled = 2;
+}
+
+// A way to sign in: a code provider such as GitHub, or a generic OpenID
+// Connect issuer.
+message IdentityProvider {
+  // Stable identifier, also the path segment of its sign-in URL. Examples: "github", "oidc".
+  string id = 1;
+  // Set when signing in goes through a code provider. Unspecified for generic single sign-on.
+  CodeProviderKind code_provider_kind = 2;
+  // Name to show on the sign-in button. Examples: "GitHub", "Dex".
+  string display_name = 3;
+  // Path to send the browser to. Accepts a `redirect` query parameter.
+  string login_path = 4;
+}
+
+message GetCurrentUserRequest {}
+
+message User {
+  string id = 1;
+  string login = 2;
+  string name = 3;
+  string email = 4;
+  string avatar_url = 5;
+  bool instance_admin = 6;
+  google.protobuf.Timestamp created_at = 7;
+}
+
+message LogoutRequest {}
+message LogoutResponse {}
+
+message APIToken {
+  string id = 1;
+  string name = 2;
+  google.protobuf.Timestamp created_at = 3;
+  google.protobuf.Timestamp last_used_at = 4;
+}
+
+message ListAPITokensRequest {}
+message ListAPITokensResponse {
+  repeated APIToken tokens = 1;
+}
+
+message DeleteAPITokenRequest {
+  string id = 1;
+}
+message DeleteAPITokenResponse {}
+
+message CreateCLILoginRequest {
+  // Shown to the user on the approval page.
+  string machine_name = 1;
+}
+
+message CreateCLILoginResponse {
+  // Short code the user confirms in the browser.
+  string user_code = 1;
+  // Secret the CLI uses to poll. Never shown to the user.
+  string poll_token = 2;
+  // Page to open in the browser.
+  string verification_url = 3;
+  google.protobuf.Timestamp expires_at = 4;
+}
+
+message GetCLILoginRequest {
+  string user_code = 1;
+}
+
+message CLILogin {
+  string user_code = 1;
+  string machine_name = 2;
+  bool approved = 3;
+  google.protobuf.Timestamp expires_at = 4;
+}
+
+message ApproveCLILoginRequest {
+  string user_code = 1;
+}
+
+message PollCLILoginRequest {
+  string poll_token = 1;
+}
+
+message PollCLILoginResponse {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_PENDING = 1;
+    STATUS_APPROVED = 2;
+    STATUS_EXPIRED = 3;
+  }
+  Status status = 1;
+  // Set once, when status first becomes APPROVED.
+  string api_token = 2;
+  User user = 3;
+}

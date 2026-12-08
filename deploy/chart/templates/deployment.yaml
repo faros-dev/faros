@@ -3,9 +3,9 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "reagent.name" . }}
+  name: {{ include "faros.name" . }}
   labels:
-    {{- include "reagent.labels" . | nindent 4 }}
+    {{- include "faros.labels" . | nindent 4 }}
     app.kubernetes.io/component: server
 spec:
   replicas: {{ .Values.replicas }}
@@ -16,11 +16,11 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      {{- include "reagent.selector" . | nindent 6 }}
+      {{- include "faros.selector" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "reagent.selector" . | nindent 8 }}
+        {{- include "faros.selector" . | nindent 8 }}
       annotations:
         checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
         {{- if .Values.dex.enabled }}
@@ -34,68 +34,68 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       containers:
-        - name: reagent
+        - name: faros
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           # No command or args: the image's defaults run the server, and
           # configuration comes from the environment.
           env:
-            - name: REAGENT_LISTEN
+            - name: FAROS_LISTEN
               value: ":8080"
-            - name: REAGENT_EXTERNAL_URL
+            - name: FAROS_EXTERNAL_URL
               value: {{ .Values.externalURL | quote }}
-            - name: REAGENT_DEV
+            - name: FAROS_DEV
               value: {{ .Values.dev | quote }}
-            - name: REAGENT_DATABASE_URL
+            - name: FAROS_DATABASE_URL
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "reagent.databaseSecret" . }}
+                  name: {{ include "faros.databaseSecret" . }}
                   key: database-url
             {{- if or .Values.encryptionKey .Values.encryptionKeySecret }}
-            - name: REAGENT_ENCRYPTION_KEY
+            - name: FAROS_ENCRYPTION_KEY
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.encryptionKeySecret | default (include "reagent.name" .) }}
+                  name: {{ .Values.encryptionKeySecret | default (include "faros.name" .) }}
                   key: encryption-key
             {{- end }}
             {{- with .Values.webhookURL }}
-            - name: REAGENT_WEBHOOK_URL
+            - name: FAROS_WEBHOOK_URL
               value: {{ . | quote }}
             {{- end }}
             {{- if $github }}
-            - name: REAGENT_GITHUB_CLIENT_ID
+            - name: FAROS_GITHUB_CLIENT_ID
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "reagent.githubSecret" . }}
+                  name: {{ include "faros.githubSecret" . }}
                   key: github-client-id
-            - name: REAGENT_GITHUB_CLIENT_SECRET
+            - name: FAROS_GITHUB_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "reagent.githubSecret" . }}
+                  name: {{ include "faros.githubSecret" . }}
                   key: github-client-secret
             {{- end }}
             {{- with .Values.github.url }}
-            - name: REAGENT_GITHUB_URL
+            - name: FAROS_GITHUB_URL
               value: {{ . | quote }}
             {{- end }}
             {{- with .Values.github.apiURL }}
-            - name: REAGENT_GITHUB_API_URL
+            - name: FAROS_GITHUB_API_URL
               value: {{ . | quote }}
             {{- end }}
             {{- if $oidc }}
-            - name: REAGENT_OIDC_ISSUER_URL
+            - name: FAROS_OIDC_ISSUER_URL
               value: {{ ternary "http://localhost:5556/dex" .Values.oidc.issuerURL .Values.dex.enabled | quote }}
-            - name: REAGENT_OIDC_NAME
+            - name: FAROS_OIDC_NAME
               value: {{ ternary "Dex (test users)" .Values.oidc.name .Values.dex.enabled | quote }}
-            - name: REAGENT_OIDC_CLIENT_ID
+            - name: FAROS_OIDC_CLIENT_ID
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "reagent.oidcSecret" . }}
+                  name: {{ include "faros.oidcSecret" . }}
                   key: oidc-client-id
-            - name: REAGENT_OIDC_CLIENT_SECRET
+            - name: FAROS_OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "reagent.oidcSecret" . }}
+                  name: {{ include "faros.oidcSecret" . }}
                   key: oidc-client-secret
             {{- end }}
           ports:
@@ -141,5 +141,5 @@ spec:
       volumes:
         - name: dex-config
           configMap:
-            name: {{ include "reagent.name" . }}-dex
+            name: {{ include "faros.name" . }}-dex
         {{- end }}

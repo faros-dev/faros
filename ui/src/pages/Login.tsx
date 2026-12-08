@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { safeRedirect } from "../api/client";
-import { ErrorBanner, Loading } from "../components/ui";
+import { ErrorBanner, FarosMark, Loading } from "../components/ui";
 import { useLoad } from "../lib/useLoad";
 
 export function Login() {
@@ -26,7 +26,10 @@ export function Login() {
   return (
     <div className="center-screen">
       <main className="login-card">
-        <h1 className="brand brand-large">reagent</h1>
+        <h1 className="brand brand-large">
+          <FarosMark />
+          faros
+        </h1>
         <p className="muted">Code review by your own coding harness, on your own model.</p>
 
         {config.loading && <Loading />}
