@@ -156,25 +156,43 @@ func (c *API) GetReviewComment(ctx context.Context, repo string, commentID int64
 
 // ListThread returns the thread a comment on a line started: that comment and
 // the replies to it, oldest first. GitHub has no call for one thread, so this
-// reads the pull request's comments, at most maxPages pages of them.
+// reads the pull request's comments; see ListLineComments.
 func (c *API) ListThread(ctx context.Context, repo string, number int, rootID int64) ([]Comment, error) {
-	var thread []Comment
+	all, err := c.ListLineComments(ctx, repo, number)
+	if err != nil {
+		return nil, err
+	}
+	return Thread(all, rootID), nil
+}
+
+// ListLineComments returns the comments on lines of a pull request, oldest
+// first, at most maxPages pages of them.
+func (c *API) ListLineComments(ctx context.Context, repo string, number int) ([]Comment, error) {
+	var all []Comment
 	for page := 1; page <= maxPages; page++ {
 		var batch []Comment
 		path := fmt.Sprintf("/repos/%s/pulls/%d/comments?per_page=100&page=%d", repoPath(repo), number, page)
 		if err := c.call(ctx, http.MethodGet, path, nil, &batch); err != nil {
 			return nil, err
 		}
-		for _, m := range batch {
-			if m.ID == rootID || m.InReplyToID == rootID {
-				thread = append(thread, m)
-			}
-		}
+		all = append(all, batch...)
 		if len(batch) < 100 {
 			break
 		}
 	}
-	return thread, nil
+	return all, nil
+}
+
+// Thread picks out of a pull request's line comments the thread rootID
+// started: that comment and the replies to it, in the order given.
+func Thread(comments []Comment, rootID int64) []Comment {
+	var thread []Comment
+	for _, m := range comments {
+		if m.ID == rootID || m.InReplyToID == rootID {
+			thread = append(thread, m)
+		}
+	}
+	return thread
 }
 
 // ReplyInThread posts a reply in the thread a comment on a line started, and

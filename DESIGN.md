@@ -525,6 +525,21 @@ the thread, checks the code as it is now, and answers in the thread.
   conversation, the latest review's summary and findings. As on the
   conversation, no earlier review is needed. A mention later in such a
   comment does not count: it may be someone pointing at the reviewer.
+- **On a line, in someone else's thread.** A reply in a thread the reviewer
+  did not start, that starts with a mention of it, is answered in that
+  thread. Its prompt carries the thread, the first comment's path, line and
+  diff hunk, and the latest review's summary and findings, if there is a
+  review. Only the reply marker tells the reviewer's own messages there. A
+  mention later in such a reply does not count.
+- **Links to threads.** The harness cannot reach GitHub, so a follow-up
+  that links to a comment on a line of the same pull request
+  (`#discussion_r…`, `/files#r…`) is given that comment's thread, read by
+  the server: up to three threads, each once, not counting the one the
+  comment is in. The linked comments are looked up in the pull request's
+  line comments, listed once for the follow-up however many links it has,
+  so a link costs no request of its own and one to a comment on another
+  pull request finds nothing. Links in quoted lines or code are not read. A
+  link that cannot be read is left out.
 
 ## Pull requests the reviewer opens
 
