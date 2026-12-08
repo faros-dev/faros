@@ -38,16 +38,16 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/client-go/kubernetes"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	"github.com/railgrid/reagent/pkg/runner"
-	"github.com/railgrid/reagent/pkg/version"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	"github.com/faros-dev/faros/pkg/runner"
+	"github.com/faros-dev/faros/pkg/version"
 )
 
 // Environment variables the agent sets on the pods it starts.
 const (
-	EnvAgentURL = "REAGENT_AGENT_URL"
-	EnvJobToken = "REAGENT_JOB_TOKEN"
-	EnvAgentCA  = "REAGENT_AGENT_CA"
+	EnvAgentURL = "FAROS_AGENT_URL"
+	EnvJobToken = "FAROS_JOB_TOKEN"
+	EnvAgentCA  = "FAROS_AGENT_CA"
 )
 
 const (
@@ -74,7 +74,7 @@ type Options struct {
 	// Listen is the address pods connect to, such as ":8443".
 	Listen string
 	// AdvertiseURL is how pods reach Listen, such as
-	// https://reagent-agent.reagent.svc:8443.
+	// https://faros-agent.faros.svc:8443.
 	AdvertiseURL string
 	// Pod describes the pods to start.
 	Pod PodOptions
@@ -89,7 +89,7 @@ type Options struct {
 
 // PodOptions describe the pod started for each run.
 type PodOptions struct {
-	// Image must contain the reagent binary and the harness.
+	// Image must contain the faros binary and the harness.
 	Image string
 	// ImagePullSecrets are names of pull secrets in the namespace.
 	ImagePullSecrets []string
@@ -162,7 +162,7 @@ func Start(ctx context.Context, o Options) error {
 		Certificates: []tls.Certificate{cert},
 		MinVersion:   tls.VersionTLS13,
 	})))
-	reagentv1.RegisterAgentPodServiceServer(podSrv, &podService{a: a})
+	farosv1.RegisterAgentPodServiceServer(podSrv, &podService{a: a})
 	go podSrv.Serve(lis) //nolint:errcheck
 	defer podSrv.Stop()
 	o.Log.Info("agent listening for its pods", "listen", o.Listen, "advertise", o.AdvertiseURL, "namespace", o.Namespace)
@@ -189,14 +189,14 @@ type agent struct {
 // pendingRun connects an Execute call from the control plane to the pod that
 // does the work.
 type pendingRun struct {
-	job *reagentv1.JobAssignment
+	job *farosv1.JobAssignment
 	// fetched is closed when the pod has collected the job.
 	fetched   chan struct{}
 	fetchOnce sync.Once
 	taken     bool
 	// messages carries what the pod reports. It is closed when the pod's
 	// Report stream ends.
-	messages  chan *reagentv1.RunMessage
+	messages  chan *farosv1.RunMessage
 	reporting bool
 }
 
@@ -208,9 +208,9 @@ func newToken() string {
 	return strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b))
 }
 
-func (a *agent) register(job *reagentv1.JobAssignment) (string, *pendingRun) {
+func (a *agent) register(job *farosv1.JobAssignment) (string, *pendingRun) {
 	token := newToken()
-	p := &pendingRun{job: job, fetched: make(chan struct{}), messages: make(chan *reagentv1.RunMessage, 64)}
+	p := &pendingRun{job: job, fetched: make(chan struct{}), messages: make(chan *farosv1.RunMessage, 64)}
 	a.mu.Lock()
 	a.pending[token] = p
 	a.mu.Unlock()
@@ -242,12 +242,12 @@ func (a *agent) lookup(ctx context.Context) (*pendingRun, error) {
 // ---- what the control plane talks to ----
 
 type runnerService struct {
-	reagentv1.UnimplementedRunnerServiceServer
+	farosv1.UnimplementedRunnerServiceServer
 	a *agent
 }
 
-func (r *runnerService) Info(context.Context, *reagentv1.InfoRequest) (*reagentv1.RunnerInfo, error) {
-	return &reagentv1.RunnerInfo{
+func (r *runnerService) Info(context.Context, *farosv1.InfoRequest) (*farosv1.RunnerInfo, error) {
+	return &farosv1.RunnerInfo{
 		Hostname:   "cluster agent " + r.a.opts.Name + " (" + r.a.opts.Namespace + ")",
 		Version:    version.Version,
 		Harnesses:  r.a.opts.Harnesses,
@@ -259,7 +259,7 @@ func (r *runnerService) Info(context.Context, *reagentv1.InfoRequest) (*reagentv
 // Execute runs one review in a pod of its own. As with a device runner, a
 // failed review is reported in the result and only "the control plane went
 // away" is an RPC error.
-func (r *runnerService) Execute(job *reagentv1.JobAssignment, stream grpc.ServerStreamingServer[reagentv1.RunMessage]) error {
+func (r *runnerService) Execute(job *farosv1.JobAssignment, stream grpc.ServerStreamingServer[farosv1.RunMessage]) error {
 	a := r.a
 	if job.GetRunId() == "" {
 		return status.Error(codes.InvalidArgument, "run_id is required")
@@ -274,13 +274,13 @@ func (r *runnerService) Execute(job *reagentv1.JobAssignment, stream grpc.Server
 	var seq int64
 	event := func(kind, text string) {
 		seq++
-		_ = stream.Send(&reagentv1.RunMessage{Seq: seq, Msg: &reagentv1.RunMessage_Event{Event: &reagentv1.RunEvent{Kind: kind, Text: text}}})
+		_ = stream.Send(&farosv1.RunMessage{Seq: seq, Msg: &farosv1.RunMessage_Event{Event: &farosv1.RunEvent{Kind: kind, Text: text}}})
 	}
 	fail := func(msg string) error {
 		event("error", msg)
 		seq++
-		return stream.Send(&reagentv1.RunMessage{Seq: seq, Msg: &reagentv1.RunMessage_Result{
-			Result: &reagentv1.RunResult{RunId: job.GetRunId(), Error: msg},
+		return stream.Send(&farosv1.RunMessage{Seq: seq, Msg: &farosv1.RunMessage_Result{
+			Result: &farosv1.RunResult{RunId: job.GetRunId(), Error: msg},
 		}})
 	}
 
@@ -363,11 +363,11 @@ func (r *runnerService) Execute(job *reagentv1.JobAssignment, stream grpc.Server
 // ---- what the pods talk to ----
 
 type podService struct {
-	reagentv1.UnimplementedAgentPodServiceServer
+	farosv1.UnimplementedAgentPodServiceServer
 	a *agent
 }
 
-func (p *podService) Fetch(ctx context.Context, _ *reagentv1.FetchJobRequest) (*reagentv1.JobAssignment, error) {
+func (p *podService) Fetch(ctx context.Context, _ *farosv1.FetchJobRequest) (*farosv1.JobAssignment, error) {
 	pending, err := p.a.lookup(ctx)
 	if err != nil {
 		return nil, err
@@ -384,7 +384,7 @@ func (p *podService) Fetch(ctx context.Context, _ *reagentv1.FetchJobRequest) (*
 	return pending.job, nil
 }
 
-func (p *podService) Report(stream grpc.ClientStreamingServer[reagentv1.RunMessage, reagentv1.ReportResponse]) error {
+func (p *podService) Report(stream grpc.ClientStreamingServer[farosv1.RunMessage, farosv1.ReportResponse]) error {
 	pending, err := p.a.lookup(stream.Context())
 	if err != nil {
 		return err
@@ -402,7 +402,7 @@ func (p *podService) Report(stream grpc.ClientStreamingServer[reagentv1.RunMessa
 		if err != nil {
 			// EOF is the pod finishing; anything else is the pod dying.
 			// Either way the Execute loop sees the channel close.
-			return stream.SendAndClose(&reagentv1.ReportResponse{})
+			return stream.SendAndClose(&farosv1.ReportResponse{})
 		}
 		select {
 		case pending.messages <- msg:
@@ -432,7 +432,7 @@ func selfSignedCert(advertiseURL string) (tls.Certificate, []byte, error) {
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: "reagent-agent"},
+		Subject:               pkix.Name{CommonName: "faros-agent"},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().Add(365 * 24 * time.Hour),
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,

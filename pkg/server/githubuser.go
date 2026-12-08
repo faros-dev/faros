@@ -12,9 +12,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	gh "github.com/railgrid/reagent/pkg/codeprovider/github"
-	"github.com/railgrid/reagent/pkg/store"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	gh "github.com/faros-dev/faros/pkg/codeprovider/github"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 // This file covers a connection that is a GitHub user rather than a GitHub
@@ -171,7 +171,7 @@ func (s *Server) userInstallation(ctx context.Context, conn *store.Connection, o
 	})
 }
 
-func (c *codeProviderService) ConnectGitHubUser(ctx context.Context, req *reagentv1.ConnectGitHubUserRequest) (*reagentv1.Connection, error) {
+func (c *codeProviderService) ConnectGitHubUser(ctx context.Context, req *farosv1.ConnectGitHubUserRequest) (*farosv1.Connection, error) {
 	s := c.s
 	if s.box == nil {
 		return nil, status.Error(codes.FailedPrecondition, "set an encryption key on the server before connecting a code provider (--encryption-key)")
@@ -239,7 +239,7 @@ func (c *codeProviderService) ConnectGitHubUser(ctx context.Context, req *reagen
 	return c.connectionPB(stored, org, user), nil
 }
 
-func (c *codeProviderService) UpdateGitHubUser(ctx context.Context, req *reagentv1.UpdateGitHubUserRequest) (*reagentv1.Connection, error) {
+func (c *codeProviderService) UpdateGitHubUser(ctx context.Context, req *farosv1.UpdateGitHubUserRequest) (*farosv1.Connection, error) {
 	s := c.s
 	org, err := s.orgAccess(ctx, req.GetOrg(), store.RoleOwner)
 	if err != nil {
@@ -287,7 +287,7 @@ func (c *codeProviderService) UpdateGitHubUser(ctx context.Context, req *reagent
 	return c.connectionPB(stored, org, currentUser(ctx)), nil
 }
 
-func (c *codeProviderService) ImportRepository(ctx context.Context, req *reagentv1.ImportRepositoryRequest) (*reagentv1.Repository, error) {
+func (c *codeProviderService) ImportRepository(ctx context.Context, req *farosv1.ImportRepositoryRequest) (*farosv1.Repository, error) {
 	s := c.s
 	org, err := s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
@@ -351,7 +351,7 @@ func (c *codeProviderService) ImportRepository(ctx context.Context, req *reagent
 	return repositoryPB(repo), nil
 }
 
-func (c *codeProviderService) DeleteRepository(ctx context.Context, req *reagentv1.DeleteRepositoryRequest) (*reagentv1.DeleteRepositoryResponse, error) {
+func (c *codeProviderService) DeleteRepository(ctx context.Context, req *farosv1.DeleteRepositoryRequest) (*farosv1.DeleteRepositoryResponse, error) {
 	org, err := c.s.orgAccess(ctx, req.GetOrg(), store.RoleAdmin)
 	if err != nil {
 		return nil, err
@@ -366,5 +366,5 @@ func (c *codeProviderService) DeleteRepository(ctx context.Context, req *reagent
 	if err := c.s.store.DeleteRepository(ctx, org.ID, t.Repository.ID); err != nil {
 		return nil, err
 	}
-	return &reagentv1.DeleteRepositoryResponse{}, nil
+	return &farosv1.DeleteRepositoryResponse{}, nil
 }

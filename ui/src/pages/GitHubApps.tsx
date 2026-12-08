@@ -440,7 +440,7 @@ function CreateAppForm({
 }) {
   const [scope, setScope] = useState<ConnectionScope>(scopes[0]);
   const [githubOwner, setGithubOwner] = useState("");
-  const [appName, setAppName] = useState(`reagent-${org}`);
+  const [appName, setAppName] = useState(`faros-${org}`);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -830,7 +830,7 @@ function ConnectAccountForm({
     <form className="panel form form-wide" onSubmit={submit} aria-label="Connect a GitHub account">
       <h2>Connect a GitHub account</h2>
       <p className="muted">
-        For repositories where you cannot install an app, such as an upstream project. reagent reviews as this
+        For repositories where you cannot install an app, such as an upstream project. faros reviews as this
         account, so a separate account is better than your own.
       </p>
       <p className="muted">
@@ -1181,7 +1181,7 @@ export function GitHubApps() {
     <>
       <PageHeader
         title="GitHub Apps"
-        description="How reagent reaches GitHub: an app, or an account where no app can be installed."
+        description="How faros reaches GitHub: an app, or an account where no app can be installed."
         actions={list.length > 0 ? createButton : undefined}
       />
 

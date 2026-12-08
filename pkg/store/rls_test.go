@@ -226,9 +226,9 @@ func TestScopeDoesNotLeakBetweenUsesOfAConnection(t *testing.T) {
 // switch to the tenant role has to work there too.
 func TestRowLevelSecurityWithOrdinaryOwner(t *testing.T) {
 	testStore(t) // skips without a server, and makes sure the tenant role exists
-	admin := os.Getenv("REAGENT_TEST_DATABASE_URL")
+	admin := os.Getenv("FAROS_TEST_DATABASE_URL")
 	ctx := context.Background()
-	name := fmt.Sprintf("reagent_owner_%d", time.Now().UnixNano())
+	name := fmt.Sprintf("faros_owner_%d", time.Now().UnixNano())
 
 	conn, err := pgx.Connect(ctx, admin)
 	if err != nil {

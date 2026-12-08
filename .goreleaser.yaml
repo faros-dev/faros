@@ -1,11 +1,11 @@
-# Attaches the reagent binary to the GitHub release of a version tag, for
+# Attaches the faros binary to the GitHub release of a version tag, for
 # Linux and macOS on amd64 and arm64. Run by .github/workflows/publish.yaml.
 #
 # The archives have the names and layout of the ones a server hands out at
-# /download/ for /install.sh (hack/build-downloads.sh): reagent_<os>_<arch>.tar.gz
-# holding the one file `reagent`, and checksums.txt.
+# /download/ for /install.sh (hack/build-downloads.sh): faros_<os>_<arch>.tar.gz
+# holding the one file `faros`, and checksums.txt.
 version: 2
-project_name: reagent
+project_name: faros
 
 before:
   hooks:
@@ -13,9 +13,9 @@ before:
     - make ui
 
 builds:
-  - id: reagent
-    main: ./cmd/reagent
-    binary: reagent
+  - id: faros
+    main: ./cmd/faros
+    binary: faros
     env:
       - CGO_ENABLED=0
     goos:
@@ -27,13 +27,13 @@ builds:
     flags:
       - -trimpath
     ldflags:
-      - -s -w -X github.com/railgrid/reagent/pkg/version.Version={{ .Tag }}
+      - -s -w -X github.com/faros-dev/faros/pkg/version.Version={{ .Tag }}
 
 archives:
-  - id: reagent
+  - id: faros
     formats:
       - tar.gz
-    name_template: "reagent_{{ .Os }}_{{ .Arch }}"
+    name_template: "faros_{{ .Os }}_{{ .Arch }}"
     # The binary alone, as install.sh expects.
     files:
       - none*
@@ -46,6 +46,6 @@ changelog:
 
 release:
   github:
-    owner: railgrid
-    name: reagent
+    owner: faros-dev
+    name: faros
   prerelease: auto

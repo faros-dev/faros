@@ -43,7 +43,7 @@ function Upgrade({ serverVersion, command, names }: { serverVersion: string; com
         <CopyBlock label="Upgrade (macOS, Linux)" value={command} />
       ) : (
         <p>
-          Install reagent {serverVersion} there, then run <code>reagent runner restart</code>.
+          Install faros {serverVersion} there, then run <code>faros runner restart</code>.
         </p>
       )}
       <dl className="help-list">
@@ -51,14 +51,14 @@ function Upgrade({ serverVersion, command, names }: { serverVersion: string; com
         <dd>
           Nothing else to do. The runner keeps its registration. A review running at that moment is cut off.
         </dd>
-        <dt>Started by hand with reagent runner start</dt>
+        <dt>Started by hand with faros runner start</dt>
         <dd>
           Stop the runner and start it again with the new binary.
         </dd>
         <dt>Installed as a cluster agent</dt>
         <dd>
           Upgrade the chart:{" "}
-          <code>helm upgrade reagent-agent oci://ghcr.io/railgrid/charts/reagent-agent -n reagent-agent --reuse-values</code>
+          <code>helm upgrade faros-agent oci://ghcr.io/faros-dev/charts/faros-agent -n faros-agent --reuse-values</code>
         </dd>
       </dl>
     </>
@@ -72,7 +72,7 @@ export interface Reveal {
   startCommand: string;
   serviceInstallCommand: string;
   agentInstallCommand: string;
-  /** Installs the reagent binary from this server; empty when the server has none to hand out. */
+  /** Installs the faros binary from this server; empty when the server has none to hand out. */
   installCommand: string;
 }
 
@@ -119,9 +119,9 @@ export function TokenReveal({ reveal, runner, onDismiss }: { reveal: Reveal; run
       )}
       {reveal.installCommand && (
         <>
-          <CopyBlock label="1. Get reagent on that machine (macOS, Linux)" value={reveal.installCommand} />
+          <CopyBlock label="1. Get faros on that machine (macOS, Linux)" value={reveal.installCommand} />
           <p className="muted">
-            Installs <code>reagent</code> into <code>~/.local/bin</code>. Skip if it is already there.
+            Installs <code>faros</code> into <code>~/.local/bin</code>. Skip if it is already there.
           </p>
         </>
       )}
@@ -129,7 +129,7 @@ export function TokenReveal({ reveal, runner, onDismiss }: { reveal: Reveal; run
         <>
           <CopyBlock label={reveal.installCommand ? "2. Install the runner as a service" : "Install as a service (macOS, Linux)"} value={reveal.serviceInstallCommand} />
           <p className="muted">
-            Runs in the background for your user, without root. <code>reagent runner uninstall</code> removes it.
+            Runs in the background for your user, without root. <code>faros runner uninstall</code> removes it.
           </p>
         </>
       )}
@@ -159,10 +159,10 @@ export function TokenReveal({ reveal, runner, onDismiss }: { reveal: Reveal; run
   );
 }
 
-// The service names below are the ones `reagent runner install` uses
+// The service names below are the ones `faros runner install` uses
 // (pkg/runner/install.go).
-const LAUNCHD_SERVICE = "gui/$(id -u)/ai.railgrid.reagent.runner";
-const SYSTEMD_UNIT = "reagent-runner.service";
+const LAUNCHD_SERVICE = "gui/$(id -u)/sh.faros.runner";
+const SYSTEMD_UNIT = "faros-runner.service";
 
 /** How to find out why a runner is offline, on the machine it runs on. */
 function Troubleshooting() {
@@ -171,7 +171,7 @@ function Troubleshooting() {
       <p>
         <strong>Offline</strong> means the runner is not connected. Look on its machine (see <em>Hostname</em>).
       </p>
-      <CopyBlock label="On that machine" value="reagent runner status" />
+      <CopyBlock label="On that machine" value="faros runner status" />
       <p className="muted">
         Shows the registration, the service, the end of the log and what to do. It changes nothing.
       </p>
@@ -181,9 +181,9 @@ function Troubleshooting() {
         <CopyBlock label="Is it running?" value={`launchctl print ${LAUNCHD_SERVICE} | grep -E "state =|pid =|last exit"`} />
         <p className="muted">
           <code>state = running</code> with a <code>pid</code> is alive. An error means it is not loaded: run{" "}
-          <code>reagent runner install</code> again, on the Mac itself and not over SSH. No token needed.
+          <code>faros runner install</code> again, on the Mac itself and not over SSH. No token needed.
         </p>
-        <CopyBlock label="Read its log" value="tail -n 50 ~/Library/Logs/reagent-runner.log" />
+        <CopyBlock label="Read its log" value="tail -n 50 ~/Library/Logs/faros-runner.log" />
         <CopyBlock label="Restart it" value={`launchctl kickstart -k ${LAUNCHD_SERVICE}`} />
         <p className="muted">Runs only while you are logged in and the Mac is awake.</p>
       </details>
@@ -201,10 +201,10 @@ function Troubleshooting() {
       <details className="help-group">
         <summary>Started in a terminal, or as a cluster agent</summary>
         <p className="muted">
-          <code>reagent runner start</code> logs to its terminal and stops when the terminal closes. A cluster agent
+          <code>faros runner start</code> logs to its terminal and stops when the terminal closes. A cluster agent
           logs in its pod:
         </p>
-        <CopyBlock label="Cluster agent" value={"kubectl -n reagent-agent get pods\nkubectl -n reagent-agent logs POD --tail=50"} />
+        <CopyBlock label="Cluster agent" value={"kubectl -n faros-agent get pods\nkubectl -n faros-agent logs POD --tail=50"} />
       </details>
 
       <details className="help-group">
@@ -218,8 +218,8 @@ function Troubleshooting() {
             <code>connected</code> and <code>tunnel closed</code> take turns every second
           </dt>
           <dd>
-            Two processes share one registration, usually <code>reagent runner start</code> in a terminal next to the
-            service. Find them with <code>pgrep -fl "reagent runner"</code> and stop one.
+            Two processes share one registration, usually <code>faros runner start</code> in a terminal next to the
+            service. Find them with <code>pgrep -fl "faros runner"</code> and stop one.
           </dd>
           <dt>
             <code>disconnected, retrying</code> with <code>no such host</code>, <code>connection refused</code> or a
@@ -234,7 +234,7 @@ function Troubleshooting() {
           </dd>
           <dt>The runner is Online but reviews fail to start</dt>
           <dd>
-            The service found no harness. Run <code>reagent runner install</code> again from a shell where{" "}
+            The service found no harness. Run <code>faros runner install</code> again from a shell where{" "}
             <code>claude</code> works. Each failed run says why.
           </dd>
         </dl>

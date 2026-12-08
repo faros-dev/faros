@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	gh "github.com/railgrid/reagent/pkg/codeprovider/github"
-	"github.com/railgrid/reagent/pkg/store"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	gh "github.com/faros-dev/faros/pkg/codeprovider/github"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 // A follow-up is the reviewer answering something said to it on a pull
@@ -41,7 +41,10 @@ const (
 	// render. A GitHub user connection posts under the account of a person,
 	// so the author alone does not tell that person's comments from the
 	// reviewer's.
-	replyMarker = "<!-- reagent:reply -->"
+	replyMarker = "<!-- faros:reply -->"
+	// legacyReplyMarker ends the answers posted before the project was
+	// renamed from reagent. They are still the reviewer's own.
+	legacyReplyMarker = "<!-- reagent:reply -->"
 
 	// maxThreadMessages and maxThreadMessage bound how much of a thread enters
 	// the prompt: the comment that started it, then the latest replies.
@@ -61,7 +64,9 @@ const (
 )
 
 // ownReply reports whether a comment is one the reviewer posted in answer.
-func ownReply(body string) bool { return strings.Contains(body, replyMarker) }
+func ownReply(body string) bool {
+	return strings.Contains(body, replyMarker) || strings.Contains(body, legacyReplyMarker)
+}
 
 // replyBody is an answer as it is posted.
 func replyBody(text string) string {
@@ -496,7 +501,7 @@ type threadMessage struct {
 
 // boundMessage is a comment's text as the prompt shows it.
 func boundMessage(body string) string {
-	body = strings.TrimSpace(strings.ReplaceAll(body, replyMarker, ""))
+	body = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(body, replyMarker, ""), legacyReplyMarker, ""))
 	if len(body) > maxThreadMessage {
 		body = strings.ToValidUTF8(body[:maxThreadMessage], "") + "…"
 	}
@@ -676,7 +681,7 @@ Your review was of commit %[1]s, and the pull request has changed since. "git di
 	fmt.Fprintf(&b, "\n## What a review looks for\n\nReviews here follow these instructions. They say what counts as a problem; they do not ask for a review now.\n\n%s\n",
 		strings.TrimSpace(p.Instructions))
 	if repo := strings.TrimSpace(p.RepoInstructions); repo != "" {
-		b.WriteString("\nThe maintainers add these, from .reagent/review.md on the base branch:\n\n")
+		b.WriteString("\nThe maintainers add these, from .faros/review.md on the base branch:\n\n")
 		b.WriteString(repo)
 		b.WriteString("\n")
 	}
@@ -796,7 +801,7 @@ func (s *Server) say(ctx context.Context, t *store.RepositoryTarget, run *store.
 // the answer comes with a change that asks for a pull request, that is
 // opened first. It is the counterpart of posting a review, called once the
 // runner has returned a result without an error.
-func (s *Server) finishFollowUp(ctx context.Context, t *store.RepositoryTarget, run *store.Run, result *reagentv1.RunResult, logLine func(kind, text string)) {
+func (s *Server) finishFollowUp(ctx context.Context, t *store.RepositoryTarget, run *store.Run, result *farosv1.RunResult, logLine func(kind, text string)) {
 	fail := func(detail string, err error) { s.failRun(ctx, t, run, detail, err) }
 	reply := strings.TrimSpace(result.GetReply())
 	if reply == "" {

@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	gh "github.com/railgrid/reagent/pkg/codeprovider/github"
+	gh "github.com/faros-dev/faros/pkg/codeprovider/github"
 )
 
 // Prow reports a job as a commit status whose link leads to Deck, Prow's web
@@ -122,7 +122,7 @@ func (s *Server) prowLog(ctx context.Context, check gh.Check, repo string, numbe
 		if err != nil {
 			continue
 		}
-		req.Header.Set("User-Agent", "reagent")
+		req.Header.Set("User-Agent", "faros")
 		resp, err := prowClient.Do(req)
 		if err != nil {
 			s.log.Info("could not read a job's log", "check", check.Name, "url", target, "error", err)

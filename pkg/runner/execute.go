@@ -22,7 +22,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
 )
 
 const (
@@ -59,7 +59,7 @@ type reviewOutput struct {
 	PRBody        string `json:"pull_request_body"`
 	// Files is what the harness changed in the checkout; set by the runner,
 	// not by the harness.
-	Files []*reagentv1.FileChange `json:"-"`
+	Files []*farosv1.FileChange `json:"-"`
 	// Items and Note are a digest's answer. Items is nil for anything else.
 	Items []digestLine `json:"items"`
 	Note  string       `json:"note"`
@@ -88,7 +88,7 @@ type harnessTask struct {
 	// ReadDirs are further directories the harness may read.
 	ReadDirs []string
 	// Model is nil when the harness should use this machine's own login.
-	Model *reagentv1.ModelAccess
+	Model *farosv1.ModelAccess
 	// Box is nil for a run that executes nothing; otherwise the harness may
 	// run commands, confined by it.
 	Box *sandbox
@@ -125,7 +125,7 @@ var (
 // messageSink is where a run's messages go: the control plane's Execute
 // stream for a device runner, the agent's Report stream for a pod.
 type messageSink interface {
-	Send(*reagentv1.RunMessage) error
+	Send(*farosv1.RunMessage) error
 }
 
 // sender serialises messages onto the sink and numbers them.
@@ -141,35 +141,35 @@ func (s *sender) event(kind, text string) {
 	s.seq++
 	// A send error means the control plane is gone; the run's context is
 	// cancelled with it, which is what stops the work.
-	_ = s.stream.Send(&reagentv1.RunMessage{Seq: s.seq, Msg: &reagentv1.RunMessage_Event{
-		Event: &reagentv1.RunEvent{Kind: kind, Text: text},
+	_ = s.stream.Send(&farosv1.RunMessage{Seq: s.seq, Msg: &farosv1.RunMessage_Event{
+		Event: &farosv1.RunEvent{Kind: kind, Text: text},
 	}})
 }
 
-func (s *sender) result(res *reagentv1.RunResult) error {
+func (s *sender) result(res *farosv1.RunResult) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.seq++
-	return s.stream.Send(&reagentv1.RunMessage{Seq: s.seq, Msg: &reagentv1.RunMessage_Result{Result: res}})
+	return s.stream.Send(&farosv1.RunMessage{Seq: s.seq, Msg: &farosv1.RunMessage_Result{Result: res}})
 }
 
 // Execute checks out the pull request and runs the harness on it. Failures of
 // the review itself are reported in the result, not as an RPC error, so the
 // control plane can tell "the review failed" from "the runner went away".
-func (s *service) Execute(job *reagentv1.JobAssignment, stream grpc.ServerStreamingServer[reagentv1.RunMessage]) error {
+func (s *service) Execute(job *farosv1.JobAssignment, stream grpc.ServerStreamingServer[farosv1.RunMessage]) error {
 	return s.execute(stream.Context(), job, stream)
 }
 
 // RunJob reviews one job in this process and sends its messages to sink. It
 // is what a pod started by a cluster agent runs. workDir must be writable and
 // is used for the checkout.
-func RunJob(ctx context.Context, workDir string, job *reagentv1.JobAssignment, sink interface {
-	Send(*reagentv1.RunMessage) error
+func RunJob(ctx context.Context, workDir string, job *farosv1.JobAssignment, sink interface {
+	Send(*farosv1.RunMessage) error
 }) error {
 	return (&service{workDir: workDir, pod: true}).execute(ctx, job, sink)
 }
 
-func (s *service) execute(parent context.Context, job *reagentv1.JobAssignment, stream messageSink) error {
+func (s *service) execute(parent context.Context, job *farosv1.JobAssignment, stream messageSink) error {
 	if job.GetRunId() == "" {
 		return status.Error(codes.InvalidArgument, "run_id is required")
 	}
@@ -187,7 +187,7 @@ func (s *service) execute(parent context.Context, job *reagentv1.JobAssignment, 
 	defer s.active.Add(-1)
 
 	out := &sender{stream: stream}
-	res := &reagentv1.RunResult{RunId: job.GetRunId()}
+	res := &farosv1.RunResult{RunId: job.GetRunId()}
 	// Nothing that leaves this process may contain the model secret: not the
 	// log, not the review, not an error message. The harness holds the secret
 	// while it reads untrusted code, so its output is scrubbed on the way out.
@@ -217,13 +217,13 @@ func (s *service) execute(parent context.Context, job *reagentv1.JobAssignment, 
 			res.Reply = scrub(*review.Reply)
 		}
 		if review.Items != nil {
-			res.Digest = &reagentv1.DigestAnswer{Note: scrub(review.Note)}
+			res.Digest = &farosv1.DigestAnswer{Note: scrub(review.Note)}
 			for _, l := range review.Items {
-				res.Digest.Items = append(res.Digest.Items, &reagentv1.DigestLine{Key: l.Key, Text: scrub(l.Text)})
+				res.Digest.Items = append(res.Digest.Items, &farosv1.DigestLine{Key: l.Key, Text: scrub(l.Text)})
 			}
 		}
 		if len(review.Files) > 0 {
-			res.Change = &reagentv1.Change{
+			res.Change = &farosv1.Change{
 				CommitMessage:    scrub(review.CommitMessage),
 				PullRequestTitle: scrub(review.PRTitle),
 				PullRequestBody:  scrub(review.PRBody),
@@ -258,7 +258,7 @@ func (s *service) execute(parent context.Context, job *reagentv1.JobAssignment, 
 	return out.result(res)
 }
 
-func (s *service) review(ctx context.Context, job *reagentv1.JobAssignment, emit func(kind, text string)) (*reviewOutput, error) {
+func (s *service) review(ctx context.Context, job *farosv1.JobAssignment, emit func(kind, text string)) (*reviewOutput, error) {
 	name := job.GetHarness()
 	if name == "" {
 		name = HarnessClaudeCode
@@ -283,7 +283,7 @@ func (s *service) review(ctx context.Context, job *reagentv1.JobAssignment, emit
 	defer os.RemoveAll(dir)
 	repo := filepath.Join(dir, "repo")
 
-	if job.GetKind() == reagentv1.JobKind_JOB_KIND_DIGEST {
+	if job.GetKind() == farosv1.JobKind_JOB_KIND_DIGEST {
 		return digest(ctx, h, repo, job, emit)
 	}
 	emit("phase", "Checking out "+short(job.GetHeadSha()))
@@ -306,7 +306,7 @@ func (s *service) review(ctx context.Context, job *reagentv1.JobAssignment, emit
 		emit("phase", fmt.Sprintf("Mounted %d skill(s)", len(job.GetSkills())))
 	}
 
-	followUp := job.GetKind() == reagentv1.JobKind_JOB_KIND_FOLLOW_UP
+	followUp := job.GetKind() == farosv1.JobKind_JOB_KIND_FOLLOW_UP
 	mayChange := followUp && job.GetMayChange()
 	var before *snapshot
 	if mayChange {
@@ -386,7 +386,7 @@ func (s *service) review(ctx context.Context, job *reagentv1.JobAssignment, emit
 
 // digest runs the harness over an empty directory for a digest: the prompt
 // carries the events, the answer is the lines to send.
-func digest(ctx context.Context, h harness, dir string, job *reagentv1.JobAssignment, emit func(kind, text string)) (*reviewOutput, error) {
+func digest(ctx context.Context, h harness, dir string, job *farosv1.JobAssignment, emit func(kind, text string)) (*reviewOutput, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create the digest directory: %w", err)
 	}
@@ -419,7 +419,7 @@ var skillDirRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 // writeSkills writes skill files under root and returns the paragraph that
 // tells the harness they exist. Names and paths are checked again here: the
 // control plane validates them, but this is the process that writes to disk.
-func writeSkills(root string, skills []*reagentv1.SkillBundle) (string, error) {
+func writeSkills(root string, skills []*farosv1.SkillBundle) (string, error) {
 	var note strings.Builder
 	note.WriteString("\n\n## Reference material\n\nYour organization provided reference material for this review in " + root +
 		". Read the SKILL.md of each entry that is relevant to the change before you review, and follow it:\n")
@@ -470,7 +470,7 @@ func redactor(secret string) func(string) string {
 }
 
 // validateModel checks the model access a job carries.
-func validateModel(m *reagentv1.ModelAccess) error {
+func validateModel(m *farosv1.ModelAccess) error {
 	if m == nil {
 		return nil
 	}
@@ -502,14 +502,14 @@ func validateModel(m *reagentv1.ModelAccess) error {
 	return nil
 }
 
-func validateJob(job *reagentv1.JobAssignment, allowLocal bool) error {
+func validateJob(job *farosv1.JobAssignment, allowLocal bool) error {
 	if err := validateModel(job.GetModel()); err != nil {
 		return err
 	}
 	if strings.TrimSpace(job.GetPrompt()) == "" {
 		return errors.New("the job has no prompt")
 	}
-	if job.GetKind() == reagentv1.JobKind_JOB_KIND_DIGEST {
+	if job.GetKind() == farosv1.JobKind_JOB_KIND_DIGEST {
 		// Nothing is cloned.
 		if job.GetCloneUrl() != "" || job.GetGitToken() != "" {
 			return errors.New("a digest job must not name a repository")
@@ -536,7 +536,7 @@ func validateJob(job *reagentv1.JobAssignment, allowLocal bool) error {
 // The token is handed to git through its environment for the fetch only. It
 // is never written to the repository's config, so the harness, which runs
 // next in this directory, cannot read it.
-func checkout(ctx context.Context, repo string, job *reagentv1.JobAssignment) error {
+func checkout(ctx context.Context, repo string, job *farosv1.JobAssignment) error {
 	git := func(auth bool, args ...string) error {
 		cmd := exec.CommandContext(ctx, "git", args...)
 		cmd.Env = append(os.Environ(),
@@ -580,9 +580,9 @@ func checkout(ctx context.Context, repo string, job *reagentv1.JobAssignment) er
 	err := git(true, "-C", repo, "fetch", "--quiet", "--no-tags", "origin", job.GetHeadSha(), job.GetBaseSha())
 	if err != nil && job.GetHeadRef() != "" && ctx.Err() == nil {
 		// Some servers refuse fetching by SHA. Fall back to the refs.
-		refs := []string{"+" + job.GetHeadRef() + ":refs/reagent/head"}
+		refs := []string{"+" + job.GetHeadRef() + ":refs/faros/head"}
 		if base := job.GetBaseRef(); base != "" && refRE.MatchString("refs/heads/"+base) {
-			refs = append(refs, "+refs/heads/"+base+":refs/reagent/base")
+			refs = append(refs, "+refs/heads/"+base+":refs/faros/base")
 		}
 		err = git(true, append([]string{"-C", repo, "fetch", "--quiet", "--no-tags", "origin"}, refs...)...)
 	}
@@ -640,17 +640,17 @@ func truncate(s string, max int) string {
 	return strings.ToValidUTF8(s[:max], "") + "…"
 }
 
-func toFindings(in []reviewFinding) []*reagentv1.Finding {
-	out := make([]*reagentv1.Finding, 0, len(in))
+func toFindings(in []reviewFinding) []*farosv1.Finding {
+	out := make([]*farosv1.Finding, 0, len(in))
 	for _, f := range in {
-		sev := reagentv1.Finding_SEVERITY_INFO
+		sev := farosv1.Finding_SEVERITY_INFO
 		switch strings.ToLower(f.Severity) {
 		case "error":
-			sev = reagentv1.Finding_SEVERITY_ERROR
+			sev = farosv1.Finding_SEVERITY_ERROR
 		case "warning":
-			sev = reagentv1.Finding_SEVERITY_WARNING
+			sev = farosv1.Finding_SEVERITY_WARNING
 		}
-		out = append(out, &reagentv1.Finding{
+		out = append(out, &farosv1.Finding{
 			Path: f.Path, StartLine: f.StartLine, EndLine: f.EndLine,
 			Severity: sev, Body: f.Body, Suggestion: f.Suggestion,
 		})

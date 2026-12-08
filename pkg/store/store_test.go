@@ -15,15 +15,15 @@ import (
 
 // testStore returns a Store on a fresh, migrated database. The tests need a
 // real Postgres: run them with `make test-db`, or set
-// REAGENT_TEST_DATABASE_URL to a server where databases can be created.
+// FAROS_TEST_DATABASE_URL to a server where databases can be created.
 func testStore(t *testing.T) *Store {
 	t.Helper()
-	admin := os.Getenv("REAGENT_TEST_DATABASE_URL")
+	admin := os.Getenv("FAROS_TEST_DATABASE_URL")
 	if admin == "" {
-		t.Skip("REAGENT_TEST_DATABASE_URL is not set; run `make test-db`")
+		t.Skip("FAROS_TEST_DATABASE_URL is not set; run `make test-db`")
 	}
 	ctx := AsSystem(context.Background())
-	name := fmt.Sprintf("reagent_test_%d", time.Now().UnixNano())
+	name := fmt.Sprintf("faros_test_%d", time.Now().UnixNano())
 	conn, err := pgx.Connect(ctx, admin)
 	if err != nil {
 		t.Fatalf("connect to test server: %v", err)
@@ -1126,7 +1126,7 @@ func TestOwnedPullRequests(t *testing.T) {
 	ctx := AsSystem(context.Background())
 	o, err := s.InsertOwnedPullRequest(ctx, &OwnedPullRequest{
 		OrgID: f.org.ID, RepositoryID: f.repo.ID, Number: 20, Title: "Fix", URL: "https://github.invalid/pr/20",
-		Branch: "reagent/pr-9-abc", BaseRef: "feature", HeadSHA: "c1", SourcePRNumber: 9, RequestedBy: "@alice",
+		Branch: "faros/pr-9-abc", BaseRef: "feature", HeadSHA: "c1", SourcePRNumber: 9, RequestedBy: "@alice",
 	})
 	if err != nil {
 		t.Fatal(err)

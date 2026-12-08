@@ -12,18 +12,18 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
 )
 
 // Labels on every pod the agent starts.
 const (
 	labelManagedBy = "app.kubernetes.io/managed-by"
-	labelAgent     = "reagent.railgrid.ai/agent"
-	labelRun       = "reagent.railgrid.ai/run"
+	labelAgent     = "faros.sh/agent"
+	labelRun       = "faros.sh/run"
 	// LabelComponent marks run pods, for NetworkPolicies to select.
 	LabelComponent = "app.kubernetes.io/component"
-	managedByValue = "reagent-agent"
-	componentValue = "reagent-run"
+	managedByValue = "faros-agent"
+	componentValue = "faros-run"
 
 	// runnerUID is the unprivileged user the runner image runs as.
 	runnerUID = 1000
@@ -49,7 +49,7 @@ func ptr[T any](v T) *T { return &v }
 // no way to gain privileges. It can write to three scratch volumes that
 // disappear with it. What it may reach on the network is the cluster's
 // NetworkPolicy to decide; the chart ships one.
-func (a *agent) buildPod(job *reagentv1.JobAssignment, token string) *corev1.Pod {
+func (a *agent) buildPod(job *farosv1.JobAssignment, token string) *corev1.Pod {
 	o := a.opts.Pod
 	timeout := time.Duration(job.GetTimeoutSeconds()) * time.Second
 	if timeout <= 0 {
@@ -79,7 +79,7 @@ func (a *agent) buildPod(job *reagentv1.JobAssignment, token string) *corev1.Pod
 			{Name: EnvJobToken, Value: token},
 			{Name: EnvAgentCA, Value: string(a.caPEM)},
 			{Name: "HOME", Value: "/home/runner"},
-			{Name: "REAGENT_WORK_DIR", Value: "/work"},
+			{Name: "FAROS_WORK_DIR", Value: "/work"},
 		},
 		Resources: corev1.ResourceRequirements{Requests: requests, Limits: limits},
 		SecurityContext: &corev1.SecurityContext{
@@ -101,7 +101,7 @@ func (a *agent) buildPod(job *reagentv1.JobAssignment, token string) *corev1.Pod
 
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
-			GenerateName: "reagent-run-",
+			GenerateName: "faros-run-",
 			Namespace:    a.opts.Namespace,
 			Labels:       a.podLabels(job.GetRunId()),
 		},

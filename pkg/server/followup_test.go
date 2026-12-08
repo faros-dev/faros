@@ -16,9 +16,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	gh "github.com/railgrid/reagent/pkg/codeprovider/github"
-	"github.com/railgrid/reagent/pkg/store"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	gh "github.com/faros-dev/faros/pkg/codeprovider/github"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 func TestAddressedElsewhere(t *testing.T) {
@@ -366,7 +366,7 @@ func TestFollowUp(t *testing.T) {
 	}
 	logLine := func(string, string) {}
 	run = f.claim(t, got[0].ID)
-	s.finishFollowUp(ctx, target, run, &reagentv1.RunResult{Reply: "You are right: load.go:8 returns an empty value. Thanks @alice."}, logLine)
+	s.finishFollowUp(ctx, target, run, &farosv1.RunResult{Reply: "You are right: load.go:8 returns an empty value. Thanks @alice."}, logLine)
 	posted := hub.replies["100"]
 	if !strings.Contains(posted, "You are right") || !ownReply(posted) || strings.Contains(posted, "@alice") {
 		t.Errorf("posted reply = %q", posted)
@@ -393,7 +393,7 @@ func TestFollowUp(t *testing.T) {
 	}
 	delete(hub.replies, "100")
 	silent := queue(108)
-	s.finishFollowUp(ctx, target, silent, &reagentv1.RunResult{}, logLine)
+	s.finishFollowUp(ctx, target, silent, &farosv1.RunResult{}, logLine)
 	if done, _ := s.store.GetRun(ctx, f.org.ID, silent.ID); done.Status != store.RunSucceeded || done.ReviewURL != "" || hub.replies["100"] != "" {
 		t.Errorf("a follow-up with nothing to say: %+v, posted %q", done, hub.replies["100"])
 	}
@@ -449,7 +449,7 @@ func TestFollowUpFromWebhook(t *testing.T) {
 		t.Fatal(err)
 	}
 	conn, err := s.store.InsertConnection(ctx, &store.Connection{
-		ID: id, OrgID: &org.ID, Kind: store.KindGitHub, Name: "reagent", Slug: "reagent",
+		ID: id, OrgID: &org.ID, Kind: store.KindGitHub, Name: "faros", Slug: "faros",
 		BaseURL: "https://github.invalid", APIURL: srv.URL, ExternalID: "42",
 		EncPrivateKey: s.box.Seal(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}),
 			secretLabel(id, "private_key")),
@@ -472,13 +472,13 @@ func TestFollowUpFromWebhook(t *testing.T) {
 	f := &polledRepository{s: s, gh: hub, org: org, conn: conn, repo: repos[0]}
 	f.postedReview(t, 9, 555)
 
-	const finding = `{"id":100,"body":"**Warning:** nil is not handled","user":{"login":"reagent[bot]","type":"Bot"},
+	const finding = `{"id":100,"body":"**Warning:** nil is not handled","user":{"login":"faros[bot]","type":"Bot"},
 		"pull_request_review_id":555,"path":"main.go","line":12}`
 	hub.byID = map[int]string{
 		100: finding,
 		200: `{"id":200,"body":"why not a map?","user":{"login":"bob","type":"User"},"pull_request_review_id":777}`,
 	}
-	hub.thread = "[" + finding + `,{"id":90,"body":"It can, see load.go:8.","user":{"login":"reagent[bot]","type":"Bot"},"in_reply_to_id":100}]`
+	hub.thread = "[" + finding + `,{"id":90,"body":"It can, see load.go:8.","user":{"login":"faros[bot]","type":"Bot"},"in_reply_to_id":100}]`
 
 	deliver := func(commentID int, login, userType string, inReplyTo int, body string) string {
 		t.Helper()
@@ -503,15 +503,15 @@ func TestFollowUpFromWebhook(t *testing.T) {
 		body      string
 		want      string
 	}{
-		{101, "mallory", "User", 100, "@reagent this is wrong", "ignored: pull request #9: @mallory cannot ask the reviewer; it takes write access to the repository"},
-		{102, "reagent[bot]", "Bot", 100, "It can.", "ignored: pull request #9: comments written by a bot are not answered"},
-		{103, "alice", "User", 200, "a slice keeps the order, as @reagent said", "ignored: pull request #9: the reply is not to a comment of the reviewer"},
+		{101, "mallory", "User", 100, "@faros this is wrong", "ignored: pull request #9: @mallory cannot ask the reviewer; it takes write access to the repository"},
+		{102, "faros[bot]", "Bot", 100, "It can.", "ignored: pull request #9: comments written by a bot are not answered"},
+		{103, "alice", "User", 200, "a slice keeps the order, as @faros said", "ignored: pull request #9: the reply is not to a comment of the reviewer"},
 		{104, "alice", "User", 100, "@bob do you agree?", "ignored: pull request #9: the reply does not mention the reviewer"},
 		{105, "alice", "User", 0, "looks fine", "ignored: pull request #9: the comment does not start with /review or mention the reviewer"},
-		{109, "alice", "User", 0, "is this copied from the chart, @reagent?", "ignored: pull request #9: the comment does not start with /review or mention the reviewer"},
+		{109, "alice", "User", 0, "is this copied from the chart, @faros?", "ignored: pull request #9: the comment does not start with /review or mention the reviewer"},
 		{107, "alice", "User", 100, "this is wrong, load() panics", "ignored: pull request #9: the reply does not mention the reviewer"},
-		{108, "alice", "User", 100, "@bob and @reagent-two: a slice keeps the order", "ignored: pull request #9: the reply does not mention the reviewer"},
-		{106, "alice", "User", 100, "it cannot, @reagent: load() panics instead", "processed: pull request #9: follow-up queued for @alice"},
+		{108, "alice", "User", 100, "@bob and @faros-two: a slice keeps the order", "ignored: pull request #9: the reply does not mention the reviewer"},
+		{106, "alice", "User", 100, "it cannot, @faros: load() panics instead", "processed: pull request #9: follow-up queued for @alice"},
 	} {
 		if got := deliver(tc.id, tc.login, tc.userType, tc.inReplyTo, tc.body); got != tc.want {
 			t.Errorf("comment %d: %q, want %q", tc.id, got, tc.want)
@@ -532,7 +532,7 @@ func TestFollowUpFromWebhook(t *testing.T) {
 	// A follow-up still waiting for its answer cannot be rerun.
 	rs := &runService{s: s}
 	asOwner := context.WithValue(ctx, scopedOrgKey{}, &scopedOrg{requested: org.Slug, org: org})
-	_, err = rs.RetryRun(asOwner, &reagentv1.RetryRunRequest{Org: org.Slug, Id: runs[0].ID})
+	_, err = rs.RetryRun(asOwner, &farosv1.RetryRunRequest{Org: org.Slug, Id: runs[0].ID})
 	if status.Code(err) != codes.FailedPrecondition {
 		t.Errorf("rerunning a queued follow-up: %v", err)
 	}
@@ -540,7 +540,7 @@ func TestFollowUpFromWebhook(t *testing.T) {
 	if _, err := s.store.CancelRun(ctx, org.ID, runs[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	again, err := rs.RetryRun(asOwner, &reagentv1.RetryRunRequest{Org: org.Slug, Id: runs[0].ID})
+	again, err := rs.RetryRun(asOwner, &farosv1.RetryRunRequest{Org: org.Slug, Id: runs[0].ID})
 	if err != nil {
 		t.Fatalf("rerunning a cancelled follow-up: %v", err)
 	}
@@ -558,7 +558,7 @@ func TestFollowUpFromWebhook(t *testing.T) {
 	// question about that line, answered in its own thread.
 	event, err := gh.ParseEvent([]byte(`{"action":"created","installation":{"id":1},
 		"repository":{"id":500,"full_name":"upstream/project"},"pull_request":{"number":9},
-		"comment":{"id":110,"body":"@reagent is this copied from the chart?","user":{"login":"alice","type":"User"},
+		"comment":{"id":110,"body":"@faros is this copied from the chart?","user":{"login":"alice","type":"User"},
 			"path":"model.fga","line":4,"diff_hunk":"@@ -0,0 +1,4 @@\n+model\n+  schema 1.1\n+type user\n+type core_module"}}`))
 	if err != nil {
 		t.Fatal(err)

@@ -1,4 +1,4 @@
-module github.com/railgrid/reagent
+module github.com/faros-dev/faros
 
 go 1.26.2
 

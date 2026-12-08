@@ -17,7 +17,7 @@ import (
 	"sort"
 	"strings"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
 )
 
 // When a job says the harness may change the code, the harness edits files in
@@ -147,7 +147,7 @@ func readEntry(root *os.Root, path string) (mode string, content []byte, ok bool
 
 // changes returns how the checkout differs from the commit that was checked
 // out: files that changed, appeared (unless ignored) or are gone.
-func (s *snapshot) changes(ctx context.Context) ([]*reagentv1.FileChange, error) {
+func (s *snapshot) changes(ctx context.Context) ([]*farosv1.FileChange, error) {
 	gitDir := filepath.Join(s.repo, ".git")
 	if info, err := os.Lstat(gitDir); err != nil || !info.IsDir() {
 		return nil, errors.New("the checkout's .git directory was replaced during the run")
@@ -167,9 +167,9 @@ func (s *snapshot) changes(ctx context.Context) ([]*reagentv1.FileChange, error)
 	}
 	defer root.Close()
 
-	var out []*reagentv1.FileChange
+	var out []*farosv1.FileChange
 	total := 0
-	add := func(c *reagentv1.FileChange) error {
+	add := func(c *farosv1.FileChange) error {
 		total += len(c.Content)
 		if len(out) == maxChangedFiles || total > maxChangeBytes {
 			return fmt.Errorf("the change is too large: more than %d files or %d MB", maxChangedFiles, maxChangeBytes>>20)
@@ -194,9 +194,9 @@ func (s *snapshot) changes(ctx context.Context) ([]*reagentv1.FileChange, error)
 		case err != nil:
 			return nil, err
 		case !ok:
-			err = add(&reagentv1.FileChange{Path: p, Deleted: true})
+			err = add(&farosv1.FileChange{Path: p, Deleted: true})
 		case mode != was.mode || blobID(content, len(was.sha)) != was.sha:
-			err = add(&reagentv1.FileChange{Path: p, Content: content, Mode: mode})
+			err = add(&farosv1.FileChange{Path: p, Content: content, Mode: mode})
 		}
 		if err != nil {
 			return nil, err
@@ -218,7 +218,7 @@ func (s *snapshot) changes(ctx context.Context) ([]*reagentv1.FileChange, error)
 		if !ok {
 			continue
 		}
-		if err := add(&reagentv1.FileChange{Path: p, Content: content, Mode: mode}); err != nil {
+		if err := add(&farosv1.FileChange{Path: p, Content: content, Mode: mode}); err != nil {
 			return nil, err
 		}
 	}

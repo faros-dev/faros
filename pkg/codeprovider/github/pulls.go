@@ -363,7 +363,7 @@ func (c *API) GetFile(ctx context.Context, repo, filePath, ref string, maxBytes 
 	}
 	req.Header.Set("Accept", "application/vnd.github.raw+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	req.Header.Set("User-Agent", "reagent")
+	req.Header.Set("User-Agent", "faros")
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	resp, err := httpClient.Do(req)
 	if err != nil {

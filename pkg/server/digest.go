@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	gh "github.com/railgrid/reagent/pkg/codeprovider/github"
-	"github.com/railgrid/reagent/pkg/store"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	gh "github.com/faros-dev/faros/pkg/codeprovider/github"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 // A digest tells a person what needs them in the repositories it names. On
@@ -888,7 +888,7 @@ func nextDigestDue(d *store.Digest, now time.Time) time.Time {
 // finishDigest turns a run's answer into the message, sends it to the webhook
 // when the digest has one, and records what was said. The cursor moves only
 // when that worked, so a failed delivery tells the same things next time.
-func (s *Server) finishDigest(ctx context.Context, run *store.Run, result *reagentv1.RunResult, logLine func(kind, text string)) {
+func (s *Server) finishDigest(ctx context.Context, run *store.Run, result *farosv1.RunResult, logLine func(kind, text string)) {
 	fail := func(detail string, err error) { s.failRun(ctx, nil, run, detail, err) }
 	if run.DigestID == nil {
 		fail("the run names no digest", nil)

@@ -31,7 +31,7 @@ function redirectToLogin(): void {
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (method !== "GET") {
-    headers["X-Reagent-CSRF"] = "1";
+    headers["X-Faros-CSRF"] = "1";
     headers["Content-Type"] = "application/json";
   }
 

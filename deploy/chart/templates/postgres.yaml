@@ -2,12 +2,12 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "reagent.name" . }}-postgres
+  name: {{ include "faros.name" . }}-postgres
   labels:
-    {{- include "reagent.labels" . | nindent 4 }}
+    {{- include "faros.labels" . | nindent 4 }}
 spec:
   selector:
-    {{- include "reagent.postgresSelector" . | nindent 4 }}
+    {{- include "faros.postgresSelector" . | nindent 4 }}
   ports:
     - name: postgres
       port: 5432
@@ -16,20 +16,20 @@ spec:
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: {{ include "reagent.name" . }}-postgres
+  name: {{ include "faros.name" . }}-postgres
   labels:
-    {{- include "reagent.labels" . | nindent 4 }}
+    {{- include "faros.labels" . | nindent 4 }}
     app.kubernetes.io/component: postgres
 spec:
-  serviceName: {{ include "reagent.name" . }}-postgres
+  serviceName: {{ include "faros.name" . }}-postgres
   replicas: 1
   selector:
     matchLabels:
-      {{- include "reagent.postgresSelector" . | nindent 6 }}
+      {{- include "faros.postgresSelector" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "reagent.postgresSelector" . | nindent 8 }}
+        {{- include "faros.postgresSelector" . | nindent 8 }}
     spec:
       automountServiceAccountToken: false
       containers:
@@ -37,9 +37,9 @@ spec:
           image: {{ .Values.postgres.image }}
           env:
             - name: POSTGRES_USER
-              value: reagent
+              value: faros
             - name: POSTGRES_DB
-              value: reagent
+              value: faros
             - name: POSTGRES_PASSWORD
               value: {{ .Values.postgres.password | quote }}
             - name: PGDATA
@@ -49,7 +49,7 @@ spec:
               containerPort: 5432
           readinessProbe:
             exec:
-              command: ["pg_isready", "-U", "reagent"]
+              command: ["pg_isready", "-U", "faros"]
             periodSeconds: 3
           volumeMounts:
             - name: data

@@ -13,6 +13,22 @@ export function ErrorBanner({ message, onRetry }: { message: string; onRetry?: (
   );
 }
 
+/**
+ * The Faros mark: a lighthouse whose lantern is a status pad, lit, with its
+ * beam. The tower takes the text colour; the lantern and beam are lamplight.
+ */
+export function FarosMark({ className }: { className?: string }) {
+  return (
+    <svg className={className ?? "brand-mark"} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <polygon className="brand-beam" points="14.5,5.6 24,1.8 24,12.2 14.5,8.4" />
+      <path d="M8.8 4.3 12 1.3l3.2 3z" fill="currentColor" />
+      <rect className="brand-lamp" x="9.6" y="4.6" width="4.8" height="4.8" rx="1" />
+      <rect x="8.2" y="9.6" width="7.6" height="1.5" rx="0.4" fill="currentColor" />
+      <path d="M9.7 11.6h4.6l1.5 10.9H8.2z" fill="currentColor" />
+    </svg>
+  );
+}
+
 export function Loading({ label = "Loading" }: { label?: string }) {
   return (
     <p className="loading" role="status">

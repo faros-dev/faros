@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
 )
 
 // A review normally only reads: the pull request is untrusted, and the
@@ -56,7 +56,7 @@ const sandboxLimits = "Commands run in a sandbox. They can write inside the chec
 // followUpDeepDiveNote is deepDiveNote for a follow-up: the question is
 // narrower than a review, so the note asks for the one check that settles it
 // instead of the whole list.
-func followUpDeepDiveNote(job *reagentv1.JobAssignment, timeout time.Duration) string {
+func followUpDeepDiveNote(job *farosv1.JobAssignment, timeout time.Duration) string {
 	return fmt.Sprintf(`
 
 ## Deep dive
@@ -81,7 +81,7 @@ Rules for running things:
 // deepDiveNote is the part of the prompt that tells the harness what a deep
 // dive is. It does not depend on the language: the harness works out how the
 // project builds from what is in the checkout.
-func deepDiveNote(job *reagentv1.JobAssignment, timeout time.Duration) string {
+func deepDiveNote(job *farosv1.JobAssignment, timeout time.Duration) string {
 	return fmt.Sprintf(`
 
 ## Deep dive

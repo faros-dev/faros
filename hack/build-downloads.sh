@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Builds the reagent binaries a server hands out at /download/ for
+# Builds the faros binaries a server hands out at /download/ for
 # /install.sh, the way a release names them:
 #
-#   reagent_<os>_<arch>.tar.gz   holding the one file `reagent`
+#   faros_<os>_<arch>.tar.gz   holding the one file `faros`
 #   checksums.txt                SHA-256 of each archive, as sha256sum prints
 #
 #   OUT=build/downloads VERSION=v1.2.3 hack/build-downloads.sh
@@ -25,14 +25,14 @@ archives=()
 for platform in $PLATFORMS; do
   os="${platform%/*}"
   arch="${platform#*/}"
-  echo "building reagent $VERSION for $os/$arch"
+  echo "building faros $VERSION for $os/$arch"
   CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
-    -ldflags "-s -w -X github.com/railgrid/reagent/pkg/version.Version=$VERSION" \
-    -o "$work/reagent" ./cmd/reagent
-  archive="reagent_${os}_${arch}.tar.gz"
+    -ldflags "-s -w -X github.com/faros-dev/faros/pkg/version.Version=$VERSION" \
+    -o "$work/faros" ./cmd/faros
+  archive="faros_${os}_${arch}.tar.gz"
   # COPYFILE_DISABLE keeps macOS's tar from adding its own metadata, which
   # other tars warn about.
-  COPYFILE_DISABLE=1 tar -C "$work" -czf "$OUT/$archive" reagent
+  COPYFILE_DISABLE=1 tar -C "$work" -czf "$OUT/$archive" faros
   archives+=("$archive")
 done
 

@@ -16,8 +16,8 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	"github.com/railgrid/reagent/pkg/runner"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	"github.com/faros-dev/faros/pkg/runner"
 )
 
 // RunPod is what a pod started by the agent runs: collect the job from the
@@ -32,7 +32,7 @@ func RunPod(ctx context.Context, log *slog.Logger) error {
 	// inherited by the harness, which reads untrusted code.
 	os.Unsetenv(EnvJobToken)
 
-	workDir := os.Getenv("REAGENT_WORK_DIR")
+	workDir := os.Getenv("FAROS_WORK_DIR")
 	if workDir == "" {
 		workDir = os.TempDir()
 	}
@@ -41,8 +41,8 @@ func RunPod(ctx context.Context, log *slog.Logger) error {
 
 // runJob reviews a job in this process. A variable so tests can stand in for
 // the review itself.
-var runJob = func(ctx context.Context, workDir string, job *reagentv1.JobAssignment, sink interface {
-	Send(*reagentv1.RunMessage) error
+var runJob = func(ctx context.Context, workDir string, job *farosv1.JobAssignment, sink interface {
+	Send(*farosv1.RunMessage) error
 }) error {
 	return runner.RunJob(ctx, workDir, job, sink)
 }
@@ -68,10 +68,10 @@ func runPod(ctx context.Context, agentURL, token, ca, workDir string, log *slog.
 		return err
 	}
 	defer conn.Close()
-	client := reagentv1.NewAgentPodServiceClient(conn)
+	client := farosv1.NewAgentPodServiceClient(conn)
 	ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
 
-	job, err := client.Fetch(ctx, &reagentv1.FetchJobRequest{}, grpc.WaitForReady(true))
+	job, err := client.Fetch(ctx, &farosv1.FetchJobRequest{}, grpc.WaitForReady(true))
 	if err != nil {
 		return fmt.Errorf("collect the job from the agent: %s", status.Convert(err).Message())
 	}

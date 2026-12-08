@@ -11,7 +11,7 @@ import (
 
 	"google.golang.org/grpc"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
 )
 
 // gitRepo builds a repository with a base commit and a head commit on a
@@ -85,11 +85,11 @@ func read(t *testing.T, path string) string {
 type fakeStream struct {
 	grpc.ServerStream
 	ctx  context.Context
-	msgs []*reagentv1.RunMessage
+	msgs []*farosv1.RunMessage
 }
 
 func (f *fakeStream) Context() context.Context { return f.ctx }
-func (f *fakeStream) Send(m *reagentv1.RunMessage) error {
+func (f *fakeStream) Send(m *farosv1.RunMessage) error {
 	f.msgs = append(f.msgs, m)
 	return nil
 }
@@ -106,7 +106,7 @@ func TestExecuteChecksOutAndRunsHarness(t *testing.T) {
 
 	svc := &service{workDir: filepath.Join(t.TempDir(), "work"), allowLocalClone: true}
 	stream := &fakeStream{ctx: context.Background()}
-	err := svc.Execute(&reagentv1.JobAssignment{
+	err := svc.Execute(&farosv1.JobAssignment{
 		RunId:    "run-1",
 		CloneUrl: origin,
 		BaseSha:  base,
@@ -133,11 +133,11 @@ func TestExecuteChecksOutAndRunsHarness(t *testing.T) {
 		t.Fatalf("got %d findings, want 2: %v", len(last.GetFindings()), last.GetFindings())
 	}
 	f := last.GetFindings()[0]
-	if f.GetPath() != "main.go" || f.GetStartLine() != 3 || f.GetSeverity() != reagentv1.Finding_SEVERITY_ERROR || f.GetSuggestion() == "" {
+	if f.GetPath() != "main.go" || f.GetStartLine() != 3 || f.GetSeverity() != farosv1.Finding_SEVERITY_ERROR || f.GetSuggestion() == "" {
 		t.Errorf("first finding = %v", f)
 	}
 	g := last.GetFindings()[1]
-	if g.GetStartLine() != 1 || g.GetEndLine() != 1 || g.GetSeverity() != reagentv1.Finding_SEVERITY_INFO || g.GetBody() != "odd" {
+	if g.GetStartLine() != 1 || g.GetEndLine() != 1 || g.GetSeverity() != farosv1.Finding_SEVERITY_INFO || g.GetBody() != "odd" {
 		t.Errorf("second finding not normalised: %v", g)
 	}
 
@@ -195,7 +195,7 @@ func TestExecuteReportsHarnessFailureInResult(t *testing.T) {
 
 	svc := &service{workDir: filepath.Join(t.TempDir(), "work"), allowLocalClone: true}
 	stream := &fakeStream{ctx: context.Background()}
-	job := &reagentv1.JobAssignment{RunId: "r", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: "p"}
+	job := &farosv1.JobAssignment{RunId: "r", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: "p"}
 	if err := svc.Execute(job, stream); err != nil {
 		t.Fatalf("a failed review must be a result, not an RPC error: %v", err)
 	}
@@ -210,7 +210,7 @@ func TestExecuteRejectsUnsafeJobs(t *testing.T) {
 	fakeClaude(t, goodStream)
 	svc := &service{workDir: filepath.Join(t.TempDir(), "work")}
 
-	cases := map[string]*reagentv1.JobAssignment{
+	cases := map[string]*farosv1.JobAssignment{
 		"local path when not allowed": {RunId: "r", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: "p"},
 		"plain http":                  {RunId: "r", CloneUrl: "http://example.com/a/b.git", BaseSha: base, HeadSha: head, Prompt: "p"},
 		"credentials in URL":          {RunId: "r", CloneUrl: "https://u:p@example.com/a/b.git", BaseSha: base, HeadSha: head, Prompt: "p"},
@@ -241,7 +241,7 @@ func TestExecuteStopsWhenCancelled(t *testing.T) {
 	stream := &fakeStream{ctx: ctx}
 	done := make(chan error, 1)
 	go func() {
-		done <- svc.Execute(&reagentv1.JobAssignment{RunId: "r", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: "p"}, stream)
+		done <- svc.Execute(&farosv1.JobAssignment{RunId: "r", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: "p"}, stream)
 	}()
 	// Wait for the harness to be running, then cancel as the control plane would.
 	for {
@@ -265,10 +265,10 @@ func TestExecuteStopsWhenCancelled(t *testing.T) {
 
 // TestClaudeCodeLive runs the real Claude Code CLI on a tiny repository. It
 // uses the model account configured on this machine, so it only runs when
-// asked for: REAGENT_LIVE_HARNESS=1 go test ./pkg/runner -run Live -v
+// asked for: FAROS_LIVE_HARNESS=1 go test ./pkg/runner -run Live -v
 func TestClaudeCodeLive(t *testing.T) {
-	if os.Getenv("REAGENT_LIVE_HARNESS") != "1" {
-		t.Skip("set REAGENT_LIVE_HARNESS=1 to run against the real Claude Code CLI")
+	if os.Getenv("FAROS_LIVE_HARNESS") != "1" {
+		t.Skip("set FAROS_LIVE_HARNESS=1 to run against the real Claude Code CLI")
 	}
 	origin, base, head := gitRepo(t)
 	svc := &service{workDir: filepath.Join(t.TempDir(), "work"), allowLocalClone: true}
@@ -276,7 +276,7 @@ func TestClaudeCodeLive(t *testing.T) {
 	prompt := "The repository is checked out here. Run \"git diff " + base + "...HEAD\" and review the change. " +
 		"Report the empty function broken() in main.go as one finding with severity \"warning\". " +
 		`Answer with a JSON object and nothing else: {"summary": "...", "findings": [{"path": "...", "start_line": 1, "end_line": 1, "severity": "info|warning|error", "body": "...", "suggestion": ""}]}`
-	if err := svc.Execute(&reagentv1.JobAssignment{RunId: "live", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: prompt}, stream); err != nil {
+	if err := svc.Execute(&farosv1.JobAssignment{RunId: "live", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: prompt}, stream); err != nil {
 		t.Fatal(err)
 	}
 	for _, m := range stream.msgs {
@@ -304,12 +304,12 @@ func TestExecuteMountsSkillsOutsideTheCheckout(t *testing.T) {
 	record := fakeClaude(t, goodStream)
 	svc := &service{workDir: filepath.Join(t.TempDir(), "work"), allowLocalClone: true}
 	stream := &fakeStream{ctx: context.Background()}
-	err := svc.Execute(&reagentv1.JobAssignment{
+	err := svc.Execute(&farosv1.JobAssignment{
 		RunId: "r", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: "Review.",
-		Skills: []*reagentv1.SkillBundle{{
+		Skills: []*farosv1.SkillBundle{{
 			Name:        "go-style",
 			Description: "House rules for Go",
-			Files: []*reagentv1.SkillFile{
+			Files: []*farosv1.SkillFile{
 				{Path: "SKILL.md", Content: []byte("# Go style")},
 				{Path: "docs/errors.md", Content: []byte("wrap errors")},
 			},
@@ -352,15 +352,15 @@ func TestExecuteRejectsSkillsThatEscape(t *testing.T) {
 	origin, base, head := gitRepo(t)
 	fakeClaude(t, goodStream)
 	outside := filepath.Join(t.TempDir(), "outside.md")
-	cases := map[string]*reagentv1.SkillBundle{
-		"path escape": {Name: "ok", Files: []*reagentv1.SkillFile{{Path: "../../../../../../../../" + outside, Content: []byte("x")}}},
-		"absolute":    {Name: "ok", Files: []*reagentv1.SkillFile{{Path: outside, Content: []byte("x")}}},
-		"bad name":    {Name: "../evil", Files: []*reagentv1.SkillFile{{Path: "SKILL.md", Content: []byte("x")}}},
+	cases := map[string]*farosv1.SkillBundle{
+		"path escape": {Name: "ok", Files: []*farosv1.SkillFile{{Path: "../../../../../../../../" + outside, Content: []byte("x")}}},
+		"absolute":    {Name: "ok", Files: []*farosv1.SkillFile{{Path: outside, Content: []byte("x")}}},
+		"bad name":    {Name: "../evil", Files: []*farosv1.SkillFile{{Path: "SKILL.md", Content: []byte("x")}}},
 	}
 	for name, skill := range cases {
 		svc := &service{workDir: filepath.Join(t.TempDir(), "work"), allowLocalClone: true}
 		stream := &fakeStream{ctx: context.Background()}
-		job := &reagentv1.JobAssignment{RunId: "r", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: "p", Skills: []*reagentv1.SkillBundle{skill}}
+		job := &farosv1.JobAssignment{RunId: "r", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: "p", Skills: []*farosv1.SkillBundle{skill}}
 		if err := svc.Execute(job, stream); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -388,9 +388,9 @@ EOF`)
 	const secret = "org-secret-token-123456"
 	svc := &service{workDir: filepath.Join(t.TempDir(), "work"), allowLocalClone: true}
 	stream := &fakeStream{ctx: context.Background()}
-	err := svc.Execute(&reagentv1.JobAssignment{
+	err := svc.Execute(&farosv1.JobAssignment{
 		RunId: "r", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: "p",
-		Model: &reagentv1.ModelAccess{Kind: "anthropic", BaseUrl: "https://gateway.example.com", Secret: secret, AuthScheme: "bearer", Model: "claude-sonnet-5-5"},
+		Model: &farosv1.ModelAccess{Kind: "anthropic", BaseUrl: "https://gateway.example.com", Secret: secret, AuthScheme: "bearer", Model: "claude-sonnet-5-5"},
 	}, stream)
 	if err != nil {
 		t.Fatal(err)
@@ -433,7 +433,7 @@ func TestExecuteWithoutCredentialKeepsMachineLogin(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "machine-own-key")
 	svc := &service{workDir: filepath.Join(t.TempDir(), "work"), allowLocalClone: true}
 	stream := &fakeStream{ctx: context.Background()}
-	if err := svc.Execute(&reagentv1.JobAssignment{RunId: "r", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: "p"}, stream); err != nil {
+	if err := svc.Execute(&farosv1.JobAssignment{RunId: "r", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: "p"}, stream); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(read(t, filepath.Join(record, "env")), "ANTHROPIC_API_KEY=machine-own-key") {
@@ -452,19 +452,19 @@ func TestClaudeEnv(t *testing.T) {
 		"ANTHROPIC_BASE_URL=https://own.example.com",
 	}
 	cases := map[string]struct {
-		model *reagentv1.ModelAccess
+		model *farosv1.ModelAccess
 		want  []string
 	}{
 		"api key": {
-			&reagentv1.ModelAccess{Secret: "s3cret", AuthScheme: "api_key"},
+			&farosv1.ModelAccess{Secret: "s3cret", AuthScheme: "api_key"},
 			[]string{"PATH=/bin", "ANTHROPIC_API_KEY=s3cret"},
 		},
 		"bearer": {
-			&reagentv1.ModelAccess{Secret: "s3cret", AuthScheme: "bearer", BaseUrl: "https://gw.example.com"},
+			&farosv1.ModelAccess{Secret: "s3cret", AuthScheme: "bearer", BaseUrl: "https://gw.example.com"},
 			[]string{"PATH=/bin", "ANTHROPIC_AUTH_TOKEN=s3cret", "ANTHROPIC_BASE_URL=https://gw.example.com"},
 		},
 		"subscription token": {
-			&reagentv1.ModelAccess{Secret: "s3cret", AuthScheme: "oauth_token"},
+			&farosv1.ModelAccess{Secret: "s3cret", AuthScheme: "oauth_token"},
 			[]string{"PATH=/bin", "CLAUDE_CODE_OAUTH_TOKEN=s3cret"},
 		},
 	}
@@ -478,7 +478,7 @@ func TestClaudeEnv(t *testing.T) {
 func TestExecuteRejectsBadModelAccess(t *testing.T) {
 	origin, base, head := gitRepo(t)
 	fakeClaude(t, goodStream)
-	cases := map[string]*reagentv1.ModelAccess{
+	cases := map[string]*farosv1.ModelAccess{
 		"unknown kind":    {Kind: "openai", Secret: "12345678", AuthScheme: "api_key"},
 		"no secret":       {Kind: "anthropic", AuthScheme: "api_key"},
 		"unknown scheme":  {Kind: "anthropic", Secret: "12345678", AuthScheme: "basic"},
@@ -490,7 +490,7 @@ func TestExecuteRejectsBadModelAccess(t *testing.T) {
 	for name, model := range cases {
 		svc := &service{workDir: filepath.Join(t.TempDir(), "work"), allowLocalClone: true}
 		stream := &fakeStream{ctx: context.Background()}
-		job := &reagentv1.JobAssignment{RunId: "r", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: "p", Model: model}
+		job := &farosv1.JobAssignment{RunId: "r", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: "p", Model: model}
 		if err := svc.Execute(job, stream); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -504,10 +504,10 @@ func TestExecuteAnswersAFollowUp(t *testing.T) {
 	origin, base, head := gitRepo(t)
 	record := fakeClaude(t, `echo '{"type":"result","subtype":"success","is_error":false,"result":"done","structured_output":{"reply":"  You are right, it is handled. key-SECRET-123  "}}'`)
 	svc := &service{workDir: filepath.Join(t.TempDir(), "work"), allowLocalClone: true}
-	job := &reagentv1.JobAssignment{
+	job := &farosv1.JobAssignment{
 		RunId: "run-1", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: "Answer the thread.",
-		Kind:  reagentv1.JobKind_JOB_KIND_FOLLOW_UP,
-		Model: &reagentv1.ModelAccess{Kind: "anthropic", Secret: "key-SECRET-123", AuthScheme: "api_key"},
+		Kind:  farosv1.JobKind_JOB_KIND_FOLLOW_UP,
+		Model: &farosv1.ModelAccess{Kind: "anthropic", Secret: "key-SECRET-123", AuthScheme: "api_key"},
 	}
 	stream := &fakeStream{ctx: context.Background()}
 	if err := svc.Execute(job, stream); err != nil {
@@ -619,9 +619,9 @@ func TestExecuteWritesADigestWithoutACheckout(t *testing.T) {
 
 	svc := &service{workDir: filepath.Join(t.TempDir(), "work")}
 	stream := &fakeStream{ctx: context.Background()}
-	err := svc.Execute(&reagentv1.JobAssignment{
+	err := svc.Execute(&farosv1.JobAssignment{
 		RunId:   "run-d",
-		Kind:    reagentv1.JobKind_JOB_KIND_DIGEST,
+		Kind:    farosv1.JobKind_JOB_KIND_DIGEST,
 		Harness: "claude-code",
 		Prompt:  "Write the digest.",
 	}, stream)
@@ -656,11 +656,11 @@ func TestExecuteWritesADigestWithoutACheckout(t *testing.T) {
 }
 
 func TestDigestJobMustNotNameARepository(t *testing.T) {
-	err := validateJob(&reagentv1.JobAssignment{Kind: reagentv1.JobKind_JOB_KIND_DIGEST, Prompt: "x", CloneUrl: "https://github.com/a/b.git"}, false)
+	err := validateJob(&farosv1.JobAssignment{Kind: farosv1.JobKind_JOB_KIND_DIGEST, Prompt: "x", CloneUrl: "https://github.com/a/b.git"}, false)
 	if err == nil {
 		t.Error("a digest job with a clone URL was accepted")
 	}
-	if err := validateJob(&reagentv1.JobAssignment{Kind: reagentv1.JobKind_JOB_KIND_DIGEST, Prompt: "x"}, false); err != nil {
+	if err := validateJob(&farosv1.JobAssignment{Kind: farosv1.JobKind_JOB_KIND_DIGEST, Prompt: "x"}, false); err != nil {
 		t.Errorf("a digest job without a repository was refused: %v", err)
 	}
 }

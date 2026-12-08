@@ -329,7 +329,7 @@ function DigestForm({
           placeholder={digest?.hasWebhookSecret ? "Leave empty to keep the current secret" : "Optional"}
         />
         <span className="field-hint">
-          Signs each request as GitHub signs its webhooks: <code>X-Reagent-Signature-256: sha256=…</code> over the body. Stored encrypted.
+          Signs each request as GitHub signs its webhooks: <code>X-Faros-Signature-256: sha256=…</code> over the body. Stored encrypted.
         </span>
       </label>
       <label className="choice">

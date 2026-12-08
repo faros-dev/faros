@@ -1,11 +1,11 @@
 #!/bin/sh
-# Installs the reagent binary for this machine from the reagent server at
+# Installs the faros binary for this machine from the faros server at
 # @@SERVER@@.
 #
 #   curl -fsSL @@SERVER@@/install.sh | sh
 #
 # It needs no root: the binary goes to ~/.local/bin, or to the directory in
-# REAGENT_INSTALL_DIR.
+# FAROS_INSTALL_DIR.
 set -eu
 
 SERVER="@@SERVER@@"
@@ -24,21 +24,21 @@ if [ -z "$home" ]; then
   uid="$(id -u)"
   home="$( (getent passwd "$uid" 2>/dev/null || awk -F: -v u="$uid" '$3 == u' /etc/passwd 2>/dev/null) | head -n 1 | cut -d: -f6)"
 fi
-DIR="${REAGENT_INSTALL_DIR:-}"
+DIR="${FAROS_INSTALL_DIR:-}"
 if [ -z "$DIR" ]; then
-  [ -n "$home" ] || fail "HOME is not set and this account has no home directory; set REAGENT_INSTALL_DIR to where reagent should go"
+  [ -n "$home" ] || fail "HOME is not set and this account has no home directory; set FAROS_INSTALL_DIR to where faros should go"
   DIR="$home/.local/bin"
 fi
 
 case "$(uname -s)" in
   Linux) os=linux ;;
   Darwin) os=darwin ;;
-  *) fail "reagent has no binary for $(uname -s); it runs on Linux and macOS" ;;
+  *) fail "faros has no binary for $(uname -s); it runs on Linux and macOS" ;;
 esac
 case "$(uname -m)" in
   x86_64 | amd64) arch=amd64 ;;
   arm64 | aarch64) arch=arm64 ;;
-  *) fail "reagent has no binary for $(uname -m) processors" ;;
+  *) fail "faros has no binary for $(uname -m) processors" ;;
 esac
 
 command -v curl >/dev/null 2>&1 || fail "curl is needed"
@@ -51,11 +51,11 @@ else
   fail "sha256sum or shasum is needed to check the download"
 fi
 
-archive="reagent_${os}_${arch}.tar.gz"
+archive="faros_${os}_${arch}.tar.gz"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-echo "Downloading reagent $VERSION for $os/$arch from $SERVER"
+echo "Downloading faros $VERSION for $os/$arch from $SERVER"
 curl -fsSL -o "$tmp/$archive" "$SERVER/download/$archive" ||
   fail "could not download $SERVER/download/$archive"
 curl -fsSL -o "$tmp/checksums.txt" "$SERVER/download/checksums.txt" ||
@@ -67,14 +67,14 @@ want="$(awk -v f="$archive" '$2 == f || $2 == "*" f { print $1 }' "$tmp/checksum
 got="$(sha256 "$tmp/$archive")"
 [ "$want" = "$got" ] || fail "the download does not match its checksum (expected $want, got $got)"
 
-tar -xzf "$tmp/$archive" -C "$tmp" reagent
+tar -xzf "$tmp/$archive" -C "$tmp" faros
 mkdir -p "$DIR"
 # Moved into place, not written over: a runner that is running the old binary
 # keeps running it until it is restarted.
-chmod 755 "$tmp/reagent"
-mv -f "$tmp/reagent" "$DIR/reagent"
+chmod 755 "$tmp/faros"
+mv -f "$tmp/faros" "$DIR/faros"
 
-echo "Installed reagent $("$DIR/reagent" version 2>/dev/null || echo "$VERSION") to $DIR/reagent"
+echo "Installed faros $("$DIR/faros" version 2>/dev/null || echo "$VERSION") to $DIR/faros"
 case ":$PATH:" in
   *":$DIR:"*) ;;
   *)

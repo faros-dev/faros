@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// Status is what `reagent runner status` reports: everything on this machine
+// Status is what `faros runner status` reports: everything on this machine
 // that decides whether the runner shows as online. The server's side of it,
 // whether the runner is connected right now, is on the Runners page.
 type Status struct {
@@ -25,7 +25,7 @@ type Status struct {
 	Name, Org, Server string
 	// ServerProblem is why the server could not be reached, or empty.
 	ServerProblem string
-	// Service is nil where reagent installs no service.
+	// Service is nil where faros installs no service.
 	Service *ServiceStatus
 }
 
@@ -246,7 +246,7 @@ func tailLines(text string, n int) []string {
 func (s *Status) Advice() []string {
 	var advice []string
 	if !s.Registered {
-		return []string{"No runner is registered in " + s.StateDir + ". Create one on the Runners page and run the `reagent runner install` command it shows. A runner registered with --state-dir needs the same flag here."}
+		return []string{"No runner is registered in " + s.StateDir + ". Create one on the Runners page and run the `faros runner install` command it shows. A runner registered with --state-dir needs the same flag here."}
 	}
 	if s.ServerProblem != "" {
 		advice = append(advice, "The server could not be reached from this machine ("+s.ServerProblem+"). The runner retries by itself once it can.")
@@ -257,12 +257,12 @@ func (s *Status) Advice() []string {
 	}
 	switch {
 	case !svc.Installed:
-		return append(advice, "No service is installed for this user, so the runner is online only while `reagent runner start` is open in a terminal. `reagent runner install` keeps it running; it needs no token on a machine that is already registered.")
+		return append(advice, "No service is installed for this user, so the runner is online only while `faros runner start` is open in a terminal. `faros runner install` keeps it running; it needs no token on a machine that is already registered.")
 	case svc.ManagerProblem != "":
 		// Whether the service runs is unknown; the log below still tells.
 		advice = append(advice, "Whether the service is running could not be read: "+svc.ManagerProblem)
 	case !svc.Loaded:
-		advice = append(advice, "The service is installed but "+svc.Manager+" has not loaded it. Run `reagent runner install` again from a terminal on this machine's desktop session.")
+		advice = append(advice, "The service is installed but "+svc.Manager+" has not loaded it. Run `faros runner install` again from a terminal on this machine's desktop session.")
 	case !svc.Running:
 		why := "is not running"
 		if svc.LastExit != "" {
@@ -317,9 +317,9 @@ func logAdvice(svc *ServiceStatus, now time.Time) []string {
 	}
 	switch {
 	case strings.Contains(last, "no longer accepts this runner's credential"):
-		return []string{"The server no longer knows this runner: it was deleted. Create a new one on the Runners page, remove the old state directory and run the new `reagent runner install` command."}
+		return []string{"The server no longer knows this runner: it was deleted. Create a new one on the Runners page, remove the old state directory and run the new `faros runner install` command."}
 	case dropped >= 3:
-		return []string{"The runner connects and is dropped again within moments, over and over. That is what two processes sharing one registration look like, each taking the other's place: look for a second one with `pgrep -fl \"reagent runner\"` (a `reagent runner start` left open in a terminal, or a copy of the state directory on another machine) and stop it."}
+		return []string{"The runner connects and is dropped again within moments, over and over. That is what two processes sharing one registration look like, each taking the other's place: look for a second one with `pgrep -fl \"faros runner\"` (a `faros runner start` left open in a terminal, or a copy of the state directory on another machine) and stop it."}
 	case strings.Contains(last, "disconnected, retrying"):
 		return []string{"The runner lost its connection and is retrying; the error in the last log line says why. Nothing needs doing unless it stays this way."}
 	case connected:

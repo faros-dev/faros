@@ -195,7 +195,7 @@ func (a *App) WebhookURL(ctx context.Context) (string, error) {
 // unexpected answer never blocks connecting an app.
 func (a *App) ClientSecretRejected(ctx context.Context) bool {
 	basic := "Basic " + base64.StdEncoding.EncodeToString([]byte(a.ClientID+":"+a.ClientSecret))
-	body := map[string]string{"access_token": "reagent-credential-check"}
+	body := map[string]string{"access_token": "faros-credential-check"}
 	err := do(ctx, http.MethodPost, a.APIURL+"/applications/"+url.PathEscape(a.ClientID)+"/token", basic, body, nil)
 	var apiErr *APIError
 	return errors.As(err, &apiErr) && apiErr.Status == http.StatusUnauthorized

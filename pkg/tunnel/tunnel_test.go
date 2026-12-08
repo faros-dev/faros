@@ -10,16 +10,16 @@ import (
 
 	"google.golang.org/grpc"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	"github.com/railgrid/reagent/pkg/tunnel"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	"github.com/faros-dev/faros/pkg/tunnel"
 )
 
 type fakeRunner struct {
-	reagentv1.UnimplementedRunnerServiceServer
+	farosv1.UnimplementedRunnerServiceServer
 }
 
-func (fakeRunner) Info(context.Context, *reagentv1.InfoRequest) (*reagentv1.RunnerInfo, error) {
-	return &reagentv1.RunnerInfo{Hostname: "test-host"}, nil
+func (fakeRunner) Info(context.Context, *farosv1.InfoRequest) (*farosv1.RunnerInfo, error) {
+	return &farosv1.RunnerInfo{Hostname: "test-host"}, nil
 }
 
 // controlPlane accepts tunnels from callers presenting the right credential
@@ -50,7 +50,7 @@ func controlPlane(t *testing.T, credential string) (*httptest.Server, <-chan *gr
 
 func newRunnerServer() *grpc.Server {
 	s := grpc.NewServer()
-	reagentv1.RegisterRunnerServiceServer(s, fakeRunner{})
+	farosv1.RegisterRunnerServiceServer(s, fakeRunner{})
 	return s
 }
 
@@ -72,9 +72,9 @@ func TestControlPlaneCallsRunnerOverTunnel(t *testing.T) {
 
 	callCtx, callCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer callCancel()
-	client := reagentv1.NewRunnerServiceClient(cc)
+	client := farosv1.NewRunnerServiceClient(cc)
 	for i := 0; i < 3; i++ {
-		info, err := client.Info(callCtx, &reagentv1.InfoRequest{})
+		info, err := client.Info(callCtx, &farosv1.InfoRequest{})
 		if err != nil {
 			t.Fatalf("call %d over tunnel: %v", i, err)
 		}
@@ -116,7 +116,7 @@ func TestServeReturnsWhenControlPlaneDrops(t *testing.T) {
 	}
 	callCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := reagentv1.NewRunnerServiceClient(cc).Info(callCtx, &reagentv1.InfoRequest{}); err != nil {
+	if _, err := farosv1.NewRunnerServiceClient(cc).Info(callCtx, &farosv1.InfoRequest{}); err != nil {
 		t.Fatalf("call over tunnel: %v", err)
 	}
 	cc.Close()

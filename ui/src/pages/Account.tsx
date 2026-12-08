@@ -76,7 +76,7 @@ export function Account() {
       <section>
         <h2>API tokens</h2>
         <p className="muted">
-          Created by <code>reagent login</code>. Revoking one signs that machine out.
+          Created by <code>faros login</code>. Revoking one signs that machine out.
         </p>
         {tokens.loading ? (
           <Loading label="Loading tokens" />
@@ -84,7 +84,7 @@ export function Account() {
           <ErrorBanner message={tokens.error} onRetry={() => void tokens.reload()} />
         ) : list.length === 0 ? (
           <p className="empty-inline">
-            No API tokens. Run <code>reagent login</code> in a terminal to create one.
+            No API tokens. Run <code>faros login</code> in a terminal to create one.
           </p>
         ) : (
           <div className="table-wrap">

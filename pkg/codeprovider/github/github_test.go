@@ -55,11 +55,11 @@ func TestVerifySignature(t *testing.T) {
 
 func TestManifestJSON(t *testing.T) {
 	base := Manifest{
-		Name:         "reagent-acme",
-		HomepageURL:  "https://reagent.example.com",
-		WebhookURL:   "https://reagent.example.com/webhooks/github",
-		RedirectURL:  "https://reagent.example.com/connect/github/manifest",
-		CallbackURLs: []string{"https://reagent.example.com/connect/github/installed"},
+		Name:         "faros-acme",
+		HomepageURL:  "https://faros.example.com",
+		WebhookURL:   "https://faros.example.com/webhooks/github",
+		RedirectURL:  "https://faros.example.com/connect/github/manifest",
+		CallbackURLs: []string{"https://faros.example.com/connect/github/installed"},
 	}
 
 	decode := func(m Manifest) map[string]any {

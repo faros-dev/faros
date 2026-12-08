@@ -3,7 +3,7 @@
 {{- end -}}
 
 {{- define "agent.labels" -}}
-app.kubernetes.io/name: reagent-agent
+app.kubernetes.io/name: faros-agent
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- /* "+" is not allowed in a label value, and Flux appends "+<digest>" to the version of a chart it installs from an OCI repository. */}}
@@ -11,7 +11,7 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | 
 {{- end -}}
 
 {{- define "agent.selector" -}}
-app.kubernetes.io/name: reagent-agent
+app.kubernetes.io/name: faros-agent
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/component: agent
 {{- end -}}

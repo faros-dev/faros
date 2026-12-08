@@ -4,7 +4,7 @@ import { api } from "../api";
 import { errorMessage } from "../api/client";
 import { preferredOrg, rememberOrg, SessionContext, sortOrgs } from "../lib/session";
 import { useLoad } from "../lib/useLoad";
-import { Avatar, ErrorBanner, Loading } from "./ui";
+import { Avatar, ErrorBanner, FarosMark, Loading } from "./ui";
 
 const GROUPS = [
   {
@@ -118,7 +118,8 @@ export function AppShell() {
         <aside className="rail">
           <div className="rail-top">
             <Link to="/" className="brand">
-              reagent
+              <FarosMark />
+              faros
             </Link>
             <label className="org-switcher">
               <span className="visually-hidden">Organization</span>

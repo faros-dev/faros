@@ -272,7 +272,7 @@ func (c *API) JobLog(ctx context.Context, repo string, jobID int64, maxBytes int
 		return "", err
 	}
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	req.Header.Set("User-Agent", "reagent")
+	req.Header.Set("User-Agent", "faros")
 	// GitHub answers with a redirect to where the log is kept. The client
 	// does not send the token along to another host.
 	req.Header.Set("Authorization", "Bearer "+c.Token)

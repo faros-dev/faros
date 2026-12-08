@@ -14,14 +14,14 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 
-	"github.com/railgrid/reagent/pkg/store"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 const (
 	// providerOIDC is the identity provider ID of generic OpenID Connect
 	// sign-in (Dex, Keycloak, Okta, Entra ID, ...).
 	providerOIDC    = "oidc"
-	oidcFlowCookie  = "reagent_oidc_flow"
+	oidcFlowCookie  = "faros_oidc_flow"
 	oidcCallback    = "/auth/" + providerOIDC + "/callback"
 	oidcFlowMaxAge  = 600
 	oidcHTTPTimeout = 15 * time.Second

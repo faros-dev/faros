@@ -1,8 +1,8 @@
-# reagent design
+# faros design
 
 Status: draft, 2026-11-23
 
-reagent is a code review bot where the reviewer is a coding harness (Claude Code,
+faros is a code review bot where the reviewer is a coding harness (Claude Code,
 Codex, OpenCode) running against a real checkout of the pull request. It connects
 to GitHub through a GitHub App, and runs the harness either on a machine you own
 or in a pod in a cluster you own, using your own model.
@@ -61,12 +61,12 @@ Code provider ─webhooks─▶ ┌───────────────
 
 Components, all built from one Go module:
 
-- `reagent server`: API, webhook ingest, dispatcher, embedded UI, migrations.
-- `reagent runner`: checks out the PR, runs the harness, streams results.
-- `reagent agent`: runs in a tenant cluster and creates a Job per run.
-- `reagent` CLI: login, org and runner management.
+- `faros server`: API, webhook ingest, dispatcher, embedded UI, migrations.
+- `faros runner`: checks out the PR, runs the harness, streams results.
+- `faros agent`: runs in a tenant cluster and creates a Job per run.
+- `faros` CLI: login, org and runner management.
 
-- `reagent proxy`: model proxy used by the managed provider.
+- `faros proxy`: model proxy used by the managed provider.
 
 Everything outside the control plane dials out to it. Nothing needs an inbound
 port, and the control plane stores no kubeconfigs.
@@ -181,7 +181,7 @@ Rules:
 - The instance app also serves as the GitHub sign-in app, so creating it is
   the only setup GitHub sign-in needs.
 - When an org app is added, the server checks its permissions and events
-  against what reagent needs and reports what is missing.
+  against what faros needs and reports what is missing.
 
 Required permissions: contents write (to push to the pull requests the
 reviewer opens; every token a runner gets is narrowed to read), pull requests
@@ -262,7 +262,7 @@ All three providers end in the same `runner` binary speaking the same protocol.
 registers itself with a token from the UI and waits for jobs. It uses the harness and
 model credentials already present on that machine.
 
-**Agent provider.** A `reagent agent` Deployment in the tenant's cluster holds
+**Agent provider.** A `faros agent` Deployment in the tenant's cluster holds
 an org-scoped token and dials out. For each job it creates a Kubernetes Job
 from a template, mounting a Secret that holds the endpoint and key for the
 tenant's model gateway. The runner in the pod dials the control plane with a
@@ -279,7 +279,7 @@ The managed provider runs untrusted PR code from many tenants on shared
 infrastructure, so it has stricter rules than the other two:
 
 - The pod never receives the model credential. It is given a per-run token and
-  a base URL pointing at `reagent proxy`, which authenticates the run, attaches
+  a base URL pointing at `faros proxy`, which authenticates the run, attaches
   the org's real credential and forwards the request. Code in the PR cannot
   read or exfiltrate the key, and the proxy can cap requests and tokens per
   run.
@@ -297,11 +297,11 @@ filesystem where the harness allows it, and resource limits.
 
 A runner exists in the control plane before it runs anywhere.
 
-1. An org admin clicks "Create runner" in the UI (or runs `reagent runner
+1. An org admin clicks "Create runner" in the UI (or runs `faros runner
    create`), giving it a name, labels and `max_parallel`. The runner appears as
    `pending`.
 2. The UI shows a registration token once, inside a ready-to-copy command:
-   `reagent runner start --server URL --token rgr_…`. The token is single-use
+   `faros runner start --server URL --token rgr_…`. The token is single-use
    and expires after one hour if unused.
 3. On first start the runner calls `Register` with the token. The server
    returns a long-lived runner credential, which the runner stores in its state
@@ -310,7 +310,7 @@ A runner exists in the control plane before it runs anywhere.
    the UI shows it as `online`.
 5. Later starts need no flags; the runner reuses the stored credential.
 
-The machine gets the `reagent` binary from the server it will connect to:
+The machine gets the `faros` binary from the server it will connect to:
 `curl -fsSL URL/install.sh | sh`, shown above the command with the token. The
 published server image carries the binary for Linux and macOS on amd64 and
 arm64 and serves the archives at `/download/` with their SHA-256 checksums.
@@ -443,7 +443,7 @@ Inside the runner, one adapter per harness. Each adapter:
   repository, mounted into the harness.
 
 Resolution order is instance defaults, then org, then repo settings, then a
-`.reagent/` directory read from the PR's **base** branch. The PR head is never
+`.faros/` directory read from the PR's **base** branch. The PR head is never
 a source of configuration. The resolved set is snapshotted on the run.
 
 A built-in default rule and prompt review every non-draft PR, so an org gets
@@ -492,7 +492,7 @@ the thread, checks the code as it is now, and answers in the thread.
 - **The reviewer's own replies.** With an app they are written by a bot and
   ignored as such. A GitHub user shares its login with a person, so every
   reply the reviewer posts ends in a marker that does not render
-  (`<!-- reagent:reply -->`), and a comment carrying it is never answered.
+  (`<!-- faros:reply -->`; `<!-- reagent:reply -->` from before the rename is still recognised), and a comment carrying it is never answered.
 - **It is a run.** A follow-up is a row in `runs` with `kind = 'follow_up'`,
   the ID of the comment that started the thread and of the reply it answers.
   It goes through the same queue, dispatcher, runners, limits and log as a
@@ -570,7 +570,7 @@ fix.
   anything under `.github/workflows` (a workflow runs with the repository's
   secrets, and the app has no `workflows` permission anyway), unknown file
   modes, and changes over the size limits.
-- **Where it goes.** The branch is `reagent/pr-<number>-<run>`. The pull
+- **Where it goes.** The branch is `faros/pr-<number>-<run>`. The pull
   request targets the branch of the pull request it was asked on, so it
   shows only the change and GitHub retargets it when that one merges. When
   that branch is in a fork, or its pull request is no longer open, it targets
@@ -730,7 +730,7 @@ on GitHub by a digest.
   login, when it ran, the items with the event's repository, number, title,
   author, kind and URL beside the harness's line, and the note. It is signed
   with the digest's secret like GitHub signs its own
-  (`X-Reagent-Signature-256: sha256=<hmac>`), the secret write-only like
+  (`X-Faros-Signature-256: sha256=<hmac>`), the secret write-only like
   every secret. `format = slack` sends the same rendered as a Slack message
   (`text` in mrkdwn with a link per item) for Slack and Mattermost incoming
   webhooks, and `format = discord` as Discord messages (`content`, at most
@@ -889,7 +889,7 @@ findings(id, run_id, path, start_line, end_line, severity, body, suggestion,
 
 ## API
 
-The protobuf files in `api/proto/reagent/v1` are the single source of truth for
+The protobuf files in `api/proto/faros/v1` are the single source of truth for
 the API. Go types, gRPC stubs, the REST gateway and the Swagger spec are all
 generated from them; nothing in the API surface is written by hand.
 
@@ -911,7 +911,7 @@ Generation uses `protoc` with four plugins, run by `make proto`:
 - `protoc-gen-go` and `protoc-gen-go-grpc` for messages and gRPC stubs.
 - `protoc-gen-grpc-gateway` for the REST reverse proxy.
 - `protoc-gen-openapiv2` for the Swagger (OpenAPI 2.0) spec, merged into one
-  `api/openapi/reagent.swagger.json`.
+  `api/openapi/faros.swagger.json`.
 
 Conventions:
 
@@ -924,7 +924,7 @@ Conventions:
 - `protoc` and plugin versions are pinned in the repo and installed into
   `hack/tools/bin`, so every developer and CI generate identical output.
 - Generated code is committed. CI runs `make proto` and fails on any diff.
-- The package is versioned (`reagent.v1`). Breaking changes go in a new
+- The package is versioned (`faros.v1`). Breaking changes go in a new
   package, not in place.
 
 Serving:
@@ -998,22 +998,22 @@ links can be shared.
 
 ## CLI
 
-`reagent` is the same binary as the server, runner and agent. As a CLI it talks
+`faros` is the same binary as the server, runner and agent. As a CLI it talks
 to the gRPC API with the generated clients and covers everything the UI does.
 
 **Login.** One flow that works on a desktop and over SSH:
 
-1. `reagent login [--server URL]` asks the server for a login request and
+1. `faros login [--server URL]` asks the server for a login request and
    prints a URL and a short code, opening the browser when it can.
 2. The user signs in with GitHub in the browser if needed, sees the code and
    the machine name, and approves.
 3. The CLI, which has been polling, receives an API token named after the
    machine. It appears under Account in the UI and can be revoked there.
 
-The server defaults to the hosted service. For CI, `REAGENT_TOKEN` and
-`REAGENT_SERVER` replace login.
+The server defaults to the hosted service. For CI, `FAROS_TOKEN` and
+`FAROS_SERVER` replace login.
 
-**Configuration.** `~/.config/reagent/config.yaml` holds named contexts, each
+**Configuration.** `~/.config/faros/config.yaml` holds named contexts, each
 with a server URL and a current org, so one machine can use the hosted service
 and a self-hosted instance. Tokens go in the OS keychain, with a `0600` file as
 fallback.
@@ -1035,11 +1035,11 @@ fallback.
 | `run list\|get\|logs -f\|retry\|cancel` | Inspect and control runs |
 | `review <pr-url>` | Trigger a review and follow it |
 
-`runner start` does not need `reagent login`. It takes the registration token
+`runner start` does not need `faros login`. It takes the registration token
 from "Create runner" and registers itself (see Runner registration).
 
 Rules, prompts and skills use one YAML format shared by `apply -f`, the
-`.reagent/` directory in a repository and the UI's export, so configuration can
+`.faros/` directory in a repository and the UI's export, so configuration can
 move between them unchanged.
 
 All listing commands accept `-o table|json|yaml`.
@@ -1063,12 +1063,12 @@ Local development uses Tilt on a kind cluster:
 ## Repository layout
 
 ```
-api/proto/reagent/v1/ protobuf definitions (source of truth)
+api/proto/faros/v1/ protobuf definitions (source of truth)
 api/gen/              generated Go, gRPC and gateway code
 api/openapi/          generated Swagger spec
 third_party/          vendored google/api and openapiv2 protos
 hack/tools/           pinned protoc and plugins
-cmd/reagent/          single binary: server, runner, agent, CLI
+cmd/faros/          single binary: server, runner, agent, CLI
 pkg/cli/              commands
 pkg/client/           gRPC client dialing
 pkg/server/           API services, sign-in, tunnel endpoint
@@ -1090,7 +1090,7 @@ Tiltfile
 3. Runner with the tunnel provider and the Claude Code adapter. First review
    posted end to end with the default rule.
 4. Org-owned GitHub Apps.
-5. Rules, prompts and skills with layering and `.reagent/`.
+5. Rules, prompts and skills with layering and `.faros/`.
 6. Agent provider with the cluster agent.
 7. Managed provider: model credentials, model proxy, sandboxed runtime, quotas.
 8. Codex and OpenCode adapters, UI polish.
@@ -1135,7 +1135,7 @@ Where the build departs from the design above:
   replaced per-language checks run by the runner, which could compile Go and
   parse other languages but never run a test.
 - The Runners page flags runners whose release is older than the server's and
-  gives the upgrade command: `/install.sh` followed by `reagent runner
+  gives the upgrade command: `/install.sh` followed by `faros runner
   restart`, which rewrites the installed service for the new binary.
 - The harness loads only the runner user's own settings. Settings, hooks and
   MCP servers in the checkout are ignored, because the checkout is the pull
@@ -1149,7 +1149,7 @@ Where the build departs from the design above:
   written to a directory beside the checkout and announced in the prompt,
   which works for any harness, instead of being installed into a
   harness-specific skills directory. From the repository only
-  `.reagent/review.md` on the base branch is read.
+  `.faros/review.md` on the base branch is read.
 
 - Model credentials, ahead of the managed provider they were designed for. An
   org stores an endpoint and key; a rule or the org default selects one; the

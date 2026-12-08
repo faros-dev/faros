@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	gh "github.com/railgrid/reagent/pkg/codeprovider/github"
-	"github.com/railgrid/reagent/pkg/store"
+	gh "github.com/faros-dev/faros/pkg/codeprovider/github"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
 // With automatic reviews off, a pull request event queues nothing, and the

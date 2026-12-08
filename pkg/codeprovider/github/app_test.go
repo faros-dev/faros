@@ -29,7 +29,7 @@ func TestSatisfies(t *testing.T) {
 
 func TestGetAppAndWebhookURL(t *testing.T) {
 	key, keyPEM := testKey(t)
-	hook := `{"url":"https://reagent.example.com/webhooks/github","content_type":"json"}`
+	hook := `{"url":"https://faros.example.com/webhooks/github","content_type":"json"}`
 	hookStatus := http.StatusOK
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /app", func(w http.ResponseWriter, r *http.Request) {
@@ -66,7 +66,7 @@ func TestGetAppAndWebhookURL(t *testing.T) {
 		t.Errorf("settings URL for a personal app = %q, want %q", got, want)
 	}
 
-	if got, err := app.WebhookURL(context.Background()); err != nil || got != "https://reagent.example.com/webhooks/github" {
+	if got, err := app.WebhookURL(context.Background()); err != nil || got != "https://faros.example.com/webhooks/github" {
 		t.Errorf("webhook URL = %q, %v", got, err)
 	}
 	// An app without a webhook is not an error.

@@ -13,20 +13,20 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	gh "github.com/railgrid/reagent/pkg/codeprovider/github"
-	"github.com/railgrid/reagent/pkg/store"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	gh "github.com/faros-dev/faros/pkg/codeprovider/github"
+	"github.com/faros-dev/faros/pkg/store"
 )
 
-// This file covers a GitHub App that reagent did not create: connecting one
+// This file covers a GitHub App that faros did not create: connecting one
 // from its credentials, replacing those credentials, and checking that an app
 // (however it was connected) is allowed to do what reviews need.
 
 // newConnectionAccess checks that the caller may create a connection of the
 // given scope, and that an instance-wide one does not exist yet.
-func (s *Server) newConnectionAccess(ctx context.Context, orgSlug string, scope reagentv1.ConnectionScope) (org *store.Org, instanceWide bool, err error) {
+func (s *Server) newConnectionAccess(ctx context.Context, orgSlug string, scope farosv1.ConnectionScope) (org *store.Org, instanceWide bool, err error) {
 	switch scope {
-	case reagentv1.ConnectionScope_CONNECTION_SCOPE_INSTANCE:
+	case farosv1.ConnectionScope_CONNECTION_SCOPE_INSTANCE:
 		if org, err = s.orgAccess(ctx, orgSlug, store.RoleMember); err != nil {
 			return nil, false, err
 		}
@@ -39,7 +39,7 @@ func (s *Server) newConnectionAccess(ctx context.Context, orgSlug string, scope 
 			return nil, false, err
 		}
 		return org, true, nil
-	case reagentv1.ConnectionScope_CONNECTION_SCOPE_ORG:
+	case farosv1.ConnectionScope_CONNECTION_SCOPE_ORG:
 		org, err = s.orgAccess(ctx, orgSlug, store.RoleOwner)
 		return org, false, err
 	default:
@@ -90,7 +90,7 @@ func readApp(ctx context.Context, app *gh.App) (*gh.AppInfo, error) {
 // checkClient verifies OAuth credentials against the app they claim to be for.
 func checkClient(ctx context.Context, app *gh.App, info *gh.AppInfo) error {
 	if app.ClientID == "" || app.ClientSecret == "" {
-		return status.Error(codes.InvalidArgument, "client_id and client_secret are required: they are how reagent confirms that whoever installs the app owns the installation")
+		return status.Error(codes.InvalidArgument, "client_id and client_secret are required: they are how faros confirms that whoever installs the app owns the installation")
 	}
 	if info.ClientID != "" && info.ClientID != app.ClientID {
 		return status.Errorf(codes.InvalidArgument, "client_id is not this app's; its client ID is %s", info.ClientID)
@@ -101,7 +101,7 @@ func checkClient(ctx context.Context, app *gh.App, info *gh.AppInfo) error {
 	return nil
 }
 
-func (c *codeProviderService) ConnectGitHubApp(ctx context.Context, req *reagentv1.ConnectGitHubAppRequest) (*reagentv1.Connection, error) {
+func (c *codeProviderService) ConnectGitHubApp(ctx context.Context, req *farosv1.ConnectGitHubAppRequest) (*farosv1.Connection, error) {
 	s := c.s
 	if s.box == nil {
 		return nil, status.Error(codes.FailedPrecondition, "set an encryption key on the server before connecting a code provider (--encryption-key)")
@@ -174,7 +174,7 @@ func (c *codeProviderService) ConnectGitHubApp(ctx context.Context, req *reagent
 	return c.connectionPB(stored, org, user), nil
 }
 
-func (c *codeProviderService) UpdateGitHubApp(ctx context.Context, req *reagentv1.UpdateGitHubAppRequest) (*reagentv1.Connection, error) {
+func (c *codeProviderService) UpdateGitHubApp(ctx context.Context, req *farosv1.UpdateGitHubAppRequest) (*farosv1.Connection, error) {
 	s := c.s
 	org, err := s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
@@ -248,10 +248,10 @@ func sharedScope(ctx context.Context, conn *store.Connection) context.Context {
 }
 
 // permissionChecks compares granted permissions with what reviews need.
-func permissionChecks(granted map[string]string) (checks []*reagentv1.PermissionCheck, missing []string) {
+func permissionChecks(granted map[string]string) (checks []*farosv1.PermissionCheck, missing []string) {
 	for _, r := range gh.RequiredPermissions() {
 		ok := gh.Satisfies(granted[r.Name], r.Level)
-		checks = append(checks, &reagentv1.PermissionCheck{
+		checks = append(checks, &farosv1.PermissionCheck{
 			Name: r.Name, Required: r.Level, Granted: granted[r.Name], Ok: ok, Purpose: r.Purpose,
 		})
 		if !ok {
@@ -264,15 +264,15 @@ func permissionChecks(granted map[string]string) (checks []*reagentv1.Permission
 // permissionProblem says what to change on GitHub for a permission the app
 // lacks, in the words of GitHub's settings page. What is between ** is what
 // the reader has to find or pick there, and the UI sets it in bold.
-func permissionProblem(p *reagentv1.PermissionCheck) string {
+func permissionProblem(p *farosv1.PermissionCheck) string {
 	return fmt.Sprintf("Under **Repository permissions**, change **%s** from **%s** to **%s**. Needed for %s.",
 		gh.PermissionLabel(p.Name), gh.LevelLabel(p.Granted), gh.LevelLabel(p.Required), p.Purpose)
 }
 
 // githubRequirements is what an existing app has to be set to before its
 // credentials are pasted here.
-func (s *Server) githubRequirements() *reagentv1.GitHubAppRequirements {
-	req := &reagentv1.GitHubAppRequirements{
+func (s *Server) githubRequirements() *farosv1.GitHubAppRequirements {
+	req := &farosv1.GitHubAppRequirements{
 		CallbackUrl:       s.cfg.ExternalURL + githubInstallCallback,
 		SignInCallbackUrl: s.cfg.ExternalURL + "/auth/" + providerGitHub + "/callback",
 	}
@@ -281,12 +281,12 @@ func (s *Server) githubRequirements() *reagentv1.GitHubAppRequirements {
 	}
 	req.Permissions, _ = permissionChecks(nil)
 	for _, e := range gh.RequiredEvents() {
-		req.Events = append(req.Events, &reagentv1.EventCheck{Name: e.Name, Purpose: e.Purpose})
+		req.Events = append(req.Events, &farosv1.EventCheck{Name: e.Name, Purpose: e.Purpose})
 	}
 	return req
 }
 
-func (c *codeProviderService) CheckConnection(ctx context.Context, req *reagentv1.CheckConnectionRequest) (*reagentv1.ConnectionCheck, error) {
+func (c *codeProviderService) CheckConnection(ctx context.Context, req *farosv1.CheckConnectionRequest) (*farosv1.ConnectionCheck, error) {
 	s := c.s
 	org, err := s.orgAccess(ctx, req.GetOrg(), store.RoleMember)
 	if err != nil {
@@ -308,7 +308,7 @@ func (c *codeProviderService) CheckConnection(ctx context.Context, req *reagentv
 		return nil, err
 	}
 
-	check := &reagentv1.ConnectionCheck{SettingsUrl: info.SettingsURL(conn.BaseURL)}
+	check := &farosv1.ConnectionCheck{SettingsUrl: info.SettingsURL(conn.BaseURL)}
 	problem := func(format string, args ...any) {
 		check.Problems = append(check.Problems, fmt.Sprintf(format, args...))
 	}
@@ -322,7 +322,7 @@ func (c *codeProviderService) CheckConnection(ctx context.Context, req *reagentv
 	}
 
 	for _, e := range gh.RequiredEvents() {
-		check.Events = append(check.Events, &reagentv1.EventCheck{Name: e.Name, Subscribed: info.Subscribed(e.Name), Purpose: e.Purpose})
+		check.Events = append(check.Events, &farosv1.EventCheck{Name: e.Name, Subscribed: info.Subscribed(e.Name), Purpose: e.Purpose})
 	}
 	hookURL, hookErr := app.WebhookURL(ctx)
 	check.WebhookUrl = hookURL
@@ -356,7 +356,7 @@ func (c *codeProviderService) CheckConnection(ctx context.Context, req *reagentv
 		if inst.ConnectionID != conn.ID {
 			continue
 		}
-		ic := &reagentv1.InstallationCheck{InstallationId: inst.ID, AccountName: inst.AccountName, HtmlUrl: inst.HTMLURL}
+		ic := &farosv1.InstallationCheck{InstallationId: inst.ID, AccountName: inst.AccountName, HtmlUrl: inst.HTMLURL}
 		check.Installations = append(check.Installations, ic)
 		remote, err := app.GetInstallation(ctx, inst.ExternalID)
 		var apiErr *gh.APIError

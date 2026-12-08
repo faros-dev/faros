@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Connection kinds. Both are GitHub; they differ in what reagent acts as.
+// Connection kinds. Both are GitHub; they differ in what faros acts as.
 const (
 	// KindGitHub is a GitHub App: installed on accounts, told about pull
 	// requests by webhook.

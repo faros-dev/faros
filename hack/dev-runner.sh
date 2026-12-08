@@ -4,9 +4,9 @@
 # Used by the Tiltfile. Requires the server to run with the development login.
 set -euo pipefail
 
-SERVER="${REAGENT_SERVER:-http://localhost:8080}"
-DEV_USER="${REAGENT_DEV_USER:-dev}"
-RUNNER_NAME="${REAGENT_DEV_RUNNER:-tilt-runner}"
+SERVER="${FAROS_SERVER:-http://localhost:8080}"
+DEV_USER="${FAROS_DEV_USER:-dev}"
+RUNNER_NAME="${FAROS_DEV_RUNNER:-tilt-runner}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STATE_DIR="$ROOT/.tilt-dev/runner"
 JAR="$ROOT/.tilt-dev/cookies"
@@ -15,7 +15,7 @@ mkdir -p "$ROOT/.tilt-dev"
 cd "$ROOT"
 # The tree may be mid-edit when Tilt starts this; keep trying instead of
 # leaving the resource failed.
-until go build -o bin/reagent ./cmd/reagent; do
+until go build -o bin/faros ./cmd/faros; do
   echo "build failed; retrying in 5s"
   sleep 5
 done
@@ -24,7 +24,7 @@ echo "waiting for $SERVER"
 until curl -sf "$SERVER/readyz" >/dev/null; do sleep 1; done
 
 api() { # method path [json]
-  curl -sf -b "$JAR" -H 'X-Reagent-CSRF: 1' -X "$1" ${3:+-d "$3"} "$SERVER/api/v1$2"
+  curl -sf -b "$JAR" -H 'X-Faros-CSRF: 1' -X "$1" ${3:+-d "$3"} "$SERVER/api/v1$2"
 }
 
 register() {
@@ -48,7 +48,7 @@ while true; do
   fi
   # Exits non-zero when the server rejects the stored credential, which
   # happens after the dev database is recreated. Register again in that case.
-  if bin/reagent runner start --server "$SERVER" --state-dir "$STATE_DIR" ${token:+--token "$token"}; then
+  if bin/faros runner start --server "$SERVER" --state-dir "$STATE_DIR" ${token:+--token "$token"}; then
     exit 0
   fi
   echo "runner exited; registering again"

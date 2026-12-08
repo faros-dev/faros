@@ -9,7 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/railgrid/reagent/pkg/version"
+	"github.com/faros-dev/faros/pkg/version"
 )
 
 // Run statuses.

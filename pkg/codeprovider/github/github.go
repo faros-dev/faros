@@ -87,7 +87,7 @@ func exchange(ctx context.Context, method, target, authorization string, headers
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	req.Header.Set("User-Agent", "reagent")
+	req.Header.Set("User-Agent", "faros")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

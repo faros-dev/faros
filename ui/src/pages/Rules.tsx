@@ -415,11 +415,11 @@ function PreviewResult({ result }: { result: ReviewPreview }) {
           <dd>
             {result.repositoryInstructions ? (
               <>
-                <code>.reagent/review.md</code> is included
+                <code>.faros/review.md</code> is included
               </>
             ) : (
               <>
-                No <code>.reagent/review.md</code>
+                No <code>.faros/review.md</code>
               </>
             )}
           </dd>

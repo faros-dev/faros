@@ -1,5 +1,5 @@
 {
-  "name": "reagent-ui",
+  "name": "faros-ui",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
-    "gen": "swagger-typescript-api generate --path ../api/openapi/reagent.swagger.json --output src/api --name schema.ts --no-client --enum-style union"
+    "gen": "swagger-typescript-api generate --path ../api/openapi/faros.swagger.json --output src/api --name schema.ts --no-client --enum-style union"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.0",

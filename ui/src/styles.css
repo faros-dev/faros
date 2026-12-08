@@ -1,8 +1,9 @@
 /*
- * The indicator: a reagent is colourless until it reacts. The interface stays
- * in cobalt and paper, and colour appears only where a review has reacted.
- * Statuses are pads, like the pad of a test strip: hollow before anything
- * happened, developing while a review runs, solid once it has a result.
+ * The lighthouse: Faros is Greek for one. The interface is a night harbour,
+ * sea ink on chart paper, and lamplight is the one warm colour in it. It
+ * appears only where something is live: the lantern of the mark, and a
+ * review while it runs. Statuses are lanterns: dark before anything
+ * happened, flashing while a review runs, steady once it has a result.
  */
 
 @font-face {
@@ -41,31 +42,31 @@
 }
 
 :root {
-  /* Frosted glass, paper and cobalt-black ink. */
-  --bg: #f1f3f6;
+  /* Chart paper and sea ink. */
+  --bg: #f2f1ec;
   --surface: #ffffff;
-  --surface-2: #e8ebf1;
-  --border: #d5d9e4;
-  --border-strong: #aab1c6;
-  --text: #131a33;
-  --muted: #586080;
-  /* Cobalt: links, the primary button, focus. */
-  --accent: #2545c8;
-  --accent-hover: #1b35a3;
+  --surface-2: #e9e7e0;
+  --border: #d8d5cb;
+  --border-strong: #a9a597;
+  --text: #0f1d2b;
+  --muted: #56616e;
+  /* Harbour: links, the primary button, focus. */
+  --accent: #0c5a73;
+  --accent-hover: #08465a;
   --accent-text: #ffffff;
-  --accent-soft: #e3e8fb;
-  /* Phenolphthalein: only for what is reacting right now. */
-  --reaction: #d1207f;
-  --danger: #c0271c;
-  --danger-soft: #fbe9e7;
-  --warn: #a86400;
-  --warn-soft: #fbf0d9;
+  --accent-soft: #dcebef;
+  /* Lamplight: only for what is live right now. */
+  --beam: #d18a00;
+  --danger: #b8281d;
+  --danger-soft: #fae8e5;
+  --warn: #c2410c;
+  --warn-soft: #fcebdf;
   --ok: #1e7a46;
   --ok-soft: #e0f2e6;
-  --focus: #2545c8;
-  --rail: #e4e8f0;
-  --rail-line: #c9cfdd;
-  --rail-hover: #f1f3f6;
+  --focus: #0c5a73;
+  --rail: #e6e3da;
+  --rail-line: #d0ccc0;
+  --rail-hover: #f2f1ec;
   --radius-pad: 2px;
   --radius: 4px;
   --radius-panel: 8px;
@@ -75,28 +76,28 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0e1226;
-    --surface: #161b36;
-    --surface-2: #1e2445;
-    --border: #2a3156;
-    --border-strong: #46507f;
-    --text: #e4e8f7;
-    --muted: #9aa3c7;
-    --accent: #8fa5ff;
-    --accent-hover: #b1c0ff;
-    --accent-text: #0b1030;
-    --accent-soft: #212b5c;
-    --reaction: #ff6fb8;
+    --bg: #0a1420;
+    --surface: #101c2b;
+    --surface-2: #172637;
+    --border: #22344a;
+    --border-strong: #3d5572;
+    --text: #e6edf3;
+    --muted: #93a3b5;
+    --accent: #6cc4d8;
+    --accent-hover: #97d7e6;
+    --accent-text: #04202a;
+    --accent-soft: #113444;
+    --beam: #ffc24a;
     --danger: #ff8c7f;
     --danger-soft: #3a1c22;
-    --warn: #f2be5c;
-    --warn-soft: #382c14;
+    --warn: #ff9a5c;
+    --warn-soft: #3a2416;
     --ok: #6fd39a;
     --ok-soft: #153324;
-    --focus: #8fa5ff;
-    --rail: #0a0d1d;
-    --rail-line: #1e2445;
-    --rail-hover: #141a36;
+    --focus: #6cc4d8;
+    --rail: #071019;
+    --rail-line: #172637;
+    --rail-hover: #0f1b29;
   }
 }
 
@@ -219,6 +220,20 @@ code {
 }
 .brand:hover {
   color: var(--text);
+}
+.brand-mark {
+  width: 1.2em;
+  height: 1.2em;
+  flex: none;
+  /* Sits on the baseline the way the wordmark's letters do. */
+  margin-bottom: 0.06em;
+}
+.brand-lamp {
+  fill: var(--beam);
+}
+.brand-beam {
+  fill: var(--beam);
+  opacity: 0.4;
 }
 .rail .brand {
   padding-left: 8px;
@@ -457,29 +472,40 @@ code {
   gap: 8px;
   color: var(--muted);
 }
-/* Waiting looks like a pad developing, the same as a running review. */
+/* Waiting looks like a lantern flashing, the same as a running review. */
 .spinner {
   width: 11px;
   height: 11px;
-  border: 1.5px solid var(--reaction);
+  border: 1.5px solid var(--beam);
   border-radius: var(--radius-pad);
-  animation: develop 1.2s ease-in-out infinite alternate;
+  animation: flash 1.6s linear infinite;
   flex: none;
 }
-@keyframes develop {
-  from {
+/*
+ * A lighthouse's character, Fl(2): two short flashes, then dark. Each light
+ * on a coast has its own, so a sailor can tell which one it is.
+ */
+@keyframes flash {
+  0%,
+  9%,
+  18%,
+  100% {
     background-color: transparent;
+    box-shadow: none;
   }
-  60%,
-  to {
-    background-color: var(--reaction);
+  3%,
+  6%,
+  12%,
+  15% {
+    background-color: var(--beam);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--beam) 28%, transparent);
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .spinner,
   .badge-running::before {
     animation: none;
-    background-color: var(--reaction);
+    background-color: var(--beam);
   }
 }
 
@@ -757,8 +783,8 @@ table.grouped tbody:last-child tr:last-child td {
 }
 
 /*
- * A status is a pad and a word. The pad is hollow until something happened,
- * and takes the colour of the result.
+ * A status is a lantern and a word. The lantern is dark until something
+ * happened, and takes the colour of the result.
  */
 .badge {
   --pad: var(--border-strong);
@@ -799,10 +825,10 @@ table.grouped tbody:last-child tr:last-child td {
   font-weight: 400;
 }
 .badge-running {
-  --pad: var(--reaction);
+  --pad: var(--beam);
 }
 .badge-running::before {
-  animation: develop 2.6s ease-in-out infinite alternate;
+  animation: flash 3s linear infinite;
 }
 /* Ended without a result: cancelled, or replaced by a newer run. */
 .badge-struck {
@@ -1410,8 +1436,8 @@ fieldset.field {
 }
 /* The log is a terminal, so it is dark in both themes. */
 .runlog {
-  background: #0b0f22;
-  color: #cfd5ea;
+  background: #071019;
+  color: #cdd8e3;
   border-radius: var(--radius-panel);
   padding: 12px 14px;
   max-height: 60vh;
@@ -1429,7 +1455,7 @@ fieldset.field {
   font-weight: 700;
   margin-top: 8px;
   padding-top: 6px;
-  border-top: 1px solid #232b4d;
+  border-top: 1px solid #1d2e40;
 }
 .runlog-phase:first-child {
   margin-top: 0;
@@ -1437,13 +1463,13 @@ fieldset.field {
   border-top: 0;
 }
 .runlog-tool {
-  color: #7d86ac;
+  color: #7c8ea2;
 }
 .runlog-error {
   color: #ff8c7f;
 }
 .runlog-empty {
-  color: #7d86ac;
+  color: #7c8ea2;
 }
 
 /* Rules, prompts and skills */

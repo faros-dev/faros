@@ -10,9 +10,9 @@ import (
 
 	"google.golang.org/grpc"
 
-	reagentv1 "github.com/railgrid/reagent/api/gen/reagent/v1"
-	"github.com/railgrid/reagent/pkg/store"
-	"github.com/railgrid/reagent/pkg/tunnel"
+	farosv1 "github.com/faros-dev/faros/api/gen/faros/v1"
+	"github.com/faros-dev/faros/pkg/store"
+	"github.com/faros-dev/faros/pkg/tunnel"
 )
 
 const runnerHeartbeat = 15 * time.Second
@@ -124,13 +124,13 @@ func (s *Server) handleTunnel(w http.ResponseWriter, r *http.Request) {
 	// The request context ends when the handler returns, which is when the
 	// tunnel ends; background work below must not be tied to anything shorter.
 	ctx := context.WithoutCancel(r.Context())
-	client := reagentv1.NewRunnerServiceClient(cc)
+	client := farosv1.NewRunnerServiceClient(cc)
 
 	// report asks the runner about itself and records that it is alive.
 	report := func() error {
 		callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		info, err := client.Info(callCtx, &reagentv1.InfoRequest{})
+		info, err := client.Info(callCtx, &farosv1.InfoRequest{})
 		if err != nil {
 			return err
 		}

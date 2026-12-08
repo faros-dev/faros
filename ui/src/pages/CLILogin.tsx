@@ -88,7 +88,7 @@ function Approval({ code }: { code: string }) {
           {expired
             ? "This login request has expired."
             : "No pending login request matches this code. It may have expired or been mistyped."}{" "}
-          Run <code>reagent login</code> again to get a new code.
+          Run <code>faros login</code> again to get a new code.
         </div>
         <CodeForm />
       </>
@@ -148,7 +148,7 @@ export function CLILogin() {
 
   return (
     <>
-      <PageHeader title="Sign in to the CLI" description="Connect a terminal session to your reagent account." />
+      <PageHeader title="Sign in to the CLI" description="Connect a terminal session to your faros account." />
       {code ? <Approval key={code} code={code} /> : <CodeForm />}
     </>
   );
