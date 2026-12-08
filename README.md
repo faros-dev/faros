@@ -337,6 +337,13 @@ there. This is how to ask about findings that are only in the summary.
 A new comment on a line that starts with a mention of the reviewer asks it
 about that line (`@reagent-dev is this copied from the chart?`). It answers in
 that comment's thread, and the pull request need not have been reviewed.
+The same goes for a reply in a thread someone else started: one that starts
+with a mention of the reviewer (`@reagent-dev please open a follow-up pull
+request for this`) is answered in that thread, with the thread as context.
+
+A comment can point the reviewer at a thread by linking to it (`@reagent-dev
+about https://github.com/org/repo/pull/12#discussion_r34, open a follow-up`).
+The reviewer is given that thread, as long as it is on the same pull request.
 
 ### Ask the reviewer to open a pull request
 

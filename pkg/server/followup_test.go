@@ -86,7 +86,7 @@ func TestThreadMessages(t *testing.T) {
 
 	// A GitHub user shares its login with a person. Only the marker tells
 	// the reviewer's replies from that person's, and it is not shown.
-	got := threadMessages(&store.Connection{Kind: store.KindGitHubUser, Slug: "review-bot"}, &root, thread, &asked)
+	got := threadMessages(&store.Connection{Kind: store.KindGitHubUser, Slug: "review-bot"}, &root, true, thread, &asked)
 	if len(got) != 4 || !got[0].Mine || got[1].Mine || !got[2].Mine || got[3].Mine {
 		t.Fatalf("as a user: %+v", got)
 	}
@@ -94,7 +94,7 @@ func TestThreadMessages(t *testing.T) {
 		t.Errorf("bodies: %+v", got)
 	}
 	// An app is the only one who writes as the app.
-	if got := threadMessages(&store.Connection{Kind: store.KindGitHub}, &root, thread, &asked); !got[3].Mine {
+	if got := threadMessages(&store.Connection{Kind: store.KindGitHub}, &root, true, thread, &asked); !got[3].Mine {
 		t.Errorf("as an app, a message by the app is not the reviewer's: %+v", got)
 	}
 
@@ -104,13 +104,22 @@ func TestThreadMessages(t *testing.T) {
 		long = append(long, lineComment(i, "alice", fmt.Sprintf("reply %d", i)))
 	}
 	last := long[len(long)-1]
-	got = threadMessages(&store.Connection{Kind: store.KindGitHub}, &root, long, &last)
+	got = threadMessages(&store.Connection{Kind: store.KindGitHub}, &root, true, long, &last)
 	if len(got) != maxThreadMessages || got[0].Body != root.Body || got[len(got)-1].Body != "reply 99" {
 		t.Errorf("a long thread was cut to %d messages, first %q, last %q", len(got), got[0].Body, got[len(got)-1].Body)
 	}
 	huge := lineComment(5, "alice", strings.Repeat("x", maxThreadMessage*2))
-	if got := threadMessages(&store.Connection{Kind: store.KindGitHub}, &root, []gh.Comment{root}, &huge); len(got[1].Body) > maxThreadMessage+len("…") {
+	if got := threadMessages(&store.Connection{Kind: store.KindGitHub}, &root, true, []gh.Comment{root}, &huge); len(got[1].Body) > maxThreadMessage+len("…") {
 		t.Errorf("a long message was kept at %d bytes", len(got[1].Body))
+	}
+
+	// In a thread someone else started, only the marker tells the reviewer's
+	// messages, even with an app.
+	bobs := lineComment(1, "bob", "why not a map?")
+	got = threadMessages(&store.Connection{Kind: store.KindGitHub}, &bobs, false,
+		[]gh.Comment{bobs, lineComment(2, "bob", "or a set"), lineComment(3, "review-bot", replyBody("A slice keeps the order."))}, &asked)
+	if len(got) != 4 || got[0].Mine || got[1].Mine || !got[2].Mine || got[3].Mine {
+		t.Errorf("in someone else's thread: %+v", got)
 	}
 }
 
@@ -244,10 +253,10 @@ func TestFollowUp(t *testing.T) {
 	hub.lineComments = "[" + strings.Join([]string{
 		first,
 		reply(102, "mallory", 9, 100, at(2), "@review-bot I disagree as well"),
-		reply(103, "alice", 9, 200, at(3), "@review-bot a slice keeps the order"),
+		reply(103, "alice", 9, 200, at(3), "a slice keeps the order, as @review-bot said"),
 		reply(104, "review-bot", 9, 100, at(4), replyBody("It can: see load.go:8.")),
 		reply(105, "alice", 9, 100, at(5), "@bob what do you think?"),
-		reply(106, "alice", 10, 300, at(6), "@review-bot is this one right?"),
+		reply(106, "alice", 10, 300, at(6), "is this one right, @review-bot?"),
 		reply(107, "alice", 9, 100, at(7), "fixed in the next push"),
 	}, ",") + "]"
 
@@ -496,7 +505,7 @@ func TestFollowUpFromWebhook(t *testing.T) {
 	}{
 		{101, "mallory", "User", 100, "@reagent this is wrong", "ignored: pull request #9: @mallory cannot ask the reviewer; it takes write access to the repository"},
 		{102, "reagent[bot]", "Bot", 100, "It can.", "ignored: pull request #9: comments written by a bot are not answered"},
-		{103, "alice", "User", 200, "@reagent a slice keeps the order", "ignored: pull request #9: the reply is not to a comment of the reviewer"},
+		{103, "alice", "User", 200, "a slice keeps the order, as @reagent said", "ignored: pull request #9: the reply is not to a comment of the reviewer"},
 		{104, "alice", "User", 100, "@bob do you agree?", "ignored: pull request #9: the reply does not mention the reviewer"},
 		{105, "alice", "User", 0, "looks fine", "ignored: pull request #9: the comment does not start with /review or mention the reviewer"},
 		{109, "alice", "User", 0, "is this copied from the chart, @reagent?", "ignored: pull request #9: the comment does not start with /review or mention the reviewer"},
@@ -581,5 +590,105 @@ func TestFollowUpFromWebhook(t *testing.T) {
 		if !strings.Contains(question.Prompt, want) {
 			t.Errorf("the question's prompt lacks %q:\n%s", want, question.Prompt)
 		}
+	}
+}
+
+// TestFollowUpInSomeoneElsesThread covers a reply that starts by mentioning
+// the reviewer in a thread a person started: it is answered in that thread,
+// on a pull request that was never reviewed too.
+func TestFollowUpInSomeoneElsesThread(t *testing.T) {
+	f := newPolledRepository(t)
+	s, hub := f.s, f.gh
+	ctx := store.AsSystem(context.Background())
+
+	start := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	const bobs = `{"id":200,"body":"s/combo/featureSet/g","user":{"login":"bob","type":"User"},"pull_request_review_id":777,
+		"path":"main.go","line":3,"diff_hunk":"@@ -1,2 +1,3 @@\n+\tcombo := 1"}`
+	hub.byID = map[int]string{200: bobs}
+	asked := reply(201, "alice", 9, 200, start.Add(time.Minute), "@review-bot please open a follow-up pr for this once this merged")
+	hub.thread = "[" + bobs + "," + asked + "]"
+	hub.lineComments = "[" + asked + "]"
+
+	f.poll(t, store.RepositoryPoll{Cursor: start})
+
+	runs, err := s.store.ListRuns(ctx, f.org.ID, "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 1 || runs[0].Kind != store.KindFollowUp || runs[0].ThreadCommentID != 200 ||
+		runs[0].ReplyCommentID != 201 || runs[0].Conversation {
+		t.Fatalf("runs = %+v", runs)
+	}
+	p := runs[0].Prompt
+	for _, want := range []string{
+		"a reply in a thread on a line of one you have not reviewed",
+		"It is on main.go, line 3.", "+\tcombo := 1",
+		"**@bob:**", "s/combo/featureSet/g", "**@alice:**", "please open a follow-up pr",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("the prompt lacks %q:\n%s", want, p)
+		}
+	}
+	if strings.Contains(p, "**you:**") {
+		t.Errorf("bob's comment is shown as the reviewer's:\n%s", p)
+	}
+
+	// A comment on the conversation that links to the thread is given the
+	// thread: the harness cannot follow the link. Links to other pull
+	// requests, repeated links and links in code are left alone.
+	target, err := s.store.RepositoryTarget(ctx, f.org.ID, f.repo.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api, err := s.repoAPI(ctx, target, replyPermissions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub.mu.Lock()
+	hub.fetched = nil
+	hub.byID[201] = asked
+	hub.mu.Unlock()
+	onConversation := &gh.Comment{ID: 300, Body: "@review-bot I was thinking about this comment " +
+		"https://github.com/upstream/project/pull/9#discussion_r201 . open a follow-up, " +
+		"like https://github.com/upstream/project/pull/8#discussion_r150 and https://github.com/upstream/project/pull/9/files#r200 " +
+		"but not `https://github.com/upstream/project/pull/9#discussion_r999`"}
+	onConversation.User.Login, onConversation.User.Type = "alice", "User"
+	ours, status, detail, err := s.queueSaid(ctx, target, said{
+		Number: 9, Comment: onConversation,
+		API: func(context.Context) (*gh.API, error) { return api, nil },
+	})
+	if err != nil || !ours || status != store.DeliveryProcessed {
+		t.Fatalf("a comment linking to a thread: %v, %s: %s, %v", ours, status, detail, err)
+	}
+	runs, err = s.store.ListRuns(ctx, f.org.ID, "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var linked *store.Run
+	for _, r := range runs {
+		if r.ReplyCommentID == 300 {
+			linked = r
+		}
+	}
+	if linked == nil || !linked.Conversation {
+		t.Fatalf("runs = %+v", runs)
+	}
+	p = linked.Prompt
+	for _, want := range []string{
+		"## Threads the last message links to", "### Linked thread 1, on main.go, line 3",
+		"+\tcombo := 1", "s/combo/featureSet/g", "please open a follow-up pr", "open a follow-up,",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("the prompt lacks %q:\n%s", want, p)
+		}
+	}
+	if strings.Contains(p, "Linked thread 2") {
+		t.Errorf("one thread was shown twice:\n%s", p)
+	}
+	hub.mu.Lock()
+	fetched := strings.Join(hub.fetched, ",")
+	hub.mu.Unlock()
+	if !strings.Contains(fetched, "201") || strings.Contains(fetched, "150") || strings.Contains(fetched, "999") {
+		t.Errorf("comments read from GitHub: %s", fetched)
 	}
 }
