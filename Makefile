@@ -95,6 +95,12 @@ verify-proto: proto
 	@git diff --exit-code -- api/gen api/openapi ui/src/api/schema.ts || \
 		{ echo "generated code is stale: run 'make proto && (cd ui && npm run gen)' and commit the result"; exit 1; }
 
+# The diagrams in README.md and DEVELOPERS.md, light and dark, into
+# docs/images/. Edit hack/docs/diagrams.py, not the SVGs.
+.PHONY: diagrams
+diagrams:
+	python3 hack/docs/diagrams.py
+
 ## Build
 
 # npm ci when there is a lockfile and no node_modules (CI, fresh clones);

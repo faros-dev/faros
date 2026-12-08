@@ -1063,12 +1063,12 @@ Local development uses Tilt on a kind cluster:
 ## Repository layout
 
 ```
-api/proto/faros/v1/ protobuf definitions (source of truth)
+api/proto/faros/v1/   protobuf definitions (source of truth)
 api/gen/              generated Go, gRPC and gateway code
 api/openapi/          generated Swagger spec
 third_party/          vendored google/api and openapiv2 protos
 hack/tools/           pinned protoc and plugins
-cmd/faros/          single binary: server, runner, agent, CLI
+cmd/faros/            single binary: server, runner, agent, CLI
 pkg/cli/              commands
 pkg/client/           gRPC client dialing
 pkg/server/           API services, sign-in, tunnel endpoint
