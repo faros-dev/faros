@@ -35,6 +35,13 @@ import (
 	"github.com/faros-dev/faros/pkg/version"
 )
 
+// defaultServer is the hosted faros instance. `faros setup` and `faros login`
+// go there when no server is given on the command line, in the environment or
+// in a stored context; every other command needs one of those, so a token is
+// only ever sent to the server it was issued by. Release builds may override
+// it with -ldflags "-X .../pkg/cli.defaultServer=...".
+var defaultServer = "https://app.faros.sh"
+
 type app struct {
 	serverFlag string
 	orgFlag    string
@@ -56,6 +63,7 @@ func Execute(ctx context.Context) int {
 	root.PersistentFlags().StringVarP(&a.output, "output", "o", "table", "output format: table or json")
 
 	root.AddCommand(
+		a.setupCmd(),
 		a.serverCmd(),
 		a.runnerCmd(),
 		a.agentCmd(),
@@ -63,6 +71,8 @@ func Execute(ctx context.Context) int {
 		a.logoutCmd(),
 		a.whoamiCmd(),
 		a.orgCmd(),
+		a.githubCmd(),
+		a.repoCmd(),
 		a.digestCmd(),
 		a.contextCmd(),
 		&cobra.Command{
@@ -101,8 +111,16 @@ func envOr(name, fallback string) string {
 	return fallback
 }
 
+// newLogger logs to stderr at the level FAROS_LOG_LEVEL names (debug, info,
+// warn or error; info when unset). At debug a runner logs every tool call
+// the reviewer makes; at info only the calls outside the checkout and the
+// refused ones.
 func newLogger() *slog.Logger {
-	return slog.New(slog.NewTextHandler(os.Stderr, nil))
+	var level slog.Level
+	if err := level.UnmarshalText([]byte(envOr("FAROS_LOG_LEVEL", "info"))); err != nil {
+		level = slog.LevelInfo
+	}
+	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 }
 
 // ---- server ----
@@ -162,10 +180,7 @@ func (a *app) connect(needToken bool) (*session, error) {
 	s := &session{cfg: cfg}
 	cur := cfg.current()
 
-	s.server = strings.TrimRight(firstNonEmpty(a.serverFlag, os.Getenv("FAROS_SERVER")), "/")
-	if s.server == "" && cur != nil {
-		s.server = cur.Server
-	}
+	s.server = a.resolveServer(cfg)
 	if s.server == "" {
 		return nil, errors.New("no server configured: run `faros login --server URL`")
 	}
@@ -192,11 +207,60 @@ func (a *app) connect(needToken bool) (*session, error) {
 	return s, nil
 }
 
+// resolveServer is the server a command talks to: the flag, the environment,
+// or the current context. Empty when none of them is set.
+func (a *app) resolveServer(cfg *Config) string {
+	server := firstNonEmpty(a.serverFlag, os.Getenv("FAROS_SERVER"))
+	if server == "" && cfg.current() != nil {
+		server = cfg.current().Server
+	}
+	return strings.TrimRight(server, "/")
+}
+
+// serverOrDefault is resolveServer with the hosted instance as the fallback,
+// and says when the fallback was used.
+func (a *app) serverOrDefault(cfg *Config) (server string, defaulted bool) {
+	if server = a.resolveServer(cfg); server != "" {
+		return server, false
+	}
+	return strings.TrimRight(defaultServer, "/"), true
+}
+
 func (s *session) requireOrg() (string, error) {
 	if s.org == "" {
 		return "", errors.New("no organization selected: pass --org or run `faros org use SLUG`")
 	}
 	return s.org, nil
+}
+
+// installRunnerHere registers this machine as a runner, spending token unless
+// the state directory already holds a registration, and installs the service
+// that keeps it running. It is what `runner install` does.
+func installRunnerHere(ctx context.Context, server, token, stateDir string) error {
+	spec, err := serviceSpec(stateDir)
+	if err != nil {
+		return err
+	}
+	// Register here and not in the service, so a wrong token or an
+	// unreachable server is an error on this terminal.
+	o := runner.Options{Server: server, Token: token, StateDir: spec.StateDir, Log: newLogger()}
+	name, org, err := runner.Register(ctx, &o)
+	if err != nil {
+		return err
+	}
+	res, err := runner.InstallService(ctx, spec)
+	if err != nil {
+		return fmt.Errorf("runner %s is registered, but the service was not installed: %w", name, err)
+	}
+	fmt.Printf("Runner %s (organization %s) is installed as a %s service and running.\n\n", name, org, res.Manager)
+	fmt.Printf("  Service:  %s\n  Binary:   %s\n  Log:      %s\n  Check:    faros runner status\n  Remove:   faros runner uninstall\n\n", res.File, spec.Executable, res.LogCommand)
+	for _, note := range res.Notes {
+		fmt.Println(note)
+	}
+	if len(runner.DetectHarnesses()) == 0 {
+		fmt.Println("Warning: no coding harness (claude, codex, opencode) was found on PATH, so reviews will fail until one is installed. Install it, then run this command again.")
+	}
+	return nil
 }
 
 // serviceSpec describes the service to install: this binary, with the state
@@ -255,6 +319,26 @@ func contextName(serverURL string) string {
 	return u.Host
 }
 
+// contextFor finds the stored context for server and the key it is under:
+// the one named after the server's host when that is it, else the first by
+// name that names the server. Nil when there is none.
+func contextFor(cfg *Config, server string) (string, *Context) {
+	if c := cfg.Contexts[contextName(server)]; c != nil && c.Server == server {
+		return contextName(server), c
+	}
+	keys := make([]string, 0, len(cfg.Contexts))
+	for k := range cfg.Contexts {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if cfg.Contexts[k].Server == server {
+			return k, cfg.Contexts[k]
+		}
+	}
+	return "", nil
+}
+
 func openBrowser(target string) {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
@@ -275,73 +359,16 @@ func (a *app) loginCmd() *cobra.Command {
 		Short: "Log in through the browser and store an API token",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			ctx := cmd.Context()
-			s, err := a.connect(false)
+			cfg, err := loadConfig()
 			if err != nil {
 				return err
 			}
-			defer s.conn.Close()
-			// The login itself must not send a stale token.
-			conn, err := client.Dial(s.server, "")
+			server, _ := a.serverOrDefault(cfg)
+			c, user, err := a.login(cmd.Context(), cfg, server, noBrowser)
 			if err != nil {
 				return err
 			}
-			defer conn.Close()
-			auth := farosv1.NewAuthServiceClient(conn)
-
-			host, _ := os.Hostname()
-			login, err := auth.CreateCLILogin(ctx, &farosv1.CreateCLILoginRequest{MachineName: host})
-			if err != nil {
-				return err
-			}
-			fmt.Printf("Open this page and confirm the code:\n\n    %s\n\n    code: %s\n\n", login.GetVerificationUrl(), login.GetUserCode())
-			if !noBrowser {
-				openBrowser(login.GetVerificationUrl())
-			}
-			fmt.Println("Waiting for approval...")
-
-			var result *farosv1.PollCLILoginResponse
-			for result == nil {
-				select {
-				case <-ctx.Done():
-					return ctx.Err()
-				case <-time.After(2 * time.Second):
-				}
-				resp, err := auth.PollCLILogin(ctx, &farosv1.PollCLILoginRequest{PollToken: login.GetPollToken()})
-				if err != nil {
-					return err
-				}
-				switch resp.GetStatus() {
-				case farosv1.PollCLILoginResponse_STATUS_APPROVED:
-					result = resp
-				case farosv1.PollCLILoginResponse_STATUS_EXPIRED:
-					return errors.New("the login request expired before it was approved; run `faros login` again")
-				}
-			}
-
-			name := contextName(s.server)
-			c := s.cfg.Contexts[name]
-			if c == nil {
-				c = &Context{}
-				s.cfg.Contexts[name] = c
-			}
-			c.Server, c.Token = s.server, result.GetApiToken()
-			s.cfg.CurrentContext = name
-
-			// Default to the personal org, which the server lists first.
-			if c.Org == "" {
-				authed, err := client.Dial(s.server, c.Token)
-				if err == nil {
-					defer authed.Close()
-					if orgs, err := farosv1.NewOrgServiceClient(authed).ListOrgs(ctx, &farosv1.ListOrgsRequest{}); err == nil && len(orgs.GetOrgs()) > 0 {
-						c.Org = orgs.GetOrgs()[0].GetSlug()
-					}
-				}
-			}
-			if err := s.cfg.save(); err != nil {
-				return fmt.Errorf("logged in, but could not save %s: %w", configPath(), err)
-			}
-			fmt.Printf("Logged in to %s as %s", s.server, result.GetUser().GetLogin())
+			fmt.Printf("Logged in to %s as %s", c.Server, user.GetLogin())
 			if c.Org != "" {
 				fmt.Printf(" (organization %s)", c.Org)
 			}
@@ -351,6 +378,72 @@ func (a *app) loginCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&noBrowser, "no-browser", false, "do not try to open a browser")
 	return cmd
+}
+
+// login signs in to server through the browser, stores the API token in cfg
+// as the current context and returns that context with the user. The
+// context's organization defaults to the personal one, which the server
+// lists first.
+func (a *app) login(ctx context.Context, cfg *Config, server string, noBrowser bool) (*Context, *farosv1.User, error) {
+	// The login itself must not send a stale token.
+	conn, err := client.Dial(server, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer conn.Close()
+	auth := farosv1.NewAuthServiceClient(conn)
+
+	host, _ := os.Hostname()
+	login, err := auth.CreateCLILogin(ctx, &farosv1.CreateCLILoginRequest{MachineName: host})
+	if err != nil {
+		return nil, nil, err
+	}
+	fmt.Printf("Open this page and confirm the code:\n\n    %s\n\n    code: %s\n\n", login.GetVerificationUrl(), login.GetUserCode())
+	if !noBrowser {
+		openBrowser(login.GetVerificationUrl())
+	}
+	fmt.Println("Waiting for approval...")
+
+	var result *farosv1.PollCLILoginResponse
+	for result == nil {
+		select {
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+		resp, err := auth.PollCLILogin(ctx, &farosv1.PollCLILoginRequest{PollToken: login.GetPollToken()})
+		if err != nil {
+			return nil, nil, err
+		}
+		switch resp.GetStatus() {
+		case farosv1.PollCLILoginResponse_STATUS_APPROVED:
+			result = resp
+		case farosv1.PollCLILoginResponse_STATUS_EXPIRED:
+			return nil, nil, errors.New("the login request expired before it was approved; run `faros login` again")
+		}
+	}
+
+	key, c := contextFor(cfg, server)
+	if c == nil {
+		key, c = contextName(server), &Context{}
+		cfg.Contexts[key] = c
+	}
+	c.Server, c.Token = server, result.GetApiToken()
+	cfg.CurrentContext = key
+
+	if c.Org == "" {
+		authed, err := client.Dial(server, c.Token)
+		if err == nil {
+			defer authed.Close()
+			if orgs, err := farosv1.NewOrgServiceClient(authed).ListOrgs(ctx, &farosv1.ListOrgsRequest{}); err == nil && len(orgs.GetOrgs()) > 0 {
+				c.Org = orgs.GetOrgs()[0].GetSlug()
+			}
+		}
+	}
+	if err := cfg.save(); err != nil {
+		return nil, nil, fmt.Errorf("logged in, but could not save %s: %w", configPath(), err)
+	}
+	return c, result.GetUser(), nil
 }
 
 func (a *app) logoutCmd() *cobra.Command {
@@ -685,7 +778,11 @@ func (a *app) runnerCmd() *cobra.Command {
 
 The first start needs --server and the --token shown by "Create runner". The
 runner exchanges the token for a credential and stores it in the state
-directory; later starts need no flags.`,
+directory; later starts need no flags.
+
+The log says when a review starts and ends, and what the reviewer did outside
+the checkout or was refused. With FAROS_LOG_LEVEL=debug it lists every tool
+call the reviewer makes.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runner.Start(cmd.Context(), runner.Options{
@@ -717,36 +814,7 @@ installing a newer one. A service that is already installed keeps its state
 directory unless --state-dir says otherwise.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			ctx := cmd.Context()
-			spec, err := serviceSpec(installStateDir)
-			if err != nil {
-				return err
-			}
-			// Register here and not in the service, so a wrong token or an
-			// unreachable server is an error on this terminal.
-			o := runner.Options{
-				Server:   firstNonEmpty(a.serverFlag, os.Getenv("FAROS_SERVER")),
-				Token:    installToken,
-				StateDir: spec.StateDir,
-				Log:      newLogger(),
-			}
-			name, org, err := runner.Register(ctx, &o)
-			if err != nil {
-				return err
-			}
-			res, err := runner.InstallService(ctx, spec)
-			if err != nil {
-				return fmt.Errorf("runner %s is registered, but the service was not installed: %w", name, err)
-			}
-			fmt.Printf("Runner %s (organization %s) is installed as a %s service and running.\n\n", name, org, res.Manager)
-			fmt.Printf("  Service:  %s\n  Binary:   %s\n  Log:      %s\n  Check:    faros runner status\n  Remove:   faros runner uninstall\n\n", res.File, spec.Executable, res.LogCommand)
-			for _, note := range res.Notes {
-				fmt.Println(note)
-			}
-			if len(runner.DetectHarnesses()) == 0 {
-				fmt.Println("Warning: no coding harness (claude, codex, opencode) was found on PATH, so reviews will fail until one is installed. Install it, then run this command again.")
-			}
-			return nil
+			return installRunnerHere(cmd.Context(), firstNonEmpty(a.serverFlag, os.Getenv("FAROS_SERVER")), installToken, installStateDir)
 		},
 	}
 	install.Flags().StringVar(&installToken, "token", os.Getenv("FAROS_RUNNER_TOKEN"), "single-use registration token; not needed when this machine is already registered (env FAROS_RUNNER_TOKEN)")
@@ -852,11 +920,22 @@ Whether the server sees the runner as online is on the Runners page.`,
 
 	var labels []string
 	var maxParallel int32
+	var createInstall, createStart bool
+	var createStateDir string
 	create := &cobra.Command{
 		Use:   "create NAME",
-		Short: "Create a runner and print its registration token",
-		Args:  cobra.ExactArgs(1),
+		Short: "Create a runner and print its registration token, or install it on this machine",
+		Long: `Create a runner and print its registration token.
+
+With --install the runner is this machine: the token is spent right here to
+register it and a service of the current user is installed that keeps it
+running, as "runner install" does. With --start it is registered the same
+way and then run in this terminal. Neither shows the token.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if createInstall && createStart {
+				return errors.New("pass --install or --start, not both")
+			}
 			s, err := a.connect(true)
 			if err != nil {
 				return err
@@ -872,6 +951,14 @@ Whether the server sees the runner as online is on the Runners page.`,
 			if err != nil {
 				return err
 			}
+			switch {
+			case createInstall:
+				fmt.Printf("Created runner %s in %s.\n", resp.GetRunner().GetName(), org)
+				return installRunnerHere(cmd.Context(), s.server, resp.GetRegistrationToken(), createStateDir)
+			case createStart:
+				fmt.Printf("Created runner %s in %s. Starting it here; Ctrl-C stops it.\n", resp.GetRunner().GetName(), org)
+				return runner.Start(cmd.Context(), runner.Options{Server: s.server, Token: resp.GetRegistrationToken(), StateDir: createStateDir, Log: newLogger()})
+			}
 			return a.print(resp, func(w *tabwriter.Writer) {
 				fmt.Fprintf(w, "Created runner %s in %s. Start it on the machine that will run reviews:\n\n    %s\n\n",
 					resp.GetRunner().GetName(), org, resp.GetStartCommand())
@@ -881,6 +968,10 @@ Whether the server sees the runner as online is on the Runners page.`,
 	}
 	create.Flags().StringSliceVar(&labels, "label", nil, "label for matching rules to this runner (repeatable)")
 	create.Flags().Int32Var(&maxParallel, "max-parallel", 1, "how many reviews the runner takes at once")
+	create.Flags().BoolVar(&createInstall, "install", false, "register the runner on this machine and install it as a service")
+	create.Flags().BoolVar(&createStart, "start", false, "register the runner on this machine and run it in this terminal")
+	create.Flags().StringVar(&createStateDir, "state-dir", os.Getenv("FAROS_RUNNER_STATE_DIR"),
+		"with --install or --start: where the runner keeps its credential (env FAROS_RUNNER_STATE_DIR; default "+runner.DefaultStateDir()+")")
 
 	var newName string
 	var newLabels []string

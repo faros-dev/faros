@@ -42,6 +42,26 @@ port, and the server never calls a model itself.
   <img alt="What faros does: reviews, follow-ups, opening pull requests, deep dive, digests and per-repository rules" src="docs/images/features-light.svg">
 </picture>
 
+## Set up in one command
+
+On the machine that will run reviews, which needs `git` and a logged-in
+harness such as `claude`:
+
+```sh
+curl -fsSL https://app.faros.sh/install.sh | sh && ~/.local/bin/faros setup
+```
+
+`faros setup` is the **Get started** page as a command. It signs you in
+through the browser, makes the machine a runner and installs it as a service,
+opens GitHub to install the shared app on the account that owns your
+repositories, and turns reviews on for them. It only does what is not done
+yet, so run it again at any time to see where things stand. `--org` picks or
+creates an organization, `--repo owner/name` and `--all-repos` choose what is
+reviewed without a prompt, `--foreground` runs the runner in the terminal
+instead of a service, and `--no-runner` sets up everything but this machine.
+Against your own server, add `--server`; the UI shows the full line on
+**Get started**.
+
 ## Run it as a single binary
 
 Needs Go, Node and a Postgres database.
@@ -189,9 +209,13 @@ or from **Review a pull request** on **Runs**.
 
 A review needs an online runner in the same organization, on a machine where
 `claude` works. The harness may read the checkout and run read-only git
-commands; it runs the project's code only where deep dive is on (below). Draft pull requests
-and pull requests from forks are not reviewed automatically; use **Review a
-pull request** on the Runs page to start one by hand.
+commands; it runs the project's code only where deep dive is on (below). It
+may not read where credentials usually live (`~/.ssh`, `~/.aws`, the cloud and
+GitHub CLI configurations, `~/.claude`, Documents, Desktop, Downloads and the
+like), whatever your own Claude Code settings allow, and the runner's log
+names any file it reached outside the checkout. Draft pull requests and pull
+requests from forks are not reviewed automatically; use **Review a pull
+request** on the Runs page to start one by hand.
 
 ### Digests
 
@@ -483,12 +507,21 @@ the reviewer asks within a minute of the failure.
 ## CLI
 
 ```sh
+bin/faros setup --server http://localhost:8080         # everything below, in one go
 bin/faros login --server http://localhost:8080
 bin/faros whoami
-bin/faros runner create my-laptop
+bin/faros runner create my-laptop                      # prints the start command for another machine
+bin/faros runner create my-laptop --install            # or makes this machine the runner
 bin/faros runner list
 bin/faros runner update my-laptop --max-parallel 2 --label linux --label gpu
+bin/faros github list                                  # the apps and accounts reviews go through
+bin/faros github install                               # install the shared app on your repositories
+bin/faros repo list
+bin/faros repo enable acme/api                         # or --all
 ```
+
+Without `--server`, the CLI talks to the hosted instance at
+https://app.faros.sh.
 
 ## Development
 

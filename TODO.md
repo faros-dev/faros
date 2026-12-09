@@ -207,6 +207,7 @@ webhook; nothing has run against real GitHub or a real model yet.
 - [~] Webhook URL checked on save and at dial time (https, no private or local addresses, no redirects), `--webhook-allow-private` for self-hosters
 - [~] UI: Digests page with the form, what each digest said, its deliveries and its last run; digest runs on the Runs page with the message in place of findings (renders; not clicked through)
 - [~] CLI: `faros digest list|run|delete`
+- [~] CLI: `faros github list|install`, `faros repo list|enable|disable`, `faros runner create --install|--start` (written against the API; not run against real GitHub)
 - [ ] A digest end to end against real GitHub with a personal access token and a Slack webhook
 - [ ] Reading through an app's installation token, for repositories an app is installed on
 - [ ] ETags on the lists, as polling has
@@ -278,10 +279,10 @@ credential). Not yet seen: a real review running in a pod.
 ## 11. Later
 
 - [ ] Codex and OpenCode adapters
-- [ ] Onboarding wizard
+- [~] Onboarding in one command: `faros setup` signs in, makes the machine a runner, installs the shared app, turns reviews on; idempotent (not yet run end to end against real GitHub)
 - [ ] CLI tokens in the OS keychain
 - [ ] Second code provider (GitLab or Gitea)
-- [ ] Hosted service: domain, default `--server` in the CLI
+- [x] Hosted service: app.faros.sh, the CLI's default `--server`
 
 ## Open decisions
 

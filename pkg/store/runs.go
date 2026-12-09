@@ -646,6 +646,15 @@ func (s *Store) LatestReview(ctx context.Context, repositoryID string, prNumber 
 		ORDER BY u.created_at DESC LIMIT 1`, repositoryID, prNumber, headSHA))
 }
 
+// LatestFinishedReview returns the newest review of a pull request that
+// finished and posted, whatever became of the runs after it: a review that
+// was cancelled or superseded by a push said nothing to anyone.
+func (s *Store) LatestFinishedReview(ctx context.Context, repositoryID string, prNumber int32) (*Run, error) {
+	return scanRun(s.pool.QueryRow(ctx, `SELECT `+runCols+runFrom+
+		`WHERE u.repository_id=$1 AND u.pr_number=$2 AND u.kind='review' AND u.status=$3
+		ORDER BY u.created_at DESC LIMIT 1`, repositoryID, prNumber, RunSucceeded))
+}
+
 // SetRunOwnedPR records the pull request of the reviewer's own that a run
 // opened.
 func (s *Store) SetRunOwnedPR(ctx context.Context, runID, ownedID string) error {

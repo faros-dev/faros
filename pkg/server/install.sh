@@ -75,11 +75,17 @@ chmod 755 "$tmp/faros"
 mv -f "$tmp/faros" "$DIR/faros"
 
 echo "Installed faros $("$DIR/faros" version 2>/dev/null || echo "$VERSION") to $DIR/faros"
+faros="faros"
 case ":$PATH:" in
   *":$DIR:"*) ;;
   *)
+    faros="$DIR/faros"
     echo
     echo "$DIR is not on your PATH. Add it, for example:"
     echo "  export PATH=\"$DIR:\$PATH\""
     ;;
 esac
+echo
+echo "Next, one command signs you in, makes this machine a runner and connects"
+echo "your repositories (run it again any time; it only does what is missing):"
+echo "  $faros setup --server $SERVER"

@@ -462,6 +462,25 @@ a source of configuration. The resolved set is snapshotted on the run.
 A built-in default rule and prompt review every non-draft PR, so an org gets
 reviews before writing any configuration.
 
+A review is a short list the author can act on. The fixed frame caps a review
+at ten findings, most severe first, and asks for one finding per problem; the
+default prompt reports bugs, breakage, missing tests, duplication and
+security, and leaves style, harmless leftovers and alternative designs out.
+
+**A review after a review.** A push to a reviewed pull request does not start
+the review over. The new run's prompt carries the newest review that finished
+for the pull request: the commit it was of, its summary and its findings, with
+`git diff <that commit> HEAD` as the way to see what changed since. The rules
+that come with it: check each earlier finding against the code as it is now
+and repeat it only if it is still there; look for new problems only in what
+the new commits introduce, break or expose, not in unchanged code that was
+reviewed then; converge, so that fewer and more certain findings is the goal
+and an all-minor remainder is reported as nothing. Without this each push got
+a fresh model reading the whole diff, and a fresh list of small points with
+it. The same section goes into a review asked for again at the same commit,
+saying so, and into the prompt preview. Reviews that were cancelled or
+superseded said nothing to anyone and are not carried.
+
 ## Review flow
 
 1. Webhook arrives at `/webhooks/{kind}`. Signature is verified and
@@ -1139,7 +1158,13 @@ Where the build departs from the design above:
 - A run is cancelled by the control plane ending its `Execute` call, which
   makes the runner kill the harness. There is no separate `Cancel` RPC yet.
 - The harness is confined to reading the checkout and running read-only git
-  commands, unless deep dive is on for the runner (below).
+  commands, unless deep dive is on for the runner (below). Its file tools get
+  no allow rule beyond the checkout and the directories added for it, and
+  the credential locations the sandbox denies are denied to them as well:
+  the runner user's own Claude Code settings are loaded and may allow reads
+  anywhere under the home directory, and only a deny rule beats that. The
+  runner logs each tool call at debug, and at info or above a call outside
+  the checkout or one Claude Code refused.
 - Deep dive is a setting of the runner (`runners.deep_dive`), sent with each
   job. With it the harness may run any command, confined by its own sandbox:
   writes only to the checkout, the runner's package cache and the temporary
