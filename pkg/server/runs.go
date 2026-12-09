@@ -825,9 +825,7 @@ func (r *runService) RetryRun(ctx context.Context, req *farosv1.RetryRunRequest)
 		return nil, err
 	}
 	if run.Kind == store.KindDigest {
-		// A digest reads GitHub afresh each time; the next look says what
-		// this one would have.
-		return nil, status.Error(codes.FailedPrecondition, "a digest cannot be rerun; use \"Run now\" on the Digests page to look again")
+		return r.rerunDigest(ctx, run)
 	}
 	if run.Kind == store.KindIteration {
 		// An iteration is started by what happens on the reviewer's own pull
@@ -916,6 +914,64 @@ func (r *runService) rerunFollowUp(ctx context.Context, old *store.Run, picked [
 		line += " of what " + old.AskedBy + " asked"
 	}
 	_ = r.s.store.AppendRunLog(ctx, run.ID, "phase", line)
+	r.s.wakeDispatcher()
+	return runPB(run), nil
+}
+
+// rerunDigest queues a digest run that ended without its message once more,
+// with the events its look found. GitHub is not read again; "Run now" on the
+// digest does that. Only the digest's latest run can be rerun, and only while
+// no later look has moved past it: an older run's events are either told
+// already or found again by the look that came after.
+func (r *runService) rerunDigest(ctx context.Context, old *store.Run) (*farosv1.Run, error) {
+	if old.Status != store.RunFailed && old.Status != store.RunCancelled {
+		return nil, status.Error(codes.FailedPrecondition, "only a digest run that failed or was cancelled can be rerun; use \"Run now\" on the Digests page to look again")
+	}
+	if old.DigestID == nil {
+		return nil, status.Error(codes.FailedPrecondition, "the digest was deleted")
+	}
+	d, err := r.s.store.GetDigest(ctx, old.OrgID, *old.DigestID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, status.Error(codes.FailedPrecondition, "the digest was deleted")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if d.LastRunID == nil || *d.LastRunID != old.ID || (old.DigestCursor != nil && !d.CursorAt.Before(*old.DigestCursor)) {
+		return nil, status.Error(codes.FailedPrecondition, "the digest has looked again since this run; rerun its latest run, or use \"Run now\" on the Digests page")
+	}
+	n := store.NewRun{
+		Kind:         store.KindDigest,
+		OrgID:        old.OrgID,
+		DigestID:     old.DigestID,
+		DigestEvents: old.DigestEvents,
+		DigestMemory: old.DigestMemory,
+		DigestCursor: old.DigestCursor,
+		Trigger:      store.TriggerRetry,
+		Harness:      old.Harness,
+		Prompt:       old.Prompt,
+		PRTitle:      old.PRTitle,
+	}
+	// A credential deleted since leaves only its name behind. The rerun then
+	// uses the runner's own login.
+	if old.ModelCredentialID != nil {
+		n.ModelCredentialID, n.ModelCredentialName, n.ModelCredentialSource = old.ModelCredentialID, old.ModelCredentialName, old.ModelCredentialSource
+	}
+	run, _, superseded, err := r.s.store.QueueRun(ctx, n)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range superseded {
+		r.s.runs.stop(s.ID)
+	}
+	if err := r.s.store.SetDigestRun(ctx, d.ID, run.ID); err != nil {
+		r.s.log.Error("could not record the digest's run", "digest", d.ID, "error", err)
+	}
+	line := "Rerun"
+	if id := identityFrom(ctx); id != nil && id.user != nil {
+		line += " by @" + id.user.Login
+	}
+	_ = r.s.store.AppendRunLog(ctx, run.ID, "phase", line+" with the events the earlier run found")
 	r.s.wakeDispatcher()
 	return runPB(run), nil
 }

@@ -1,6 +1,7 @@
 import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { Account } from "./pages/Account";
+import { AdminOrgs, AdminOverview, AdminRepositories, AdminUsers } from "./pages/Admin";
 import { CLILogin } from "./pages/CLILogin";
 import { Digests } from "./pages/Digests";
 import { GitHubApps } from "./pages/GitHubApps";
@@ -55,6 +56,10 @@ export function App() {
           <Route path="/orgs/:org/members" element={<Members />} />
           <Route path="/orgs/:org/settings" element={<Settings />} />
           <Route path="/account" element={<Account />} />
+          <Route path="/admin" element={<AdminOverview />} />
+          <Route path="/admin/users" element={<AdminUsers />} />
+          <Route path="/admin/orgs" element={<AdminOrgs />} />
+          <Route path="/admin/repositories" element={<AdminRepositories />} />
           <Route path="/cli/login" element={<CLILogin />} />
           <Route path="*" element={<NotFound />} />
         </Route>

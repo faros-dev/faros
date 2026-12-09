@@ -86,7 +86,8 @@ make kind-down        # deletes the cluster
 The cluster gets its own kubeconfig in `.tilt-dev/kubeconfig`, so your current
 kube context is never changed. Open http://localhost:8080 and sign in with
 "Dex (test users)" as `alice@example.com` or `bob@example.com`, password
-`password`, or with the development login.
+`password`, or with the development login. alice is an admin user here and
+gets the Instance pages; bob does not.
 
 | Tilt resource | What it is | Starts |
 | ------------- | ---------- | ------ |

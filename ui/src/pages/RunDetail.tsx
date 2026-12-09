@@ -301,14 +301,11 @@ function RunView({ id }: { id: string }) {
   const duration = runDuration(data, now);
   const findings = data.findings ?? [];
   const followUp = isFollowUp(data);
-  // A review can always be run again. A follow-up only when it ended without
-  // an answer, and work on the reviewer's own pull request never: the server
-  // refuses the rest.
-  const canRerun =
-    !active &&
-    !digest &&
-    (!followUp ||
-      (data.kind === "KIND_FOLLOW_UP" && (data.status === "STATUS_FAILED" || data.status === "STATUS_CANCELLED")));
+  // A review can always be run again. A follow-up or a digest only when it
+  // ended without its answer, and work on the reviewer's own pull request
+  // never: the server refuses the rest.
+  const unanswered = data.status === "STATUS_FAILED" || data.status === "STATUS_CANCELLED";
+  const canRerun = !active && (digest ? unanswered : !followUp || (data.kind === "KIND_FOLLOW_UP" && unanswered));
   // A follow-up that succeeded without posting says why: nothing was asked of the reviewer.
   const showDetail =
     data.statusDetail &&

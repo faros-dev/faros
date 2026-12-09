@@ -80,6 +80,19 @@ port, and the control plane stores no kubeconfigs.
   providers, rules, prompts, skills), `member` (view runs, trigger reviews).
 - Instance roles: `instance_admin`. Signup policy is `open`, `allowlist` or
   `invite_only`. The hosted service runs `open`.
+- Admin users are a separate thing from `instance_admin`: the users the
+  server is started with as `--admin-users`, each a login (`alice`) or a name
+  qualified by the sign-in provider that knows the user by it
+  (`github:alice`). Logins are unique without regard to case, so a login is
+  one account, but it is whichever account took the name first from any
+  enabled provider; the qualified form is matched against the name kept on
+  the identity, so it holds with several providers and whatever login the
+  account got here. Admin users can read the whole instance through
+  `AdminService` (users, organizations, repositories, counts of runners and
+  runs) and nothing more; it is not stored in the database, so no API call
+  and no sign-in order can grant it. Their requests are the one place a
+  signed-in caller reads across organizations: the interceptor checks the
+  caller and lifts the organization scope for those methods only.
 - Every tenant table carries `org_id`. All queries go through one store layer
   that requires an org scope, with Postgres row-level security as a second
   barrier.
@@ -517,7 +530,8 @@ the thread, checks the code as it is now, and answers in the thread.
   reviewer (the app's slug, or the account's login) is a follow-up too,
   answered with a comment there. Its prompt carries the latest review's
   summary and findings in place of a thread. This is how findings that are
-  only in a review's summary are asked about.
+  only in a review's summary are asked about. Lines of slash commands for
+  other bots (`/ok-to-test`, `/lgtm`) before the mention are skipped.
 - **On a line, in a new thread.** A comment on a line with no
   `in_reply_to_id` that starts with a mention of the reviewer is a question
   about that line. It is answered with a reply under that comment. Its prompt
@@ -903,6 +917,7 @@ Services:
 | `HarnessProviderService` | harness providers, runners, model credentials | yes |
 | `ConfigService` | rules, prompts, skills | yes |
 | `RunService` | list, get, stream events, retry, cancel | yes |
+| `AdminService` | the whole instance, read-only, for the server's admin users | yes |
 | `RunnerRegistrationService` | runner and agent registration | no, gRPC only |
 | `RunnerService` | served by runners over the tunnel | no, not on the public API |
 
@@ -988,6 +1003,7 @@ authorize with GitHub once at that point.
 | Prompts | Edit versioned prompts with a rendered preview against a real PR |
 | Skills | Upload or link skill bundles and browse their files |
 | GitHub Apps | Installations of the instance app; create or register an org-owned app; permission check results |
+| Instance | Only for the server's admin users: totals and runs per day for the whole instance, and every user, organization and repository |
 | Members | Invite, change role, remove; pending invites |
 | Org settings | Concurrency limit, queue timeout, fork policy, usage |
 | Account | Profile, sessions, API tokens |

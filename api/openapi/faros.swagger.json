@@ -7,6 +7,10 @@
   },
   "tags": [
     {
+      "name": "AdminService",
+      "description": "The whole instance, across organizations: who signed up, what they\nconnected and how much is run. Read-only, and only for the users the server\nwas started with as --admin-users; everyone else is refused."
+    },
+    {
       "name": "AgentPodService",
       "description": "The protocol between a cluster agent and the pods it starts, inside the\ntenant's cluster. The agent serves it; each pod is a client.\n\nThe control plane is not involved: to it, the agent is a runner. The agent\nreceives a job over its tunnel, starts a pod for it, hands the job to that\npod here and relays what the pod reports back.\n\nA pod authenticates with the single-use token the agent put in its\nenvironment, sent as a bearer token."
     },
@@ -56,6 +60,98 @@
     "application/json"
   ],
   "paths": {
+    "/api/v1/admin/orgs": {
+      "get": {
+        "summary": "Every organization, newest first, with what it holds.",
+        "operationId": "AdminService_ListAdminOrgs",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListAdminOrgsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "tags": [
+          "AdminService"
+        ]
+      }
+    },
+    "/api/v1/admin/overview": {
+      "get": {
+        "summary": "Totals and recent activity of the instance.",
+        "operationId": "AdminService_GetAdminOverview",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1AdminOverview"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "tags": [
+          "AdminService"
+        ]
+      }
+    },
+    "/api/v1/admin/repositories": {
+      "get": {
+        "summary": "Every repository added to an organization, newest first.",
+        "operationId": "AdminService_ListAdminRepositories",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListAdminRepositoriesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "tags": [
+          "AdminService"
+        ]
+      }
+    },
+    "/api/v1/admin/users": {
+      "get": {
+        "summary": "Everyone who has signed in, newest first.",
+        "operationId": "AdminService_ListAdminUsers",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListAdminUsersResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "tags": [
+          "AdminService"
+        ]
+      }
+    },
     "/api/v1/auth/config": {
       "get": {
         "summary": "Which sign-in methods this instance offers. No authentication required.",
@@ -2657,7 +2753,7 @@
     },
     "/api/v1/orgs/{org}/runs/{id}:retry": {
       "post": {
-        "summary": "Queues a new review of the same pull request at its current head commit.\nA follow-up that failed or was cancelled is queued again as it was asked,\nabout the same commit. Admins only.",
+        "summary": "Queues a new review of the same pull request at its current head commit.\nA follow-up that failed or was cancelled is queued again as it was asked,\nabout the same commit, and so is the latest run of a digest, with the\nevents it found. Admins only.",
         "operationId": "RunService_RetryRun",
         "responses": {
           "200": {
@@ -3407,6 +3503,281 @@
         "lastUsedAt": {
           "type": "string",
           "format": "date-time"
+        }
+      }
+    },
+    "v1AdminCount": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "count": {
+          "type": "string",
+          "format": "int64"
+        }
+      }
+    },
+    "v1AdminDay": {
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "description": "The day, as YYYY-MM-DD."
+        },
+        "runs": {
+          "type": "string",
+          "format": "int64"
+        },
+        "runsFailed": {
+          "type": "string",
+          "format": "int64"
+        },
+        "usersNew": {
+          "type": "string",
+          "format": "int64"
+        }
+      }
+    },
+    "v1AdminOrg": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "personal": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Logins of the organization's owners."
+        },
+        "members": {
+          "type": "string",
+          "format": "int64"
+        },
+        "runners": {
+          "type": "string",
+          "format": "int64"
+        },
+        "runnersOnline": {
+          "type": "string",
+          "format": "int64"
+        },
+        "repositories": {
+          "type": "string",
+          "format": "int64"
+        },
+        "repositoriesEnabled": {
+          "type": "string",
+          "format": "int64"
+        },
+        "runs": {
+          "type": "string",
+          "format": "int64"
+        },
+        "runs30d": {
+          "type": "string",
+          "format": "int64"
+        },
+        "lastRunAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "v1AdminOverview": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "description": "The server's version."
+        },
+        "users": {
+          "type": "string",
+          "format": "int64"
+        },
+        "usersNew7d": {
+          "type": "string",
+          "format": "int64"
+        },
+        "usersNew30d": {
+          "type": "string",
+          "format": "int64"
+        },
+        "usersActive7d": {
+          "type": "string",
+          "format": "int64",
+          "description": "Users seen in a browser or through an API token in the last 7 days."
+        },
+        "orgs": {
+          "type": "string",
+          "format": "int64"
+        },
+        "orgsShared": {
+          "type": "string",
+          "format": "int64",
+          "description": "Organizations other than the personal one each user gets."
+        },
+        "orgsActive30d": {
+          "type": "string",
+          "format": "int64",
+          "description": "Organizations with at least one run in the last 30 days."
+        },
+        "runners": {
+          "type": "string",
+          "format": "int64",
+          "description": "Runners that registered; one created but never started is not counted."
+        },
+        "runnersOnline": {
+          "type": "string",
+          "format": "int64"
+        },
+        "repositories": {
+          "type": "string",
+          "format": "int64"
+        },
+        "repositoriesEnabled": {
+          "type": "string",
+          "format": "int64",
+          "description": "Repositories switched on for review."
+        },
+        "repositoriesNew30d": {
+          "type": "string",
+          "format": "int64"
+        },
+        "connections": {
+          "type": "string",
+          "format": "int64",
+          "description": "Code provider connections: GitHub Apps and personal access tokens."
+        },
+        "digests": {
+          "type": "string",
+          "format": "int64"
+        },
+        "runs": {
+          "type": "string",
+          "format": "int64"
+        },
+        "runs24h": {
+          "type": "string",
+          "format": "int64"
+        },
+        "runs7d": {
+          "type": "string",
+          "format": "int64"
+        },
+        "runs30d": {
+          "type": "string",
+          "format": "int64"
+        },
+        "runsQueued": {
+          "type": "string",
+          "format": "int64"
+        },
+        "runsRunning": {
+          "type": "string",
+          "format": "int64"
+        },
+        "runsSucceeded7d": {
+          "type": "string",
+          "format": "int64"
+        },
+        "runsFailed7d": {
+          "type": "string",
+          "format": "int64"
+        },
+        "days": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1AdminDay"
+          },
+          "description": "One entry per day of the last 30, oldest first, in UTC."
+        },
+        "runsByKind30d": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1AdminCount"
+          },
+          "description": "Runs of the last 30 days by kind: review, follow_up, iteration, digest."
+        }
+      }
+    },
+    "v1AdminRepository": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "fullName": {
+          "type": "string"
+        },
+        "htmlUrl": {
+          "type": "string"
+        },
+        "orgSlug": {
+          "type": "string",
+          "description": "Slug of the organization the repository was added to."
+        },
+        "private": {
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "runs": {
+          "type": "string",
+          "format": "int64"
+        },
+        "lastRunAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "v1AdminUser": {
+      "type": "object",
+      "properties": {
+        "user": {
+          "$ref": "#/definitions/v1User"
+        },
+        "providers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Sign-in providers the user has an identity with, such as \"github\"."
+        },
+        "orgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Slugs of the organizations the user is a member of."
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When a browser session or API token of the user was last used."
         }
       }
     },
@@ -4187,6 +4558,52 @@
             "type": "object",
             "$ref": "#/definitions/v1APIToken"
           }
+        }
+      }
+    },
+    "v1ListAdminOrgsResponse": {
+      "type": "object",
+      "properties": {
+        "orgs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1AdminOrg"
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "v1ListAdminRepositoriesResponse": {
+      "type": "object",
+      "properties": {
+        "repositories": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1AdminRepository"
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "v1ListAdminUsersResponse": {
+      "type": "object",
+      "properties": {
+        "users": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1AdminUser"
+          }
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "The list was cut at the server's limit; the overview has the total."
         }
       }
     },
@@ -5319,6 +5736,10 @@
         "createdAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "platformAdmin": {
+          "type": "boolean",
+          "description": "The user may see the instance-wide admin pages; see AdminService. Set\nonly on the signed-in user, by the server's --admin-users."
         }
       }
     },

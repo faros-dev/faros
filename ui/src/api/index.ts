@@ -1,5 +1,9 @@
 import { request } from "./client";
 import type {
+  V1AdminOverview,
+  V1ListAdminOrgsResponse,
+  V1ListAdminRepositoriesResponse,
+  V1ListAdminUsersResponse,
   V1APIToken,
   V1AuthConfig,
   V1CLILogin,
@@ -56,6 +60,8 @@ import type {
 } from "./schema";
 
 export type {
+  V1AdminDay as AdminDay,
+  V1AdminOverview as AdminOverview,
   V1Digest as Digest,
   V1DigestMessageLine as DigestMessageLine,
   V1DigestSpec as DigestSpec,
@@ -148,6 +154,12 @@ export interface GitHubAppCredentials {
 export const api = {
   authConfig: () => request<V1AuthConfig>("GET", "/api/v1/auth/config"),
   me: () => request<V1User>("GET", "/api/v1/me"),
+
+  // The whole instance; only for the server's admin users.
+  adminOverview: () => request<V1AdminOverview>("GET", "/api/v1/admin/overview"),
+  adminUsers: () => request<V1ListAdminUsersResponse>("GET", "/api/v1/admin/users"),
+  adminOrgs: () => request<V1ListAdminOrgsResponse>("GET", "/api/v1/admin/orgs"),
+  adminRepositories: () => request<V1ListAdminRepositoriesResponse>("GET", "/api/v1/admin/repositories"),
   logout: () => request<object>("POST", "/api/v1/auth/logout"),
 
   listTokens: async (): Promise<V1APIToken[]> =>

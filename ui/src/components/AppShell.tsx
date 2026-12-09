@@ -31,6 +31,13 @@ const GROUPS = [
     ],
   },
 ];
+/** The whole instance, shown only to the server's admin users. */
+const ADMIN_SECTIONS = [
+  { path: "/admin", label: "Overview" },
+  { path: "/admin/users", label: "Users" },
+  { path: "/admin/orgs", label: "Organizations" },
+  { path: "/admin/repositories", label: "Repositories" },
+];
 const SECTIONS = GROUPS.flatMap((g) => g.sections);
 const NEW_ORG = "__new__";
 const RAIL_POLL_MS = 10000;
@@ -139,7 +146,7 @@ export function AppShell() {
             </label>
           </div>
 
-          <nav className="nav" aria-label="Organization">
+          <nav className="nav" aria-label="Sections">
             {GROUPS.map((group) => (
               <div key={group.label} className="nav-group" role="group" aria-label={group.label}>
                 <span className="nav-group-label" aria-hidden="true">
@@ -163,6 +170,18 @@ export function AppShell() {
                 )}
               </div>
             ))}
+            {user.platformAdmin && (
+              <div className="nav-group" role="group" aria-label="Instance">
+                <span className="nav-group-label" aria-hidden="true">
+                  Instance
+                </span>
+                {ADMIN_SECTIONS.map((s) => (
+                  <NavLink key={s.path} to={s.path} end>
+                    {s.label}
+                  </NavLink>
+                ))}
+              </div>
+            )}
           </nav>
 
           <details className="user-menu" key={location.key}>

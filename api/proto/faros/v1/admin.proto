@@ -1,0 +1,153 @@
+syntax = "proto3";
+
+package faros.v1;
+
+option go_package = "github.com/faros-dev/faros/api/gen/faros/v1;farosv1";
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "faros/v1/auth.proto";
+
+// The whole instance, across organizations: who signed up, what they
+// connected and how much is run. Read-only, and only for the users the server
+// was started with as --admin-users; everyone else is refused.
+service AdminService {
+  // Totals and recent activity of the instance.
+  rpc GetAdminOverview(GetAdminOverviewRequest) returns (AdminOverview) {
+    option (google.api.http) = {get: "/api/v1/admin/overview"};
+  }
+  // Everyone who has signed in, newest first.
+  rpc ListAdminUsers(ListAdminUsersRequest) returns (ListAdminUsersResponse) {
+    option (google.api.http) = {get: "/api/v1/admin/users"};
+  }
+  // Every organization, newest first, with what it holds.
+  rpc ListAdminOrgs(ListAdminOrgsRequest) returns (ListAdminOrgsResponse) {
+    option (google.api.http) = {get: "/api/v1/admin/orgs"};
+  }
+  // Every repository added to an organization, newest first.
+  rpc ListAdminRepositories(ListAdminRepositoriesRequest) returns (ListAdminRepositoriesResponse) {
+    option (google.api.http) = {get: "/api/v1/admin/repositories"};
+  }
+}
+
+message GetAdminOverviewRequest {}
+
+message AdminOverview {
+  // The server's version.
+  string version = 1;
+
+  int64 users = 2;
+  int64 users_new_7d = 3;
+  int64 users_new_30d = 4;
+  // Users seen in a browser or through an API token in the last 7 days.
+  int64 users_active_7d = 5;
+
+  int64 orgs = 6;
+  // Organizations other than the personal one each user gets.
+  int64 orgs_shared = 7;
+  // Organizations with at least one run in the last 30 days.
+  int64 orgs_active_30d = 8;
+
+  // Runners that registered; one created but never started is not counted.
+  int64 runners = 9;
+  int64 runners_online = 10;
+
+  int64 repositories = 11;
+  // Repositories switched on for review.
+  int64 repositories_enabled = 12;
+  int64 repositories_new_30d = 13;
+
+  // Code provider connections: GitHub Apps and personal access tokens.
+  int64 connections = 14;
+  int64 digests = 15;
+
+  int64 runs = 16;
+  int64 runs_24h = 17;
+  int64 runs_7d = 18;
+  int64 runs_30d = 19;
+  int64 runs_queued = 20;
+  int64 runs_running = 21;
+  int64 runs_succeeded_7d = 22;
+  int64 runs_failed_7d = 23;
+
+  // One entry per day of the last 30, oldest first, in UTC.
+  repeated AdminDay days = 24;
+  // Runs of the last 30 days by kind: review, follow_up, iteration, digest.
+  repeated AdminCount runs_by_kind_30d = 25;
+}
+
+message AdminDay {
+  // The day, as YYYY-MM-DD.
+  string date = 1;
+  int64 runs = 2;
+  int64 runs_failed = 3;
+  int64 users_new = 4;
+}
+
+message AdminCount {
+  string name = 1;
+  int64 count = 2;
+}
+
+message ListAdminUsersRequest {}
+
+message AdminUser {
+  User user = 1;
+  // Sign-in providers the user has an identity with, such as "github".
+  repeated string providers = 2;
+  // Slugs of the organizations the user is a member of.
+  repeated string orgs = 3;
+  // When a browser session or API token of the user was last used.
+  google.protobuf.Timestamp last_seen_at = 4;
+}
+
+message ListAdminUsersResponse {
+  repeated AdminUser users = 1;
+  // The list was cut at the server's limit; the overview has the total.
+  bool truncated = 2;
+}
+
+message ListAdminOrgsRequest {}
+
+message AdminOrg {
+  string id = 1;
+  string slug = 2;
+  string name = 3;
+  bool personal = 4;
+  google.protobuf.Timestamp created_at = 5;
+  // Logins of the organization's owners.
+  repeated string owners = 6;
+  int64 members = 7;
+  int64 runners = 8;
+  int64 runners_online = 9;
+  int64 repositories = 10;
+  int64 repositories_enabled = 11;
+  int64 runs = 12;
+  int64 runs_30d = 13;
+  google.protobuf.Timestamp last_run_at = 14;
+}
+
+message ListAdminOrgsResponse {
+  repeated AdminOrg orgs = 1;
+  bool truncated = 2;
+}
+
+message ListAdminRepositoriesRequest {}
+
+message AdminRepository {
+  string id = 1;
+  string full_name = 2;
+  string html_url = 3;
+  // Slug of the organization the repository was added to.
+  string org_slug = 4;
+  bool private = 5;
+  bool enabled = 6;
+  google.protobuf.Timestamp created_at = 7;
+  int64 runs = 8;
+  google.protobuf.Timestamp last_run_at = 9;
+}
+
+message ListAdminRepositoriesResponse {
+  repeated AdminRepository repositories = 1;
+  bool truncated = 2;
+}

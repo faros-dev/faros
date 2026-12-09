@@ -8,3 +8,7 @@ postgres:
   enabled: true
 dex:
   enabled: true
+# alice (alice@example.com through Dex, or the development login) sees the
+# Instance pages; bob does not, to show what everyone else gets.
+adminUsers:
+  - alice

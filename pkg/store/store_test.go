@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -142,6 +143,42 @@ func TestSignIn(t *testing.T) {
 	}
 	if other.Login == "alice" {
 		t.Errorf("login collision was not resolved: %q", other.Login)
+	}
+
+	// Logins are unique without regard to case, as GitHub's are: a name in
+	// another case is a collision too. The identity keeps the name the
+	// provider uses, which is what the collision took away.
+	shouty, err := s.SignIn(ctx, SignInParams{Provider: "oidc", Subject: "u-1", Login: "ALICE"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shouty.ID == alice.ID || strings.EqualFold(shouty.Login, "alice") {
+		t.Errorf("an account named ALICE got login %q", shouty.Login)
+	}
+	if ids, err := s.Identities(ctx, shouty.ID); err != nil || !reflect.DeepEqual(ids, []Identity{{Provider: "oidc", Subject: "u-1", Login: "ALICE"}}) {
+		t.Errorf("identities = %+v, %v", ids, err)
+	}
+	if u, err := s.UserByLogin(ctx, "ALICE"); err != nil || u.ID != alice.ID {
+		t.Errorf("UserByLogin(ALICE) = %v, %v; want alice", u, err)
+	}
+	// A rename at the provider is followed, in the identity always and in the
+	// login unless the new name is held, in any case, by somebody else.
+	renamed, err := s.SignIn(ctx, SignInParams{Provider: "oidc", Subject: "u-1", Login: "Bob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if renamed.Login != shouty.Login {
+		t.Errorf("a rename into bob's name changed the login to %q", renamed.Login)
+	}
+	if ids, err := s.Identities(ctx, shouty.ID); err != nil || len(ids) != 1 || ids[0].Login != "Bob" {
+		t.Errorf("identities after a rename = %+v, %v", ids, err)
+	}
+	renamed, err = s.SignIn(ctx, SignInParams{Provider: "oidc", Subject: "u-1", Login: "Dave"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if renamed.Login != "Dave" {
+		t.Errorf("a rename into a free name left the login %q", renamed.Login)
 	}
 }
 

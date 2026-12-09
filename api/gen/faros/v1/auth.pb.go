@@ -284,6 +284,9 @@ type User struct {
 	AvatarUrl     string                 `protobuf:"bytes,5,opt,name=avatar_url,json=avatarUrl,proto3" json:"avatar_url,omitempty"`
 	InstanceAdmin bool                   `protobuf:"varint,6,opt,name=instance_admin,json=instanceAdmin,proto3" json:"instance_admin,omitempty"`
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	// The user may see the instance-wide admin pages; see AdminService. Set
+	// only on the signed-in user, by the server's --admin-users.
+	PlatformAdmin bool `protobuf:"varint,8,opt,name=platform_admin,json=platformAdmin,proto3" json:"platform_admin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -365,6 +368,13 @@ func (x *User) GetCreatedAt() *timestamppb.Timestamp {
 		return x.CreatedAt
 	}
 	return nil
+}
+
+func (x *User) GetPlatformAdmin() bool {
+	if x != nil {
+		return x.PlatformAdmin
+	}
+	return false
 }
 
 type LogoutRequest struct {
@@ -1060,7 +1070,7 @@ const file_faros_v1_auth_proto_rawDesc = "" +
 	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\x12\x1d\n" +
 	"\n" +
 	"login_path\x18\x04 \x01(\tR\tloginPath\"\x17\n" +
-	"\x15GetCurrentUserRequest\"\xd7\x01\n" +
+	"\x15GetCurrentUserRequest\"\xfe\x01\n" +
 	"\x04User\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05login\x18\x02 \x01(\tR\x05login\x12\x12\n" +
@@ -1070,7 +1080,8 @@ const file_faros_v1_auth_proto_rawDesc = "" +
 	"avatar_url\x18\x05 \x01(\tR\tavatarUrl\x12%\n" +
 	"\x0einstance_admin\x18\x06 \x01(\bR\rinstanceAdmin\x129\n" +
 	"\n" +
-	"created_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\x0f\n" +
+	"created_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12%\n" +
+	"\x0eplatform_admin\x18\b \x01(\bR\rplatformAdmin\"\x0f\n" +
 	"\rLogoutRequest\"\x10\n" +
 	"\x0eLogoutResponse\"\xa7\x01\n" +
 	"\bAPIToken\x12\x0e\n" +

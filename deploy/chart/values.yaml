@@ -11,6 +11,14 @@ externalURL: http://localhost:8080
 # Insecure development login. Never enable outside local development.
 dev: false
 
+# Users who may see the admin pages: every user, organization and repository
+# on the instance, and how much is run. Empty means nobody. Each is a login,
+# the name a user has on this instance (their GitHub login when GitHub is the
+# only way to sign in), or a name qualified by the sign-in provider that knows
+# the user by it, as "github:alice", which is the form to use when several
+# providers are enabled.
+adminUsers: []
+
 # Base64-encoded 32-byte key that seals stored credentials such as GitHub App
 # private keys. Generate with `openssl rand -base64 32` and keep it: losing it
 # makes every connected app unusable. Not needed when dev is true.
