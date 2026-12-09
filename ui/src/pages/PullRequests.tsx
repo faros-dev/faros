@@ -112,7 +112,7 @@ export function PullRequests() {
                           )}
                         </span>
                       </td>
-                      <th scope="row">
+                      <th scope="row" className="wrap">
                         <a className="run-title" href={p.url} target="_blank" rel="noreferrer">
                           <span>
                             {p.repository} #{p.number}

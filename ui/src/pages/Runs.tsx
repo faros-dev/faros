@@ -229,7 +229,7 @@ export function Runs() {
     <>
       <PageHeader
         title="Runs"
-        description="Reviews, answers to comments, and work on the reviewer's own pull requests, by pull request. The one with the latest run comes first."
+        description="Reviews, follow-ups and the reviewer's own pull requests, grouped by pull request, newest run first"
         actions={list.length > 0 ? reviewButton : undefined}
       />
 

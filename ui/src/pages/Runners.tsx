@@ -540,7 +540,7 @@ export function Runners() {
                             </button>
                           )}
                         </td>
-                        <td>{r.hostname || <span className="muted">—</span>}</td>
+                        <td className="wrap">{r.hostname || <span className="muted">—</span>}</td>
                         <td>
                           <Chips values={r.harnesses} />
                         </td>

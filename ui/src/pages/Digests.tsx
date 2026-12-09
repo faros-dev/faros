@@ -565,7 +565,7 @@ export function Digests() {
               return (
                 <tbody key={id}>
                   <tr>
-                    <th scope="row">
+                    <th scope="row" className="wrap">
                       <span className="run-title">
                         <span>
                           {d.spec?.name} {!d.spec?.enabled && <span className="chip">Off</span>}
@@ -581,13 +581,13 @@ export function Digests() {
                         </div>
                       )}
                     </th>
-                    <td>
+                    <td className="wrap">
                       {repos.length} {repos.length === 1 ? "repository" : "repositories"}
                       {repos.some((r) => r.allPullRequests || r.allIssues || r.unreviewedPullRequests) && (
                         <span className="muted"> (some beyond what involves you)</span>
                       )}
                     </td>
-                    <td>{scheduleText(d)}</td>
+                    <td className="wrap">{scheduleText(d)}</td>
                     <td title={formatDateTime(d.nextDueAt, "")}>{d.spec?.enabled ? timeAgo(d.nextDueAt, "—") : "—"}</td>
                     <td title={formatDateTime(d.lastSentAt, "")}>
                       {d.lastRunId ? (
