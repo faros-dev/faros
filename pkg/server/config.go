@@ -60,6 +60,10 @@ type runConfig struct {
 	// Note and NoteAuthor come from a "/review" comment; see promptParts.
 	Note       string
 	NoteAuthor string
+	// Earlier is the review the pull request already had, if any; see
+	// earlierReview. It is looked up when the run is queued, not by
+	// resolveConfig, because it depends on the runs and not on the rules.
+	Earlier *earlierReview
 	// ModelCredentialID is nil for the runner's own login.
 	ModelCredentialID   *string
 	ModelCredentialName string
@@ -237,12 +241,35 @@ func (s *Server) resolveConfig(ctx context.Context, t *store.RepositoryTarget, p
 func (c *runConfig) prompt(pr *gh.PullRequest) string {
 	return buildPrompt(promptParts{
 		BaseSHA:          pr.Base.SHA,
+		HeadSHA:          pr.Head.SHA,
 		Title:            pr.Title,
 		Instructions:     c.Instructions,
 		RepoInstructions: c.RepoInstructions,
 		Note:             c.Note,
 		NoteAuthor:       c.NoteAuthor,
+		Earlier:          c.Earlier,
 	})
+}
+
+// earlierReview finds the review the pull request already had, with its
+// findings, for the prompt of the one that follows it. Nil when there is
+// none. A failure to look it up is logged and the review goes ahead without:
+// the earlier review is help, not a condition.
+func (s *Server) earlierReview(ctx context.Context, t *store.RepositoryTarget, pr *gh.PullRequest) *earlierReview {
+	run, err := s.store.LatestFinishedReview(ctx, t.Repository.ID, int32(pr.Number))
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		s.log.Warn("could not look up the earlier review", "repository", t.Repository.FullName, "pr", pr.Number, "error", err)
+		return nil
+	}
+	findings, err := s.store.ListFindings(ctx, run.ID)
+	if err != nil {
+		s.log.Warn("could not read the earlier review's findings", "repository", t.Repository.FullName, "pr", pr.Number, "error", err)
+		return nil
+	}
+	return &earlierReview{HeadSHA: run.HeadSHA, Summary: run.Summary, Findings: findings}
 }
 
 // ---- ConfigService ----
@@ -732,6 +759,8 @@ func (c *configService) PreviewReview(ctx context.Context, req *farosv1.PreviewR
 	case pr.FromFork():
 		skip = "pull requests from forks are reviewed only when started by hand"
 	}
+	// The preview shows the prompt a review queued now would get.
+	cfg.Earlier = c.s.earlierReview(ctx, t, pr)
 	resp := &farosv1.PreviewReviewResponse{
 		WouldReview:            skip == "",
 		SkipReason:             skip,

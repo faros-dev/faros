@@ -216,8 +216,10 @@ func newRun(t *store.RepositoryTarget, pr *gh.PullRequest, cfg *runConfig, trigg
 }
 
 // queueRun queues a review of a pull request at its current head and retires
-// any earlier review of the same pull request.
+// any earlier review of the same pull request. The review that was posted
+// before, if any, goes into the prompt, so this one continues it.
 func (s *Server) queueRun(ctx context.Context, t *store.RepositoryTarget, pr *gh.PullRequest, cfg *runConfig, trigger string) (*store.Run, bool, error) {
+	cfg.Earlier = s.earlierReview(ctx, t, pr)
 	return s.queue(ctx, t, newRun(t, pr, cfg, trigger))
 }
 
