@@ -16,20 +16,39 @@ import (
 // up, what they connected, how much is run. Who may see them is not kept in
 // the database but given to the server when it starts (--admin-users), so
 // nothing done through the API, and no sign-in order, can grant it.
+//
+// An admin user is named either by login, "alice", which is the name the
+// account has on this instance, or by the name a sign-in provider knows the
+// account by, "github:alice". Logins are unique on the instance without
+// regard to case, so a bare name is one account; but it is whichever account
+// took the name first, from any enabled provider, and so is safe only while
+// there is one provider that assigns names. The qualified form holds whatever
+// login the account got here, and is the one to use when several providers
+// are enabled.
 
 // adminMethodPrefix is the gRPC service whose methods are for platform admins
 // only and read across organizations.
 const adminMethodPrefix = "/faros.v1.AdminService/"
 
-// normalizeAdminUsers tidies the logins the server was started with: no
+// normalizeAdminUsers tidies the names the server was started with: no
 // blanks, no leading @, lower case, each once.
 func normalizeAdminUsers(in []string) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, v := range in {
-		for _, login := range strings.Split(v, ",") {
-			login = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(login), "@"))
-			if login != "" && !seen[login] {
+		for _, entry := range strings.Split(strings.ToLower(v), ",") {
+			provider, login, qualified := strings.Cut(entry, ":")
+			if !qualified {
+				provider, login = "", provider
+			}
+			provider, login = strings.TrimSpace(provider), strings.TrimPrefix(strings.TrimSpace(login), "@")
+			if login == "" || (qualified && provider == "") {
+				continue
+			}
+			if qualified {
+				login = provider + ":" + login
+			}
+			if !seen[login] {
 				seen[login] = true
 				out = append(out, login)
 			}
@@ -38,18 +57,49 @@ func normalizeAdminUsers(in []string) []string {
 	return out
 }
 
-// isPlatformAdmin reports whether the user is one the server was started with
-// as an admin user. Logins compare without case, as GitHub's do.
-func (s *Server) isPlatformAdmin(u *store.User) bool {
+// matchesAdminUser reports whether a user, who signs in through the given
+// identities, is one of the admin users. A bare name is compared with the
+// login the user has here, a provider-qualified one with the name that
+// provider knows the user by; both without case, as GitHub's logins are.
+func matchesAdminUser(adminUsers []string, u *store.User, identities []store.Identity) bool {
 	if u == nil {
 		return false
 	}
-	for _, login := range s.cfg.AdminUsers {
-		if strings.EqualFold(login, u.Login) {
-			return true
+	for _, entry := range adminUsers {
+		provider, login, qualified := strings.Cut(entry, ":")
+		if !qualified {
+			if strings.EqualFold(entry, u.Login) {
+				return true
+			}
+			continue
+		}
+		for _, id := range identities {
+			if id.Provider == provider && strings.EqualFold(id.Login, login) {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// isPlatformAdmin reports whether the user is one the server was started with
+// as an admin user. The user's identities are read only when an admin user is
+// named by provider.
+func (s *Server) isPlatformAdmin(ctx context.Context, u *store.User) (bool, error) {
+	if u == nil {
+		return false, nil
+	}
+	var identities []store.Identity
+	for _, entry := range s.cfg.AdminUsers {
+		if strings.Contains(entry, ":") {
+			var err error
+			if identities, err = s.store.Identities(ctx, u.ID); err != nil {
+				return false, err
+			}
+			break
+		}
+	}
+	return matchesAdminUser(s.cfg.AdminUsers, u, identities), nil
 }
 
 // adminAccess admits a platform admin and lifts the organization scope for
@@ -57,7 +107,14 @@ func (s *Server) isPlatformAdmin(u *store.User) bool {
 // handlers ask again so that they are safe however they are reached.
 func (s *Server) adminAccess(ctx context.Context) (context.Context, error) {
 	id := identityFrom(ctx)
-	if id == nil || !s.isPlatformAdmin(id.user) {
+	if id == nil {
+		return nil, status.Error(codes.PermissionDenied, "only this instance's admin users can see this")
+	}
+	ok, err := s.isPlatformAdmin(ctx, id.user)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
 		return nil, status.Error(codes.PermissionDenied, "only this instance's admin users can see this")
 	}
 	return store.AsSystem(ctx), nil
@@ -110,8 +167,8 @@ func (a *adminService) ListAdminUsers(ctx context.Context, _ *farosv1.ListAdminU
 	out := &farosv1.ListAdminUsersResponse{Truncated: truncated}
 	for _, u := range users {
 		pb := userPB(&u.User)
-		pb.PlatformAdmin = a.s.isPlatformAdmin(&u.User)
-		out.Users = append(out.Users, &farosv1.AdminUser{User: pb, Providers: u.Providers, Orgs: u.Orgs, LastSeenAt: tsPtr(u.LastSeenAt)})
+		pb.PlatformAdmin = matchesAdminUser(a.s.cfg.AdminUsers, &u.User, u.Identities)
+		out.Users = append(out.Users, &farosv1.AdminUser{User: pb, Providers: u.Providers(), Orgs: u.Orgs, LastSeenAt: tsPtr(u.LastSeenAt)})
 	}
 	return out, nil
 }

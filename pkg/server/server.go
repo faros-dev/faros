@@ -70,11 +70,11 @@ type Config struct {
 	// WebhookAllowPrivate lets digests be sent to http URLs and to private or
 	// local addresses, for a self-hoster whose chat relay is on the LAN.
 	WebhookAllowPrivate bool
-	// AdminUsers are the logins of the people who may see the whole instance
-	// on the admin pages: every user, organization and repository, and how
-	// much is run. Empty means nobody, and the pages do not exist. A login is
-	// the name a user has on this instance, which is their GitHub login when
-	// GitHub is the only way to sign in.
+	// AdminUsers are the people who may see the whole instance on the admin
+	// pages: every user, organization and repository, and how much is run.
+	// Empty means nobody, and the pages do not exist. Each is a login, the
+	// name a user has on this instance, or a name qualified by the sign-in
+	// provider that knows the user by it, "github:alice"; see admin.go.
 	AdminUsers []string
 }
 

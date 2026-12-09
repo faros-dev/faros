@@ -113,13 +113,20 @@ environment variable. The OIDC redirect URI to register is
 
 To see the whole instance rather than one organization, name yourself an
 admin user when starting the server: `--admin-users mjudeikis` (or
-`FAROS_ADMIN_USERS`, or `adminUsers` in the chart; several logins are comma
+`FAROS_ADMIN_USERS`, or `adminUsers` in the chart; several are comma
 separated). Those users get an **Instance** section in the UI with every
 user, organization and repository, runner counts, and how much is run and
 fails. The pages are read-only, and nobody else can open them: being an
-organization owner, or the first user to sign in, does not grant it. A login
-is the name a user has on this instance, so do not combine admin users with
-`--dev`, where anyone can sign in under any name.
+organization owner, or the first user to sign in, does not grant it.
+
+A bare name is a login, the name a user has on this instance, which is one
+account whatever its case. With GitHub as the only sign-in it is the GitHub
+login. With more than one provider enabled it is whichever account signed in
+first under that name, so name the admin by provider instead,
+`--admin-users github:mjudeikis` or `oidc:mangirdas`: that admits the account
+the provider knows by the name, and only that one, whatever login it got
+here. Never combine admin users with `--dev`, where anyone can sign in under
+any name.
 
 ## Run reviews in your own cluster
 

@@ -49,16 +49,23 @@ type SignInParams struct {
 
 // SignIn creates or updates the user behind an identity. A new user gets a
 // personal org, and the first user of an instance becomes instance admin.
+//
+// Logins are unique on the instance without regard to case, as GitHub's are.
+// The identity remembers the name the provider itself uses for the account,
+// which is the login unless somebody else held it here first.
 func (s *Store) SignIn(ctx context.Context, p SignInParams) (*User, error) {
 	var user *User
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		var userID string
 		err := mapErr(tx.QueryRow(ctx, `SELECT user_id FROM identities WHERE provider=$1 AND subject=$2`, p.Provider, p.Subject).Scan(&userID))
 		if err == nil {
+			if _, err := tx.Exec(ctx, `UPDATE identities SET login=$3 WHERE provider=$1 AND subject=$2`, p.Provider, p.Subject, p.Login); err != nil {
+				return err
+			}
 			// Follow a rename at the provider, unless another user holds the new login.
 			user, err = scanUser(tx.QueryRow(ctx, `
 				UPDATE users SET name=$3, email=$4, avatar_url=$5,
-				    login = CASE WHEN EXISTS (SELECT 1 FROM users o WHERE o.login=$2 AND o.id<>$1) THEN login ELSE $2 END
+				    login = CASE WHEN EXISTS (SELECT 1 FROM users o WHERE lower(o.login)=lower($2) AND o.id<>$1) THEN login ELSE $2 END
 				WHERE id=$1 RETURNING `+userCols,
 				userID, p.Login, p.Name, p.Email, p.AvatarURL))
 			return err
@@ -77,7 +84,7 @@ func (s *Store) SignIn(ctx context.Context, p SignInParams) (*User, error) {
 		}
 		// Logins are unique per instance. Two providers can know different
 		// people by the same name, so the later one gets a suffix.
-		login, err := freeName(ctx, tx, `SELECT EXISTS(SELECT 1 FROM users WHERE login=$1)`, p.Login)
+		login, err := freeName(ctx, tx, `SELECT EXISTS(SELECT 1 FROM users WHERE lower(login)=lower($1))`, p.Login)
 		if err != nil {
 			return err
 		}
@@ -88,8 +95,8 @@ func (s *Store) SignIn(ctx context.Context, p SignInParams) (*User, error) {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO identities (provider, subject, user_id) VALUES ($1,$2,$3)`,
-			p.Provider, p.Subject, user.ID); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO identities (provider, subject, user_id, login) VALUES ($1,$2,$3,$4)`,
+			p.Provider, p.Subject, user.ID, p.Login); err != nil {
 			return mapErr(err)
 		}
 
@@ -152,9 +159,30 @@ func freeName(ctx context.Context, tx pgx.Tx, existsQuery, base string) (string,
 	return "", fmt.Errorf("no free name for %q", base)
 }
 
-// UserByLogin looks a user up by login.
+// UserByLogin looks a user up by login, without regard to case.
 func (s *Store) UserByLogin(ctx context.Context, login string) (*User, error) {
-	return scanUser(s.pool.QueryRow(ctx, `SELECT `+userCols+` FROM users WHERE login=$1`, login))
+	return scanUser(s.pool.QueryRow(ctx, `SELECT `+userCols+` FROM users WHERE lower(login)=lower($1)`, login))
+}
+
+// Identity is one way a user signs in: the provider, its stable ID for the
+// account, and the name the provider knows the account by.
+type Identity struct {
+	Provider string
+	Subject  string
+	Login    string
+}
+
+// Identities lists how a user signs in.
+func (s *Store) Identities(ctx context.Context, userID string) ([]Identity, error) {
+	rows, err := s.pool.Query(ctx, `SELECT provider, subject, login FROM identities WHERE user_id=$1 ORDER BY provider, subject`, userID)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Identity, error) {
+		var i Identity
+		err := row.Scan(&i.Provider, &i.Subject, &i.Login)
+		return i, err
+	})
 }
 
 // CreateSession stores a browser session and returns its secret.

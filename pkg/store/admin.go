@@ -115,12 +115,24 @@ func (s *Store) AdminOverview(ctx context.Context) (*AdminOverview, error) {
 	return o, nil
 }
 
-// AdminUser is a user with where they belong and when they were last here.
+// AdminUser is a user with how they sign in, where they belong and when they
+// were last here.
 type AdminUser struct {
 	User
-	Providers  []string
+	Identities []Identity
 	Orgs       []string
 	LastSeenAt *time.Time
+}
+
+// Providers names the sign-in providers of the user, each once.
+func (u *AdminUser) Providers() []string {
+	var out []string
+	for _, i := range u.Identities {
+		if len(out) == 0 || out[len(out)-1] != i.Provider {
+			out = append(out, i.Provider)
+		}
+	}
+	return out
 }
 
 // AdminUsers lists everyone who signed in, newest first. truncated says the
@@ -128,7 +140,9 @@ type AdminUser struct {
 func (s *Store) AdminUsers(ctx context.Context) (users []*AdminUser, truncated bool, err error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT u.id, u.login, u.name, u.email, u.avatar_url, u.instance_admin, u.created_at,
-			coalesce((SELECT array_agg(DISTINCT i.provider ORDER BY i.provider) FROM identities i WHERE i.user_id=u.id), '{}'),
+			coalesce((SELECT array_agg(i.provider ORDER BY i.provider, i.subject) FROM identities i WHERE i.user_id=u.id), '{}'),
+			coalesce((SELECT array_agg(i.subject ORDER BY i.provider, i.subject) FROM identities i WHERE i.user_id=u.id), '{}'),
+			coalesce((SELECT array_agg(i.login ORDER BY i.provider, i.subject) FROM identities i WHERE i.user_id=u.id), '{}'),
 			coalesce((SELECT array_agg(o.slug ORDER BY o.slug) FROM memberships m JOIN orgs o ON o.id=m.org_id WHERE m.user_id=u.id), '{}'),
 			(SELECT max(seen) FROM (
 				SELECT max(x.last_seen_at) AS seen FROM sessions x WHERE x.user_id=u.id
@@ -139,9 +153,15 @@ func (s *Store) AdminUsers(ctx context.Context) (users []*AdminUser, truncated b
 	}
 	users, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*AdminUser, error) {
 		u := &AdminUser{}
-		err := row.Scan(&u.ID, &u.Login, &u.Name, &u.Email, &u.AvatarURL, &u.InstanceAdmin, &u.CreatedAt,
-			&u.Providers, &u.Orgs, &u.LastSeenAt)
-		return u, err
+		var providers, subjects, logins []string
+		if err := row.Scan(&u.ID, &u.Login, &u.Name, &u.Email, &u.AvatarURL, &u.InstanceAdmin, &u.CreatedAt,
+			&providers, &subjects, &logins, &u.Orgs, &u.LastSeenAt); err != nil {
+			return nil, err
+		}
+		for i := range providers {
+			u.Identities = append(u.Identities, Identity{Provider: providers[i], Subject: subjects[i], Login: logins[i]})
+		}
+		return u, nil
 	})
 	if err != nil {
 		return nil, false, mapErr(err)

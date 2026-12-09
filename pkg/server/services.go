@@ -170,7 +170,11 @@ func (a *authService) GetAuthConfig(ctx context.Context, _ *farosv1.GetAuthConfi
 
 func (a *authService) GetCurrentUser(ctx context.Context, _ *farosv1.GetCurrentUserRequest) (*farosv1.User, error) {
 	u := userPB(currentUser(ctx))
-	u.PlatformAdmin = a.s.isPlatformAdmin(currentUser(ctx))
+	admin, err := a.s.isPlatformAdmin(ctx, currentUser(ctx))
+	if err != nil {
+		return nil, err
+	}
+	u.PlatformAdmin = admin
 	return u, nil
 }
 

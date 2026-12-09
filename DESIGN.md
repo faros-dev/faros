@@ -80,13 +80,19 @@ port, and the control plane stores no kubeconfigs.
   providers, rules, prompts, skills), `member` (view runs, trigger reviews).
 - Instance roles: `instance_admin`. Signup policy is `open`, `allowlist` or
   `invite_only`. The hosted service runs `open`.
-- Admin users are a separate thing from `instance_admin`: the logins the
-  server is started with as `--admin-users`. They can read the whole instance
-  through `AdminService` (users, organizations, repositories, counts of
-  runners and runs) and nothing more; it is not stored in the database, so no
-  API call and no sign-in order can grant it. Their requests are the one
-  place a signed-in caller reads across organizations: the interceptor checks
-  the login and lifts the organization scope for those methods only.
+- Admin users are a separate thing from `instance_admin`: the users the
+  server is started with as `--admin-users`, each a login (`alice`) or a name
+  qualified by the sign-in provider that knows the user by it
+  (`github:alice`). Logins are unique without regard to case, so a login is
+  one account, but it is whichever account took the name first from any
+  enabled provider; the qualified form is matched against the name kept on
+  the identity, so it holds with several providers and whatever login the
+  account got here. Admin users can read the whole instance through
+  `AdminService` (users, organizations, repositories, counts of runners and
+  runs) and nothing more; it is not stored in the database, so no API call
+  and no sign-in order can grant it. Their requests are the one place a
+  signed-in caller reads across organizations: the interceptor checks the
+  caller and lifts the organization scope for those methods only.
 - Every tenant table carries `org_id`. All queries go through one store layer
   that requires an org scope, with Postgres row-level security as a second
   barrier.
