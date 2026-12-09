@@ -268,3 +268,45 @@ func TestBuildPromptNote(t *testing.T) {
 		t.Errorf("the note is not fenced past its own backticks:\n%s", p)
 	}
 }
+
+func TestBuildPromptEarlierReview(t *testing.T) {
+	first := buildPrompt(promptParts{BaseSHA: "base", HeadSHA: "aaa", Title: "t", Instructions: defaultInstructions})
+	if strings.Contains(first, "Your earlier review") {
+		t.Error("a first review was told about an earlier one")
+	}
+	if !strings.Contains(first, "Report at most 10 findings") {
+		t.Error("the findings budget is missing from the frame")
+	}
+
+	earlier := &earlierReview{HeadSHA: "aaa", Summary: "Two problems.", Findings: []store.FindingRow{
+		{Path: "a.go", StartLine: 3, EndLine: 4, Severity: "error", Body: "nil deref"},
+		{Path: "b.go", StartLine: 9, EndLine: 9, Severity: "warning", Body: "no test"},
+	}}
+	p := buildPrompt(promptParts{BaseSHA: "base", HeadSHA: "ccc", Title: "t", Instructions: "Only look at SQL.", Earlier: earlier})
+	for _, want := range []string{
+		"You reviewed this pull request before, at commit aaa.",
+		`"git diff aaa HEAD" shows how`,
+		"Two problems.",
+		"- error, a.go:3-4: nil deref",
+		"- warning, b.go:9: no test",
+		"Converge.",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("prompt is missing %q:\n%s", want, p)
+		}
+	}
+	// Context about the earlier review comes after the instructions and
+	// before the fixed rules, like a note does.
+	org, section, rules := strings.Index(p, "Only look at SQL."), strings.Index(p, "## Your earlier review"), strings.Index(p, "## Rules that always apply")
+	if !(org < section && section < rules) {
+		t.Error("the earlier review is out of place: it belongs between the instructions and the rules")
+	}
+
+	same := buildPrompt(promptParts{BaseSHA: "base", HeadSHA: "aaa", Title: "t", Instructions: "x", Earlier: &earlierReview{HeadSHA: "aaa"}})
+	if !strings.Contains(same, "has not changed since") || strings.Contains(same, "git diff aaa HEAD") {
+		t.Error("a second look at the same commit should say the pull request has not changed")
+	}
+	if !strings.Contains(same, "It had no findings.") {
+		t.Error("an earlier review without findings should say so")
+	}
+}

@@ -462,6 +462,25 @@ a source of configuration. The resolved set is snapshotted on the run.
 A built-in default rule and prompt review every non-draft PR, so an org gets
 reviews before writing any configuration.
 
+A review is a short list the author can act on. The fixed frame caps a review
+at ten findings, most severe first, and asks for one finding per problem; the
+default prompt reports bugs, breakage, missing tests, duplication and
+security, and leaves style, harmless leftovers and alternative designs out.
+
+**A review after a review.** A push to a reviewed pull request does not start
+the review over. The new run's prompt carries the newest review that finished
+for the pull request: the commit it was of, its summary and its findings, with
+`git diff <that commit> HEAD` as the way to see what changed since. The rules
+that come with it: check each earlier finding against the code as it is now
+and repeat it only if it is still there; look for new problems only in what
+the new commits introduce, break or expose, not in unchanged code that was
+reviewed then; converge, so that fewer and more certain findings is the goal
+and an all-minor remainder is reported as nothing. Without this each push got
+a fresh model reading the whole diff, and a fresh list of small points with
+it. The same section goes into a review asked for again at the same commit,
+saying so, and into the prompt preview. Reviews that were cancelled or
+superseded said nothing to anyone and are not carried.
+
 ## Review flow
 
 1. Webhook arrives at `/webhooks/{kind}`. Signature is verified and
