@@ -136,6 +136,12 @@ func (s *Server) authorize(ctx context.Context, method string, req any) (context
 	}
 	ctx = context.WithValue(ctx, identityKey{}, id)
 
+	// The admin pages read across organizations, for the few the server was
+	// started with as admin users and nobody else.
+	if strings.HasPrefix(method, adminMethodPrefix) {
+		return s.adminAccess(ctx)
+	}
+
 	named, ok := req.(interface{ GetOrg() string })
 	if !ok || named.GetOrg() == "" {
 		return ctx, nil

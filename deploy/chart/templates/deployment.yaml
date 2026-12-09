@@ -46,6 +46,10 @@ spec:
               value: {{ .Values.externalURL | quote }}
             - name: FAROS_DEV
               value: {{ .Values.dev | quote }}
+            {{- with .Values.adminUsers }}
+            - name: FAROS_ADMIN_USERS
+              value: {{ join "," . | quote }}
+            {{- end }}
             - name: FAROS_DATABASE_URL
               valueFrom:
                 secretKeyRef:

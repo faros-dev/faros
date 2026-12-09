@@ -137,6 +137,7 @@ description.`,
 	f.StringVar(&cfg.OIDCClientID, "oidc-client-id", os.Getenv("FAROS_OIDC_CLIENT_ID"), "OIDC client ID (env FAROS_OIDC_CLIENT_ID)")
 	f.StringVar(&cfg.OIDCClientSecret, "oidc-client-secret", os.Getenv("FAROS_OIDC_CLIENT_SECRET"), "OIDC client secret (env FAROS_OIDC_CLIENT_SECRET)")
 	f.StringVar(&cfg.OIDCName, "oidc-name", envOr("FAROS_OIDC_NAME", "SSO"), "name on the OIDC sign-in button (env FAROS_OIDC_NAME)")
+	f.StringSliceVar(&cfg.AdminUsers, "admin-users", splitEnv("FAROS_ADMIN_USERS"), "logins of the users who may see the instance-wide admin pages: all users, organizations, repositories and run counts; repeatable or comma separated, empty for nobody (env FAROS_ADMIN_USERS, comma separated)")
 	f.BoolVar(&cfg.WebhookAllowPrivate, "webhook-allow-private", os.Getenv("FAROS_WEBHOOK_ALLOW_PRIVATE") == "true", "let digests be sent to http URLs and private or local addresses, such as a chat relay on the LAN (env FAROS_WEBHOOK_ALLOW_PRIVATE=true)")
 	return cmd
 }

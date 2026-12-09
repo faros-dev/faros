@@ -169,7 +169,9 @@ func (a *authService) GetAuthConfig(ctx context.Context, _ *farosv1.GetAuthConfi
 }
 
 func (a *authService) GetCurrentUser(ctx context.Context, _ *farosv1.GetCurrentUserRequest) (*farosv1.User, error) {
-	return userPB(currentUser(ctx)), nil
+	u := userPB(currentUser(ctx))
+	u.PlatformAdmin = a.s.isPlatformAdmin(currentUser(ctx))
+	return u, nil
 }
 
 func (a *authService) Logout(ctx context.Context, _ *farosv1.LogoutRequest) (*farosv1.LogoutResponse, error) {

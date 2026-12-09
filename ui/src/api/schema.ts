@@ -470,6 +470,150 @@ export interface V1APIToken {
   lastUsedAt?: string;
 }
 
+export interface V1AdminCount {
+  name?: string;
+  /** @format int64 */
+  count?: string;
+}
+
+export interface V1AdminDay {
+  /** The day, as YYYY-MM-DD. */
+  date?: string;
+  /** @format int64 */
+  runs?: string;
+  /** @format int64 */
+  runsFailed?: string;
+  /** @format int64 */
+  usersNew?: string;
+}
+
+export interface V1AdminOrg {
+  id?: string;
+  slug?: string;
+  name?: string;
+  personal?: boolean;
+  /** @format date-time */
+  createdAt?: string;
+  /** Logins of the organization's owners. */
+  owners?: string[];
+  /** @format int64 */
+  members?: string;
+  /** @format int64 */
+  runners?: string;
+  /** @format int64 */
+  runnersOnline?: string;
+  /** @format int64 */
+  repositories?: string;
+  /** @format int64 */
+  repositoriesEnabled?: string;
+  /** @format int64 */
+  runs?: string;
+  /** @format int64 */
+  runs30d?: string;
+  /** @format date-time */
+  lastRunAt?: string;
+}
+
+export interface V1AdminOverview {
+  /** The server's version. */
+  version?: string;
+  /** @format int64 */
+  users?: string;
+  /** @format int64 */
+  usersNew7d?: string;
+  /** @format int64 */
+  usersNew30d?: string;
+  /**
+   * Users seen in a browser or through an API token in the last 7 days.
+   * @format int64
+   */
+  usersActive7d?: string;
+  /** @format int64 */
+  orgs?: string;
+  /**
+   * Organizations other than the personal one each user gets.
+   * @format int64
+   */
+  orgsShared?: string;
+  /**
+   * Organizations with at least one run in the last 30 days.
+   * @format int64
+   */
+  orgsActive30d?: string;
+  /**
+   * Runners that registered; one created but never started is not counted.
+   * @format int64
+   */
+  runners?: string;
+  /** @format int64 */
+  runnersOnline?: string;
+  /** @format int64 */
+  repositories?: string;
+  /**
+   * Repositories switched on for review.
+   * @format int64
+   */
+  repositoriesEnabled?: string;
+  /** @format int64 */
+  repositoriesNew30d?: string;
+  /**
+   * Code provider connections: GitHub Apps and personal access tokens.
+   * @format int64
+   */
+  connections?: string;
+  /** @format int64 */
+  digests?: string;
+  /** @format int64 */
+  runs?: string;
+  /** @format int64 */
+  runs24h?: string;
+  /** @format int64 */
+  runs7d?: string;
+  /** @format int64 */
+  runs30d?: string;
+  /** @format int64 */
+  runsQueued?: string;
+  /** @format int64 */
+  runsRunning?: string;
+  /** @format int64 */
+  runsSucceeded7d?: string;
+  /** @format int64 */
+  runsFailed7d?: string;
+  /** One entry per day of the last 30, oldest first, in UTC. */
+  days?: V1AdminDay[];
+  /** Runs of the last 30 days by kind: review, follow_up, iteration, digest. */
+  runsByKind30d?: V1AdminCount[];
+}
+
+export interface V1AdminRepository {
+  id?: string;
+  fullName?: string;
+  htmlUrl?: string;
+  /** Slug of the organization the repository was added to. */
+  orgSlug?: string;
+  private?: boolean;
+  enabled?: boolean;
+  /** @format date-time */
+  createdAt?: string;
+  /** @format int64 */
+  runs?: string;
+  /** @format date-time */
+  lastRunAt?: string;
+}
+
+export interface V1AdminUser {
+  user?: V1User;
+  /** Sign-in providers the user has an identity with, such as "github". */
+  providers?: string[];
+  /** Slugs of the organizations the user is a member of. */
+  orgs?: string[];
+  /**
+   * When a browser session or API token of the user was last used.
+   * @format date-time
+   */
+  lastSeenAt?: string;
+}
+
 export interface V1AuthConfig {
   /** Sign-in methods to offer, in display order. Empty when none is configured. */
   identityProviders?: V1IdentityProvider[];
@@ -934,6 +1078,22 @@ export interface V1InstallationCheck {
 
 export interface V1ListAPITokensResponse {
   tokens?: V1APIToken[];
+}
+
+export interface V1ListAdminOrgsResponse {
+  orgs?: V1AdminOrg[];
+  truncated?: boolean;
+}
+
+export interface V1ListAdminRepositoriesResponse {
+  repositories?: V1AdminRepository[];
+  truncated?: boolean;
+}
+
+export interface V1ListAdminUsersResponse {
+  users?: V1AdminUser[];
+  /** The list was cut at the server's limit; the overview has the total. */
+  truncated?: boolean;
 }
 
 export interface V1ListConnectionsResponse {
@@ -1562,6 +1722,11 @@ export interface V1User {
   instanceAdmin?: boolean;
   /** @format date-time */
   createdAt?: string;
+  /**
+   * The user may see the instance-wide admin pages; see AdminService. Set
+   * only on the signed-in user, by the server's --admin-users.
+   */
+  platformAdmin?: boolean;
 }
 
 export interface V1WebhookDelivery {

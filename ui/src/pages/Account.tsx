@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { api, type APIToken } from "../api";
 import { errorMessage } from "../api/client";
 import { Avatar, ConfirmButton, ErrorBanner, Loading, PageHeader } from "../components/ui";
@@ -61,6 +62,14 @@ export function Account() {
           )}
           <dt>Member since</dt>
           <dd>{formatDate(user.createdAt)}</dd>
+          {user.platformAdmin && (
+            <>
+              <dt>Admin pages</dt>
+              <dd>
+                <Link to="/admin">Open the instance overview</Link>
+              </dd>
+            </>
+          )}
           {user.instanceAdmin && (
             <>
               <dt>Instance role</dt>

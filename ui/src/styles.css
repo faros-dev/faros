@@ -1740,3 +1740,98 @@ fieldset.field {
 .digest-lines .chip {
   margin-right: 0.25rem;
 }
+
+/* The instance in numbers, on the admin pages: a figure, and what it is made of. */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+.stat {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.stat-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.stat-value {
+  font-size: 28px;
+  font-weight: 650;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.stat-detail {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* Bars, one per day. A slot is the whole column, so the pointer need not find the bar. */
+.chart-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.chart-readout {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.bars {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 140px;
+  border-top: 1px dashed var(--border);
+  border-bottom: 1px solid var(--border-strong);
+}
+.bars-max {
+  position: absolute;
+  top: 2px;
+  left: 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.bar-slot {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.bar-slot-on {
+  background: color-mix(in srgb, var(--accent-soft) 70%, transparent);
+}
+.bar {
+  width: 100%;
+  max-width: 24px;
+  background: var(--accent);
+  border-radius: 4px 4px 0 0;
+}
+.bars-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+}
+.chart-table summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--muted);
+}
+.chart-table .table-wrap {
+  margin-top: 10px;
+}
+/* A cell whose list may be long: organizations of a user, owners of one. */
+td.wrap-cell {
+  white-space: normal;
+  max-width: 36ch;
+}

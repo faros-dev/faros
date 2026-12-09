@@ -70,6 +70,12 @@ type Config struct {
 	// WebhookAllowPrivate lets digests be sent to http URLs and to private or
 	// local addresses, for a self-hoster whose chat relay is on the LAN.
 	WebhookAllowPrivate bool
+	// AdminUsers are the logins of the people who may see the whole instance
+	// on the admin pages: every user, organization and repository, and how
+	// much is run. Empty means nobody, and the pages do not exist. A login is
+	// the name a user has on this instance, which is their GitHub login when
+	// GitHub is the only way to sign in.
+	AdminUsers []string
 }
 
 func (c *Config) validate() error {
@@ -95,6 +101,7 @@ func (c *Config) validate() error {
 	if c.OIDCIssuerURL != "" && (c.OIDCClientID == "" || c.OIDCClientSecret == "") {
 		return errors.New("OIDC sign-in needs a client ID and a client secret")
 	}
+	c.AdminUsers = normalizeAdminUsers(c.AdminUsers)
 	if c.OIDCName == "" {
 		c.OIDCName = "SSO"
 	}
@@ -185,6 +192,12 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 	if cfg.Dev {
 		log.Warn("development login is enabled: anyone who can reach this server can sign in as any user")
 	}
+	if len(cfg.AdminUsers) > 0 {
+		log.Info("admin pages are open to the admin users", "logins", strings.Join(cfg.AdminUsers, ","))
+		if cfg.Dev {
+			log.Warn("development login is enabled together with admin users: anyone who can reach this server can sign in as one of them and see every organization")
+		}
+	}
 	if cfg.OIDCIssuerURL != "" {
 		s.oidc = &oidcClient{
 			issuer:       cfg.OIDCIssuerURL,
@@ -212,6 +225,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 	farosv1.RegisterRunServiceServer(grpcSrv, &runService{s: s})
 	farosv1.RegisterConfigServiceServer(grpcSrv, &configService{s: s})
 	farosv1.RegisterDigestServiceServer(grpcSrv, &digestService{s: s})
+	farosv1.RegisterAdminServiceServer(grpcSrv, &adminService{s: s})
 	farosv1.RegisterRunnerRegistrationServiceServer(grpcSrv, &registrationService{s: s})
 
 	inproc := bufconn.Listen(1 << 20)
@@ -250,6 +264,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 		farosv1.RegisterRunServiceHandler,
 		farosv1.RegisterConfigServiceHandler,
 		farosv1.RegisterDigestServiceHandler,
+		farosv1.RegisterAdminServiceHandler,
 	} {
 		if err := register(ctx, gw, gwConn); err != nil {
 			return err
