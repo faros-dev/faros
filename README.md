@@ -62,6 +62,15 @@ instead of a service, and `--no-runner` sets up everything but this machine.
 Against your own server, add `--server`; the UI shows the full line on
 **Get started**.
 
+The choices made with flags are remembered in `~/.config/faros/config.yaml`
+under the server's context, so a plain `faros setup` later repeats them: it
+signs in with the stored token, checks that the runner is registered and that
+the server sees it online, brings it up (in the terminal when `--foreground`
+was remembered, otherwise as the installed service) and keeps reviews on for
+the same repositories. A flag given again replaces what was stored. The model
+key is not kept in the file; the server holds it as the organization's
+default credential.
+
 ## Run it as a single binary
 
 Needs Go, Node and a Postgres database.

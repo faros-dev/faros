@@ -21,7 +21,34 @@ type Context struct {
 	// Token is stored in this file, which is written with mode 0600.
 	Token string `yaml:"token,omitempty"`
 	Org   string `yaml:"org,omitempty"`
+	// Setup is what `faros setup` was last run with on this machine, so a
+	// run without flags repeats it.
+	Setup *Setup `yaml:"setup,omitempty"`
 }
+
+// Setup is the choices `faros setup` remembers between runs. Flags given on
+// a later run replace the stored ones; the model key is not kept here, since
+// the server holds it as the organization's default credential.
+type Setup struct {
+	// Runner is this machine's runner, or noRunner when the machine is not
+	// one.
+	Runner string `yaml:"runner,omitempty"`
+	// Mode is setupService or setupForeground.
+	Mode string `yaml:"mode,omitempty"`
+	// StateDir is where the runner keeps its registration; empty for the
+	// default.
+	StateDir string `yaml:"state-dir,omitempty"`
+	// Repos are the repositories reviews are turned on for, or AllRepos
+	// for every one the app is given.
+	Repos    []string `yaml:"repos,omitempty"`
+	AllRepos bool     `yaml:"all-repos,omitempty"`
+}
+
+const (
+	noRunner        = "none"
+	setupService    = "service"
+	setupForeground = "foreground"
+)
 
 func configPath() string {
 	if p := os.Getenv("FAROS_CONFIG"); p != "" {
