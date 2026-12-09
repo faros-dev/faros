@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -91,7 +92,7 @@ them; turn reviews on with "faros repo enable".`,
 			if err != nil {
 				return err
 			}
-			before, err := cp.ListRepositories(ctx, &farosv1.ListRepositoriesRequest{Org: org})
+			before, err := installationSnapshot(ctx, cp, org)
 			if err != nil {
 				return err
 			}
@@ -101,11 +102,15 @@ them; turn reviews on with "faros repo enable".`,
 			if noWait {
 				return nil
 			}
-			repos, err := waitForRepositories(ctx, cp, org, len(before.GetRepositories()), timeout)
+			repos, err := waitForRepositories(ctx, cp, org, before, timeout)
 			if err != nil {
 				return err
 			}
 			fmt.Println()
+			if len(repos) == 0 {
+				fmt.Println("The app is installed but was given no repositories. On GitHub, open the installation and select some.")
+				return nil
+			}
 			printRepositories(repos)
 			fmt.Println("\nReviews are off until you turn them on: faros repo enable OWNER/NAME, or --all.")
 			return nil
@@ -177,26 +182,59 @@ func startGitHubInstall(ctx context.Context, cp farosv1.CodeProviderServiceClien
 	return nil
 }
 
-// waitForRepositories polls until the organization has more repositories
-// than before, which is what a finished installation leaves behind.
-func waitForRepositories(ctx context.Context, cp farosv1.CodeProviderServiceClient, org string, before int, timeout time.Duration) ([]*farosv1.Repository, error) {
+// installPollInterval is how often the server is asked whether GitHub has
+// finished an installation. Tests shorten it.
+var installPollInterval = 3 * time.Second
+
+// installationSnapshot describes what an installation leaves behind when it
+// finishes: the repositories, and each installation with what it covers. An
+// installation changed on GitHub is a different snapshot even when the number
+// of repositories stays the same.
+func installationSnapshot(ctx context.Context, cp farosv1.CodeProviderServiceClient, org string) (string, error) {
+	repos, err := cp.ListRepositories(ctx, &farosv1.ListRepositoriesRequest{Org: org})
+	if err != nil {
+		return "", err
+	}
+	insts, err := cp.ListInstallations(ctx, &farosv1.ListInstallationsRequest{Org: org})
+	if err != nil {
+		return "", err
+	}
+	var parts []string
+	for _, r := range repos.GetRepositories() {
+		parts = append(parts, "repo:"+r.GetId())
+	}
+	for _, i := range insts.GetInstallations() {
+		parts = append(parts, fmt.Sprintf("inst:%s:%d:%t:%t", i.GetId(), i.GetRepositoryCount(), i.GetAllRepositories(), i.GetSuspended()))
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, "\n"), nil
+}
+
+// waitForRepositories polls until the installations or repositories differ
+// from the snapshot taken before GitHub was opened, and returns the
+// repositories then.
+func waitForRepositories(ctx context.Context, cp farosv1.CodeProviderServiceClient, org, before string, timeout time.Duration) ([]*farosv1.Repository, error) {
 	fmt.Println("Waiting for GitHub... (Ctrl-C stops waiting; the installation still finishes on its own)")
 	deadline := time.Now().Add(timeout)
 	for {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(3 * time.Second):
+		case <-time.After(installPollInterval):
 		}
-		resp, err := cp.ListRepositories(ctx, &farosv1.ListRepositoriesRequest{Org: org})
+		now, err := installationSnapshot(ctx, cp, org)
 		if err != nil {
 			return nil, err
 		}
-		if len(resp.GetRepositories()) > before {
+		if now != before {
+			resp, err := cp.ListRepositories(ctx, &farosv1.ListRepositoriesRequest{Org: org})
+			if err != nil {
+				return nil, err
+			}
 			return resp.GetRepositories(), nil
 		}
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("no repositories arrived in %s. If GitHub only let you request the installation, an owner of the account has to approve it; run this again afterwards. If you installed the app without selecting repositories, install again and select some", timeout)
+			return nil, fmt.Errorf("nothing arrived from GitHub in %s. If GitHub only let you request the installation, an owner of the account has to approve it; run this again afterwards", timeout)
 		}
 	}
 }

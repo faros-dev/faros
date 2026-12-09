@@ -35,9 +35,11 @@ import (
 	"github.com/faros-dev/faros/pkg/version"
 )
 
-// defaultServer is the hosted faros instance, used when no server is given on
-// the command line, in the environment or in a stored context. Release builds
-// may override it with -ldflags "-X .../pkg/cli.defaultServer=...".
+// defaultServer is the hosted faros instance. `faros setup` and `faros login`
+// go there when no server is given on the command line, in the environment or
+// in a stored context; every other command needs one of those, so a token is
+// only ever sent to the server it was issued by. Release builds may override
+// it with -ldflags "-X .../pkg/cli.defaultServer=...".
 var defaultServer = "https://app.faros.sh"
 
 type app struct {
@@ -206,16 +208,22 @@ func (a *app) connect(needToken bool) (*session, error) {
 }
 
 // resolveServer is the server a command talks to: the flag, the environment,
-// the current context, and failing all of those the hosted instance.
+// or the current context. Empty when none of them is set.
 func (a *app) resolveServer(cfg *Config) string {
 	server := firstNonEmpty(a.serverFlag, os.Getenv("FAROS_SERVER"))
 	if server == "" && cfg.current() != nil {
 		server = cfg.current().Server
 	}
-	if server == "" {
-		server = defaultServer
-	}
 	return strings.TrimRight(server, "/")
+}
+
+// serverOrDefault is resolveServer with the hosted instance as the fallback,
+// and says when the fallback was used.
+func (a *app) serverOrDefault(cfg *Config) (server string, defaulted bool) {
+	if server = a.resolveServer(cfg); server != "" {
+		return server, false
+	}
+	return strings.TrimRight(defaultServer, "/"), true
 }
 
 func (s *session) requireOrg() (string, error) {
@@ -311,6 +319,26 @@ func contextName(serverURL string) string {
 	return u.Host
 }
 
+// contextFor finds the stored context for server and the key it is under:
+// the one named after the server's host when that is it, else the first by
+// name that names the server. Nil when there is none.
+func contextFor(cfg *Config, server string) (string, *Context) {
+	if c := cfg.Contexts[contextName(server)]; c != nil && c.Server == server {
+		return contextName(server), c
+	}
+	keys := make([]string, 0, len(cfg.Contexts))
+	for k := range cfg.Contexts {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if cfg.Contexts[k].Server == server {
+			return k, cfg.Contexts[k]
+		}
+	}
+	return "", nil
+}
+
 func openBrowser(target string) {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
@@ -335,7 +363,8 @@ func (a *app) loginCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			c, user, err := a.login(cmd.Context(), cfg, a.resolveServer(cfg), noBrowser)
+			server, _ := a.serverOrDefault(cfg)
+			c, user, err := a.login(cmd.Context(), cfg, server, noBrowser)
 			if err != nil {
 				return err
 			}
@@ -394,14 +423,13 @@ func (a *app) login(ctx context.Context, cfg *Config, server string, noBrowser b
 		}
 	}
 
-	name := contextName(server)
-	c := cfg.Contexts[name]
+	key, c := contextFor(cfg, server)
 	if c == nil {
-		c = &Context{}
-		cfg.Contexts[name] = c
+		key, c = contextName(server), &Context{}
+		cfg.Contexts[key] = c
 	}
 	c.Server, c.Token = server, result.GetApiToken()
-	cfg.CurrentContext = name
+	cfg.CurrentContext = key
 
 	if c.Org == "" {
 		authed, err := client.Dial(server, c.Token)

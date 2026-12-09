@@ -368,7 +368,12 @@ func realPath(path string) string {
 // relative to the checkout.
 func (s *claudeStream) inside(path string) bool {
 	if !filepath.IsAbs(path) {
-		return true
+		if len(s.roots) == 0 {
+			return true
+		}
+		// Relative to the checkout, which the harness runs in; "../x" is
+		// outside it like any other path.
+		path = filepath.Join(s.roots[0], path)
 	}
 	p := realPath(path)
 	for _, r := range s.roots {

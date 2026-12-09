@@ -209,6 +209,7 @@ func TestClaudeStreamLogsWhatTheToolsDid(t *testing.T) {
 		`{"type":"user","message":{"content":[{"type":"tool_result","content":"<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>","is_error":true,"tool_use_id":"t3"}]},"tool_result_meta":[{"id":"t3","refused_by":"rule","permission_decision":{"decision":"reject","source":"config","reason_type":"rule"}}]}`,
 		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t4","name":"Read","input":{"file_path":"` + filepath.Join(checkout, "missing.go") + `"}}]}}`,
 		`{"type":"user","message":{"content":[{"type":"tool_result","content":[{"type":"text","text":"File does not exist."}],"is_error":true,"tool_use_id":"t4"}]}}`,
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t5","name":"Glob","input":{"pattern":"*.pem","path":"../../../etc"}}]}}`,
 		`{"type":"result","subtype":"success","is_error":false,"result":"done"}`,
 	}
 	var final *claudeResult
@@ -221,7 +222,7 @@ func TestClaudeStreamLogsWhatTheToolsDid(t *testing.T) {
 	if final == nil || final.Result != "done" {
 		t.Fatalf("final = %+v", final)
 	}
-	if s.refused != 1 || s.outside != 1 || len(s.calls) != 4 {
+	if s.refused != 1 || s.outside != 2 || len(s.calls) != 5 {
 		t.Errorf("refused %d, outside %d, calls %d", s.refused, s.outside, len(s.calls))
 	}
 
@@ -241,14 +242,15 @@ func TestClaudeStreamLogsWhatTheToolsDid(t *testing.T) {
 		`level=WARN msg="tool call outside the checkout" tool=Read path=/etc/hosts`,
 		`level=INFO msg="tool call refused" tool=Read arg=/etc/hosts reason="File is in a directory that is denied by your permission settings."`,
 		`level=DEBUG msg="tool call failed" tool=Read arg=` + filepath.Join(checkout, "missing.go") + ` error="File does not exist."`,
-		`level=INFO msg="harness finished" tool_calls=4 refused=1 outside_checkout=1`,
+		`level=WARN msg="tool call outside the checkout" tool=Glob path=../../../etc`,
+		`level=INFO msg="harness finished" tool_calls=5 refused=1 outside_checkout=2`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("log lacks %q:\n%s", want, text)
 		}
 	}
 	if strings.Contains(text, "outside the checkout\" tool=Grep") {
-		t.Errorf("a relative path counts as outside the checkout:\n%s", text)
+		t.Errorf("a relative path inside the checkout counts as outside it:\n%s", text)
 	}
 
 	// Nothing to say stays at debug.

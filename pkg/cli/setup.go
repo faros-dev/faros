@@ -68,7 +68,7 @@ an earlier login says otherwise. The organization is your personal one unless
 	f.StringSliceVar(&o.repos, "repo", nil, "repository to review, as OWNER/NAME (repeatable)")
 	f.BoolVar(&o.allRepos, "all-repos", false, "review every repository the app was given")
 	f.BoolVar(&o.noBrowser, "no-browser", false, "print the pages to open instead of opening a browser")
-	f.StringVar(&o.modelKey, "model-key", os.Getenv("FAROS_MODEL_KEY"), "Anthropic API key or `claude setup-token` token to review with, stored as the organization's default model credential; without one, runners use the harness login on their machine (env FAROS_MODEL_KEY)")
+	f.StringVar(&o.modelKey, "model-key", os.Getenv("FAROS_MODEL_KEY"), "Anthropic API key or 'claude setup-token' token to review with, stored as the organization's default model credential; without one, runners use the harness login on their machine (env FAROS_MODEL_KEY)")
 	f.DurationVar(&o.timeout, "timeout", 15*time.Minute, "how long to wait for the installation to finish on GitHub")
 	return cmd
 }
@@ -107,17 +107,22 @@ func (a *app) runSetup(ctx context.Context, o setupOptions) error {
 	if err != nil {
 		return err
 	}
-	server := a.resolveServer(cfg)
+	server, defaulted := a.serverOrDefault(cfg)
+	if defaulted && os.Getenv("FAROS_TOKEN") != "" {
+		// A token is only ever sent to the server that issued it, and
+		// nothing says this one was issued by the hosted instance.
+		return errors.New("FAROS_TOKEN is set but no server is: pass --server or set FAROS_SERVER to the server that issued the token")
+	}
 	fmt.Printf("Setting up faros with %s\n", server)
 	p := &setupSteps{}
 
 	// 1. Sign in and pick the organization.
 	p.step("Sign in")
-	c, user, err := a.setupLogin(ctx, cfg, server, o.noBrowser)
+	c, token, user, err := a.setupLogin(ctx, cfg, server, o.noBrowser)
 	if err != nil {
 		return err
 	}
-	conn, err := client.Dial(server, c.Token)
+	conn, err := client.Dial(server, token)
 	if err != nil {
 		return err
 	}
@@ -179,11 +184,18 @@ func (a *app) runSetup(ctx context.Context, o setupOptions) error {
 					p.note("%s is installed on %s but was given no repositories; GitHub opens so you can select some", connectionName(app), inst.GetAccountName())
 				}
 			}
+			before, err := installationSnapshot(ctx, cp, org)
+			if err != nil {
+				return err
+			}
 			if err := startGitHubInstall(ctx, cp, org, app, o.noBrowser); err != nil {
 				return err
 			}
-			if list, err = waitForRepositories(ctx, cp, org, 0, o.timeout); err != nil {
+			if list, err = waitForRepositories(ctx, cp, org, before, o.timeout); err != nil {
 				return err
+			}
+			if len(list) == 0 {
+				p.warn("The app is installed but was given no repositories. On GitHub, open the installation and select some, then run this again")
 			}
 		}
 	}
@@ -233,43 +245,57 @@ func (a *app) runSetup(ctx context.Context, o setupOptions) error {
 	return nil
 }
 
-// setupLogin makes sure cfg holds a working token for server, signing in
-// through the browser when it does not, and makes that context current.
-func (a *app) setupLogin(ctx context.Context, cfg *Config, server string, noBrowser bool) (*Context, *farosv1.User, error) {
-	token := os.Getenv("FAROS_TOKEN")
-	var c *Context
-	for _, ctx := range cfg.Contexts {
-		if ctx.Server == server {
-			c = ctx
-			if token == "" {
-				token = ctx.Token
-			}
-		}
-	}
-	if token != "" {
+// setupLogin finds a token that server accepts and returns it with the
+// context for the server, made current: FAROS_TOKEN first, then the stored
+// one, and failing both a sign-in through the browser. A token from the
+// environment is used but never written to the config file.
+func (a *app) setupLogin(ctx context.Context, cfg *Config, server string, noBrowser bool) (*Context, string, *farosv1.User, error) {
+	whoIs := func(token string) (*farosv1.User, error) {
 		conn, err := client.Dial(server, token)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		user, err := farosv1.NewAuthServiceClient(conn).GetCurrentUser(ctx, &farosv1.GetCurrentUserRequest{})
-		conn.Close()
-		if err == nil {
+		defer conn.Close()
+		return farosv1.NewAuthServiceClient(conn).GetCurrentUser(ctx, &farosv1.GetCurrentUserRequest{})
+	}
+	key, c := contextFor(cfg, server)
+	if env := os.Getenv("FAROS_TOKEN"); env != "" {
+		user, err := whoIs(env)
+		switch {
+		case err == nil:
 			if c == nil {
-				c = &Context{Server: server, Token: token}
-				cfg.Contexts[contextName(server)] = c
+				key, c = contextName(server), &Context{Server: server}
+				cfg.Contexts[key] = c
 			}
-			cfg.CurrentContext = contextName(server)
+			cfg.CurrentContext = key
 			if err := cfg.save(); err != nil {
-				return nil, nil, err
+				return nil, "", nil, err
 			}
-			return c, user, nil
+			return c, env, user, nil
+		case status.Code(err) != codes.Unauthenticated:
+			return nil, "", nil, err
 		}
-		if status.Code(err) != codes.Unauthenticated {
-			return nil, nil, err
+		fmt.Println("FAROS_TOKEN is not accepted by this server; trying the stored login.")
+	}
+	if c != nil && c.Token != "" {
+		user, err := whoIs(c.Token)
+		switch {
+		case err == nil:
+			cfg.CurrentContext = key
+			if err := cfg.save(); err != nil {
+				return nil, "", nil, err
+			}
+			return c, c.Token, user, nil
+		case status.Code(err) != codes.Unauthenticated:
+			return nil, "", nil, err
 		}
 		fmt.Println("The stored token is no longer valid; signing in again.")
 	}
-	return a.login(ctx, cfg, server, noBrowser)
+	c, user, err := a.login(ctx, cfg, server, noBrowser)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	return c, c.Token, user, nil
 }
 
 // setupOrg resolves the organization: --org or FAROS_ORG, else the context's,
@@ -332,14 +358,18 @@ func (a *app) setupRunner(ctx context.Context, conn *grpc.ClientConn, p *setupSt
 	if err != nil {
 		return false, err
 	}
-	// faros installs one service per user. One that runs another state
-	// directory belongs to another runner, so it says nothing about this one
-	// and must not be replaced behind the user's back.
-	if installed, err := runner.ReadInstalledService(); err != nil {
+	// The service manager's state counts only for a service faros installed
+	// for this user and this state directory. faros installs one service per
+	// user, so one that runs another state directory belongs to another
+	// runner: it says nothing about this one and must not be replaced behind
+	// the user's back.
+	installed, err := runner.ReadInstalledService()
+	if err != nil {
 		return false, err
-	} else if installed != nil && !sameDir(installed.StateDir, st.StateDir) {
+	}
+	if installed == nil || !sameDir(installed.StateDir, st.StateDir) {
 		st.Service = nil
-		if !o.foreground {
+		if installed != nil && !o.foreground {
 			return false, fmt.Errorf("this machine already runs a runner service for %s; set up this one with --foreground, or move the service with `faros runner install --state-dir %s`", installed.StateDir, st.StateDir)
 		}
 	}
