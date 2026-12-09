@@ -31,10 +31,41 @@ func TestAddressedElsewhere(t *testing.T) {
 		"see @bob's comment above":           "",
 		"@review-bot-two look at this":       "review-bot-two",
 		"":                                   "",
+		// Slash commands for other bots may come first.
+		"/ok-to-test\r\n@bob look at this":            "bob",
+		"/ok-to-test\n/lgtm\n\n@bob look at this":     "bob",
+		"/retest pull-kcp-e2e\n@review-bot try again": "",
+		"/ok-to-test":                            "",
+		"/ok-to-test\nlooks fine\n@bob agree?":   "",
+		"/path/to/file.go is wrong\n@bob agree?": "",
 	} {
 		if got := addressedElsewhere(body, "review-bot"); got != want {
 			t.Errorf("addressedElsewhere(%q) = %q, want %q", body, got, want)
 		}
+	}
+}
+
+func TestMentionsReviewer(t *testing.T) {
+	for body, want := range map[string]bool{
+		"@review-bot review this":                 true,
+		"  @Review-Bot review this":               true,
+		"/ok-to-test\r\n@review-bot review this":  true,
+		"/ok-to-test\n/lgtm\n@review-bot review":  true,
+		"/retest pull-e2e\n\n@review-bot again":   true,
+		"/ok-to-test @review-bot review this":     false,
+		"/ok-to-test\nplease\n@review-bot review": false,
+		"/path/to/file.go\n@review-bot review":    false,
+		"/ok-to-test\n@bob review this":           false,
+		"please @review-bot review this":          false,
+		"/ok-to-test":                             false,
+		"":                                        false,
+	} {
+		if got := mentionsReviewer(body, "review-bot"); got != want {
+			t.Errorf("mentionsReviewer(%q) = %v, want %v", body, got, want)
+		}
+	}
+	if mentionsReviewer("@ anything", "") {
+		t.Error("an empty reviewer is mentioned by nothing")
 	}
 }
 

@@ -76,12 +76,30 @@ func replyBody(text string) string {
 var leadingMentionRE = regexp.MustCompile(`^@([A-Za-z0-9][A-Za-z0-9-]*(?:/[A-Za-z0-9._-]+)?)`)
 
 // leadingMention returns who a comment begins by mentioning, or "".
+//
+// Lines of slash commands for other bots, such as Prow's /ok-to-test or
+// /lgtm, often come first in a comment that then addresses the reviewer; they
+// are not what the comment says, so they are skipped. Anything else before the
+// mention means the comment does not begin with it.
 func leadingMention(body string) string {
-	if m := leadingMentionRE.FindStringSubmatch(strings.TrimSpace(body)); m != nil {
+	rest := strings.TrimSpace(body)
+	for strings.HasPrefix(rest, "/") {
+		line, after, _ := strings.Cut(rest, "\n")
+		if !slashCommandRE.MatchString(line) {
+			return ""
+		}
+		rest = strings.TrimSpace(after)
+	}
+	if m := leadingMentionRE.FindStringSubmatch(rest); m != nil {
 		return m[1]
 	}
 	return ""
 }
+
+// slashCommandRE matches a line that is a slash command with its arguments,
+// as Prow and similar bots take them: a name of letters, digits and dashes,
+// and whatever follows on the line.
+var slashCommandRE = regexp.MustCompile(`^/[A-Za-z0-9][A-Za-z0-9-]*(?:\s.*)?$`)
 
 // addressedElsewhere returns who a reply begins by mentioning, when that is
 // someone other than the reviewer: two people talking in the reviewer's
