@@ -945,6 +945,83 @@ func TestLookDigest(t *testing.T) {
 	}
 }
 
+func TestRerunDigest(t *testing.T) {
+	s := testServer(t)
+	ctx := store.AsSystem(context.Background())
+	forge := newDigestForge()
+	srv := httptest.NewServer(forge.handler())
+	defer srv.Close()
+	org, d := newDigestFixture(t, s, srv.URL, "")
+	user, err := s.store.UserByLogin(ctx, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asBob := context.WithValue(context.WithValue(ctx, scopedOrgKey{}, &scopedOrg{requested: org.Slug, org: org}), identityKey{}, &identity{user: user})
+	rs := &runService{s: s}
+	retry := func(id string) (*farosv1.Run, error) {
+		return rs.RetryRun(asBob, &farosv1.RetryRunRequest{Org: org.Slug, Id: id})
+	}
+
+	first, _, err := s.lookDigest(ctx, d, store.TriggerSchedule)
+	if err != nil || first == nil {
+		t.Fatalf("look: %v", err)
+	}
+	// A run still waiting needs no second one.
+	if _, err := retry(first.ID); status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("rerunning a queued digest run: %v", err)
+	}
+	if _, err := s.store.CancelRun(ctx, org.ID, first.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// One that ended without its message is queued again with what it found.
+	again, err := retry(first.ID)
+	if err != nil {
+		t.Fatalf("rerunning a cancelled digest run: %v", err)
+	}
+	rerun, err := s.store.GetRun(ctx, org.ID, again.GetId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rerun.ID == first.ID || rerun.Status != store.RunQueued || rerun.Kind != store.KindDigest || rerun.Trigger != store.TriggerRetry ||
+		rerun.Prompt != first.Prompt || string(rerun.DigestEvents) != string(first.DigestEvents) ||
+		string(rerun.DigestMemory) != string(first.DigestMemory) || rerun.DigestCursor == nil || !rerun.DigestCursor.Equal(*first.DigestCursor) {
+		t.Errorf("the rerun: %+v", rerun)
+	}
+	after, _ := s.store.GetDigest(ctx, org.ID, d.ID)
+	if after.LastRunID == nil || *after.LastRunID != rerun.ID {
+		t.Errorf("the digest's run after the rerun: %v", after.LastRunID)
+	}
+
+	// The earlier run is no longer the digest's latest.
+	if _, err := s.store.CancelRun(ctx, org.ID, rerun.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := retry(first.ID); status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("rerunning a run that is not the latest: %v", err)
+	}
+
+	// Once a rerun's message is sent, the digest has moved past it.
+	third, err := retry(rerun.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &polledRepository{s: s, org: org}
+	s.finishDigest(ctx, f.claim(t, third.GetId()), &farosv1.RunResult{Digest: &farosv1.DigestAnswer{
+		Items: []*farosv1.DigestLine{{Key: "opened:upstream/project#3", Text: "alice opened #3"}},
+	}}, func(string, string) {})
+	if done, _ := s.store.GetRun(ctx, org.ID, third.GetId()); done.Status != store.RunSucceeded {
+		t.Fatalf("the rerun ended %s (%s)", done.Status, done.StatusDetail)
+	}
+	after, _ = s.store.GetDigest(ctx, org.ID, d.ID)
+	if !after.CursorAt.After(d.CursorAt) {
+		t.Errorf("cursor did not move: %s", after.CursorAt)
+	}
+	if _, err := retry(third.GetId()); status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("rerunning a digest run that succeeded: %v", err)
+	}
+}
+
 func TestFinishDigest(t *testing.T) {
 	s := testServer(t)
 	s.cfg.ExternalURL = "https://faros.invalid"

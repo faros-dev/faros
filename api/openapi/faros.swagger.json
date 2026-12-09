@@ -2657,7 +2657,7 @@
     },
     "/api/v1/orgs/{org}/runs/{id}:retry": {
       "post": {
-        "summary": "Queues a new review of the same pull request at its current head commit.\nA follow-up that failed or was cancelled is queued again as it was asked,\nabout the same commit. Admins only.",
+        "summary": "Queues a new review of the same pull request at its current head commit.\nA follow-up that failed or was cancelled is queued again as it was asked,\nabout the same commit, and so is the latest run of a digest, with the\nevents it found. Admins only.",
         "operationId": "RunService_RetryRun",
         "responses": {
           "200": {
