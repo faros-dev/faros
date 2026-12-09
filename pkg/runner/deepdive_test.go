@@ -1,8 +1,10 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -127,10 +129,135 @@ func TestDeepDiveRunsTheHarnessSandboxed(t *testing.T) {
 }
 
 func TestReadOnlyReviewGetsNoSandboxSettings(t *testing.T) {
-	for _, a := range claudeArgs(reviewSchema, "", "") {
+	for _, a := range claudeArgs(reviewSchema, "", "", nil) {
 		if a == "--settings" {
 			t.Error("a review that only reads was given sandbox settings")
 		}
+	}
+}
+
+// The harness's own file tools run outside the sandbox, with the runner
+// user's Claude Code settings, which may allow reading the whole home
+// directory. So nothing but the checkout is granted, and the places where
+// credentials live are denied outright, deep dive or not.
+func TestFileToolsAreConfinedToTheCheckout(t *testing.T) {
+	origin, base, head := gitRepo(t)
+	record := fakeClaude(t, goodStream)
+	state := t.TempDir()
+	if err := os.WriteFile(filepath.Join(state, "runner.json"), []byte("credential"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	work := filepath.Join(state, "work")
+	for _, deepDive := range []bool{false, true} {
+		svc := &service{workDir: work, allowLocalClone: true}
+		stream := &fakeStream{ctx: context.Background()}
+		if err := svc.Execute(&farosv1.JobAssignment{
+			RunId: "run-1", CloneUrl: origin, BaseSha: base, HeadSha: head, Prompt: "Review this change.", DeepDive: deepDive,
+		}, stream); err != nil {
+			t.Fatalf("deep dive %v: Execute: %v", deepDive, err)
+		}
+		if res := stream.msgs[len(stream.msgs)-1].GetResult(); res.GetError() != "" {
+			t.Fatalf("deep dive %v: result error: %s", deepDive, res.GetError())
+		}
+		args := strings.Split(read(t, filepath.Join(record, "args")), "\n")
+		joined := "\n" + strings.Join(args, "\n") + "\n"
+
+		for _, bare := range []string{"Read", "Grep", "Glob"} {
+			if strings.Contains(joined, "\n"+bare+"\n") {
+				t.Errorf("deep dive %v: %s is allowed everywhere", deepDive, bare)
+			}
+		}
+		if !strings.Contains(joined, "\n--permission-prompts\nnone\n") {
+			t.Errorf("deep dive %v: a call that needs approval would wait for an answer", deepDive)
+		}
+		home, _ := os.UserHomeDir()
+		for _, p := range []string{filepath.Join(home, ".ssh"), filepath.Join(home, "Documents"), filepath.Join(state, "runner.json")} {
+			if !strings.Contains(joined, "\nRead(/"+p+")\n") || !strings.Contains(joined, "\nRead(/"+p+"/**)\n") {
+				t.Errorf("deep dive %v: %s may be read", deepDive, p)
+			}
+		}
+		if strings.Contains(joined, "Read(/"+work+")") {
+			t.Errorf("deep dive %v: the work directory is denied", deepDive)
+		}
+		// Deny rules come after the flag that makes them rules.
+		if i := strings.Index(joined, "\n--disallowedTools\n"); i < 0 || strings.Index(joined, "\nRead(/") < i {
+			t.Errorf("deep dive %v: the Read rules are not deny rules:\n%s", deepDive, joined)
+		}
+		if got := strings.Contains(joined, "\n--add-dir\n"+filepath.Join(work, "cache")+"\n"); got != deepDive {
+			t.Errorf("deep dive %v: the package cache is readable: %v", deepDive, got)
+		}
+	}
+}
+
+// What the harness did with its tools is logged on the runner: every call at
+// debug, a call outside the checkout and a refused call louder, and the
+// refusal is reported to the control plane too.
+func TestClaudeStreamLogsWhatTheToolsDid(t *testing.T) {
+	checkout := t.TempDir()
+	var logged bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	var events []string
+	emit := func(kind, text string) { events = append(events, kind+": "+text) }
+	s := newClaudeStream(emit, log, []string{checkout})
+
+	lines := []string{
+		`{"type":"system","subtype":"init"}`,
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"` + filepath.Join(checkout, "main.go") + `"}}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"1\tpackage main"}]},"tool_result_meta":[{"id":"t1","permission_decision":{"decision":"accept","source":"config","reason_type":"mode"}}]}`,
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Grep","input":{"pattern":"token","path":"sub/dir"}}]}}`,
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t3","name":"Read","input":{"file_path":"/etc/hosts"}}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","content":"<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>","is_error":true,"tool_use_id":"t3"}]},"tool_result_meta":[{"id":"t3","refused_by":"rule","permission_decision":{"decision":"reject","source":"config","reason_type":"rule"}}]}`,
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t4","name":"Read","input":{"file_path":"` + filepath.Join(checkout, "missing.go") + `"}}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","content":[{"type":"text","text":"File does not exist."}],"is_error":true,"tool_use_id":"t4"}]}}`,
+		`{"type":"result","subtype":"success","is_error":false,"result":"done"}`,
+	}
+	var final *claudeResult
+	for _, l := range lines {
+		if res := s.handle([]byte(l)); res != nil {
+			final = res
+		}
+	}
+	s.finish()
+	if final == nil || final.Result != "done" {
+		t.Fatalf("final = %+v", final)
+	}
+	if s.refused != 1 || s.outside != 1 || len(s.calls) != 4 {
+		t.Errorf("refused %d, outside %d, calls %d", s.refused, s.outside, len(s.calls))
+	}
+
+	got := strings.Join(events, "\n")
+	for _, want := range []string{"tool: Read " + filepath.Join(checkout, "main.go"), "tool: Grep token", "Refused: Read /etc/hosts"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("events lack %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "missing.go\n") && strings.Contains(got, "Refused: Read "+filepath.Join(checkout, "missing.go")) {
+		t.Errorf("a plain error is reported as a refusal:\n%s", got)
+	}
+
+	text := logged.String()
+	for _, want := range []string{
+		`level=DEBUG msg="tool call" tool=Read arg=` + filepath.Join(checkout, "main.go"),
+		`level=WARN msg="tool call outside the checkout" tool=Read path=/etc/hosts`,
+		`level=INFO msg="tool call refused" tool=Read arg=/etc/hosts reason="File is in a directory that is denied by your permission settings."`,
+		`level=DEBUG msg="tool call failed" tool=Read arg=` + filepath.Join(checkout, "missing.go") + ` error="File does not exist."`,
+		`level=INFO msg="harness finished" tool_calls=4 refused=1 outside_checkout=1`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("log lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "outside the checkout\" tool=Grep") {
+		t.Errorf("a relative path counts as outside the checkout:\n%s", text)
+	}
+
+	// Nothing to say stays at debug.
+	logged.Reset()
+	quiet := newClaudeStream(emit, log, []string{checkout})
+	quiet.handle([]byte(lines[1]))
+	quiet.finish()
+	if !strings.Contains(logged.String(), `level=DEBUG msg="harness finished" tool_calls=1 refused=0 outside_checkout=0`) {
+		t.Errorf("a quiet run is not logged at debug:\n%s", logged.String())
 	}
 }
 

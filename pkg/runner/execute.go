@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"os/exec"
@@ -94,6 +95,13 @@ type harnessTask struct {
 	Box *sandbox
 	// MayEdit lets the harness edit files in Dir.
 	MayEdit bool
+	// DenyRead are paths the harness's own file tools may not read, whatever
+	// the settings it runs with allow.
+	DenyRead []string
+	// Log, when set, gets what the harness did with its tools: every call at
+	// debug, and at a higher level the calls that reached outside Dir and
+	// ReadDirs or were refused.
+	Log *slog.Logger
 }
 
 type reviewFinding struct {
@@ -284,7 +292,7 @@ func (s *service) review(ctx context.Context, job *farosv1.JobAssignment, emit f
 	repo := filepath.Join(dir, "repo")
 
 	if job.GetKind() == farosv1.JobKind_JOB_KIND_DIGEST {
-		return digest(ctx, h, repo, job, emit)
+		return s.digest(ctx, h, repo, job, emit)
 	}
 	emit("phase", "Checking out "+short(job.GetHeadSha()))
 	if err := checkout(ctx, repo, job); err != nil {
@@ -332,13 +340,16 @@ func (s *service) review(ctx context.Context, job *farosv1.JobAssignment, emit f
 			prompt += deepDiveNote(job, left)
 		}
 		prefetch(ctx, repo, box, emit)
+		// The dependencies a build fetched are worth reading too.
+		readDirs = append(readDirs, box.cacheDir)
 		emit("phase", "Deep dive: the reviewer may build and test the pull request, in a sandbox")
 	} else if mayChange {
 		prompt += editOnlyNote
 	} else {
 		prompt += readOnlyNote
 	}
-	task := harnessTask{Dir: repo, Prompt: prompt, Schema: reviewSchema, ReadDirs: readDirs, Model: job.GetModel(), Box: box, MayEdit: mayChange}
+	task := harnessTask{Dir: repo, Prompt: prompt, Schema: reviewSchema, ReadDirs: readDirs, Model: job.GetModel(), Box: box, MayEdit: mayChange,
+		DenyRead: s.deniedReads(), Log: s.runLog(job)}
 
 	if followUp {
 		task.Schema = replySchema
@@ -384,13 +395,22 @@ func (s *service) review(ctx context.Context, job *farosv1.JobAssignment, emit f
 	return review, nil
 }
 
+// runLog is the runner's log for one run, or nil when the runner keeps none.
+func (s *service) runLog(job *farosv1.JobAssignment) *slog.Logger {
+	if s.log == nil {
+		return nil
+	}
+	return s.log.With("run", job.GetRunId())
+}
+
 // digest runs the harness over an empty directory for a digest: the prompt
 // carries the events, the answer is the lines to send.
-func digest(ctx context.Context, h harness, dir string, job *farosv1.JobAssignment, emit func(kind, text string)) (*reviewOutput, error) {
+func (s *service) digest(ctx context.Context, h harness, dir string, job *farosv1.JobAssignment, emit func(kind, text string)) (*reviewOutput, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create the digest directory: %w", err)
 	}
-	task := harnessTask{Dir: dir, Prompt: job.GetPrompt() + digestNote, Schema: digestSchema, Model: job.GetModel()}
+	task := harnessTask{Dir: dir, Prompt: job.GetPrompt() + digestNote, Schema: digestSchema, Model: job.GetModel(),
+		DenyRead: s.deniedReads(), Log: s.runLog(job)}
 	emit("phase", "Writing the digest with "+job.GetHarness())
 	answer, err := h.Review(ctx, task, emit)
 	if err != nil {

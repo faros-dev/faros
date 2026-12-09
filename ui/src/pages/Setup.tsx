@@ -1,8 +1,37 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api, type Connection, type Runner } from "../api";
 import { errorMessage } from "../api/client";
-import { ErrorBanner, Loading, PageHeader } from "../components/ui";
+import { CopyBlock, ErrorBanner, Loading, PageHeader } from "../components/ui";
+
+/** The one command that does every step below from a terminal. */
+function OneCommand({ org }: { org: string }) {
+  const server = window.location.origin;
+  // The server hands out the binary only when it was built with downloads;
+  // without them the install line would fail, so it is shown only when
+  // install.sh answers.
+  const [installs, setInstalls] = useState<boolean>();
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/install.sh", { method: "HEAD" })
+      .then((res) => !cancelled && setInstalls(res.ok))
+      .catch(() => !cancelled && setInstalls(false));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const setup = `faros setup --server ${server} --org ${org}`;
+  const command = installs ? `curl -fsSL ${server}/install.sh | sh && ~/.local/bin/${setup}` : setup;
+  return (
+    <section className="card" aria-label="Set up from a terminal">
+      <CopyBlock label="Or do all of it from a terminal on the machine that will run reviews (macOS, Linux)" value={command} />
+      <p className="muted">
+        It signs you in, makes that machine a runner, installs the GitHub App on your repositories and turns
+        reviews on. Run it again at any time; it only does what is missing.
+      </p>
+    </section>
+  );
+}
 import { RunStatusBadge } from "../lib/runs";
 import { useLoad } from "../lib/useLoad";
 import { useOrg } from "../lib/useOrg";
@@ -222,6 +251,7 @@ export function Setup() {
         description="Four steps to the first review."
       />
       {state.error && <ErrorBanner message={state.error} onRetry={() => void state.reload()} />}
+      {current !== -1 && canManage && <OneCommand org={org.slug} />}
       {current === -1 && (
         <p className="banner banner-ok" role="status">
           All set. Tune what gets reviewed under <Link to={`${base}/rules`}>Rules</Link> and{" "}

@@ -185,15 +185,17 @@ func missingSandboxTools(goos string, lookPath func(string) (string, error)) str
 		strings.Join(missing, " and "), strings.Join(packages, " "))
 }
 
-// newSandbox prepares the sandbox for runs of this service.
-func (s *service) newSandbox() (*sandbox, error) {
-	box := &sandbox{cacheDir: filepath.Join(s.workDir, "cache"), nested: s.pod}
-	if err := os.MkdirAll(box.cacheDir, 0o700); err != nil {
-		return nil, fmt.Errorf("create the cache directory: %w", err)
-	}
+// deniedReads are the paths no run may read, with the harness's own file
+// tools and with the commands of a deep dive alike: where this machine's
+// credentials usually are, and the runner's own state beside the work
+// directory. The harness runs with the runner user's Claude Code settings,
+// which may well allow reading the whole home directory; a deny rule wins
+// over those.
+func (s *service) deniedReads() []string {
+	var paths []string
 	if home, err := os.UserHomeDir(); err == nil {
 		for _, p := range secretPlaces {
-			box.denyRead = append(box.denyRead, filepath.Join(home, filepath.FromSlash(p)))
+			paths = append(paths, filepath.Join(home, filepath.FromSlash(p)))
 		}
 	}
 	if !s.pod {
@@ -204,10 +206,19 @@ func (s *service) newSandbox() (*sandbox, error) {
 		if entries, err := os.ReadDir(state); err == nil {
 			for _, e := range entries {
 				if p := filepath.Join(state, e.Name()); p != s.workDir {
-					box.denyRead = append(box.denyRead, p)
+					paths = append(paths, p)
 				}
 			}
 		}
+	}
+	return paths
+}
+
+// newSandbox prepares the sandbox for runs of this service.
+func (s *service) newSandbox() (*sandbox, error) {
+	box := &sandbox{cacheDir: filepath.Join(s.workDir, "cache"), nested: s.pod, denyRead: s.deniedReads()}
+	if err := os.MkdirAll(box.cacheDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create the cache directory: %w", err)
 	}
 	return box, nil
 }

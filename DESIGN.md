@@ -1139,7 +1139,13 @@ Where the build departs from the design above:
 - A run is cancelled by the control plane ending its `Execute` call, which
   makes the runner kill the harness. There is no separate `Cancel` RPC yet.
 - The harness is confined to reading the checkout and running read-only git
-  commands, unless deep dive is on for the runner (below).
+  commands, unless deep dive is on for the runner (below). Its file tools get
+  no allow rule beyond the checkout and the directories added for it, and
+  the credential locations the sandbox denies are denied to them as well:
+  the runner user's own Claude Code settings are loaded and may allow reads
+  anywhere under the home directory, and only a deny rule beats that. The
+  runner logs each tool call at debug, and at info or above a call outside
+  the checkout or one Claude Code refused.
 - Deep dive is a setting of the runner (`runners.deep_dive`), sent with each
   job. With it the harness may run any command, confined by its own sandbox:
   writes only to the checkout, the runner's package cache and the temporary
