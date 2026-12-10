@@ -30,12 +30,23 @@ type setupOptions struct {
 	runnerName string
 	noRunner   bool
 	foreground bool
+	stateDir   string
 	repos      []string
 	allRepos   bool
 	noBrowser  bool
 	modelKey   string
 	timeout    time.Duration
+	// given reports whether a flag was set on the command line, or by the
+	// environment variable that stands in for it. What was not given comes
+	// from the choices an earlier run stored; see applyStoredSetup.
+	given func(flag string) bool
+	// reposStored is set when repos and allRepos came from the store and
+	// not from this run's flags.
+	reposStored bool
 }
+
+// setupEnv are the environment variables that stand in for flags.
+var setupEnv = map[string]string{"state-dir": "FAROS_RUNNER_STATE_DIR", "model-key": "FAROS_MODEL_KEY"}
 
 func (a *app) setupCmd() *cobra.Command {
 	o := setupOptions{}
@@ -47,17 +58,28 @@ func (a *app) setupCmd() *cobra.Command {
 This is the "Get started" page as a command. It signs you in, makes this
 machine a runner, installs the GitHub App on the account that owns your
 repositories and turns reviews on, and it only does what is not done yet, so
-it is safe to run again at any time: a second run prints the checklist and
-changes nothing.
+it is safe to run again at any time.
+
+The choices made with flags (--runner, --no-runner, --foreground, --state-dir,
+--repo, --all-repos) are remembered in the CLI's config file for the server,
+so a later run without flags repeats them: it signs in with the stored token,
+checks that the runner is registered and seen by the server, starts it (in
+this terminal with --foreground remembered, otherwise as the installed
+service) and keeps reviews on for the same repositories. A flag given again
+replaces what was stored.
 
 The server is the hosted one unless --server, FAROS_SERVER or a context from
 an earlier login says otherwise. The organization is your personal one unless
 --org names another; one that does not exist yet is created.`,
 		Example: `  faros setup
   faros setup --org acme --repo acme/api --repo acme/web
-  faros setup --server http://localhost:8080 --foreground`,
+  faros setup --server http://localhost:8080 --foreground
+  faros setup        # later: the same choices, and the runner is brought up`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			o.given = func(flag string) bool {
+				return cmd.Flags().Changed(flag) || os.Getenv(setupEnv[flag]) != ""
+			}
 			return a.runSetup(cmd.Context(), o)
 		},
 	}
@@ -65,6 +87,8 @@ an earlier login says otherwise. The organization is your personal one unless
 	f.StringVar(&o.runnerName, "runner", "", "name for this machine's runner (default: the hostname)")
 	f.BoolVar(&o.noRunner, "no-runner", false, "do not make this machine a runner; reviews run on a runner you set up elsewhere")
 	f.BoolVar(&o.foreground, "foreground", false, "run the runner in this terminal when everything else is set up, instead of installing it as a service")
+	f.StringVar(&o.stateDir, "state-dir", os.Getenv("FAROS_RUNNER_STATE_DIR"),
+		"where the runner keeps its registration (env FAROS_RUNNER_STATE_DIR; default "+runner.DefaultStateDir()+")")
 	f.StringSliceVar(&o.repos, "repo", nil, "repository to review, as OWNER/NAME (repeatable)")
 	f.BoolVar(&o.allRepos, "all-repos", false, "review every repository the app was given")
 	f.BoolVar(&o.noBrowser, "no-browser", false, "print the pages to open instead of opening a browser")
@@ -133,6 +157,16 @@ func (a *app) runSetup(ctx context.Context, o setupOptions) error {
 	}
 	p.done("Signed in to %s as %s, organization %s", server, user.GetLogin(), org)
 
+	// What this run does not say, the last one on this machine decides.
+	remembered := applyStoredSetup(&o, c.Setup)
+	if c.Setup != nil {
+		p.note("Using the choices stored in %s; flags replace them", configPath())
+	}
+	remember := func() error {
+		c.Setup = remembered
+		return cfg.save()
+	}
+
 	// 2. What this machine has.
 	var startLater bool
 	if !o.noRunner {
@@ -148,10 +182,17 @@ func (a *app) runSetup(ctx context.Context, o setupOptions) error {
 
 		// 3. A runner.
 		p.step("Runner")
-		startLater, err = a.setupRunner(ctx, conn, p, server, org, o)
+		var name string
+		name, startLater, err = a.setupRunner(ctx, conn, p, server, org, o)
 		if err != nil {
 			return err
 		}
+		if name != "" {
+			remembered.Runner = name
+		}
+	}
+	if err := remember(); err != nil {
+		return err
 	}
 
 	// 4. GitHub.
@@ -215,7 +256,14 @@ func (a *app) runSetup(ctx context.Context, o setupOptions) error {
 	// 5. Which repositories.
 	if len(list) > 0 {
 		p.step("Repositories")
-		if err := a.setupRepositories(ctx, cp, p, org, list, o); err != nil {
+		picked, err := a.setupRepositories(ctx, cp, p, org, list, o)
+		if err != nil {
+			return err
+		}
+		if picked != nil {
+			remembered.Repos, remembered.AllRepos = picked, false
+		}
+		if err := remember(); err != nil {
 			return err
 		}
 	}
@@ -239,8 +287,8 @@ func (a *app) runSetup(ctx context.Context, o setupOptions) error {
 	}
 	fmt.Printf("Runs: %s\n", orgURL(server, org, "runs"))
 	if startLater {
-		fmt.Println("\nStarting the runner here; Ctrl-C stops it. To keep it running without a terminal, run `faros runner install` instead.")
-		return runner.Start(ctx, runner.Options{Server: server, StateDir: os.Getenv("FAROS_RUNNER_STATE_DIR"), Log: newLogger()})
+		fmt.Println("\nStarting the runner here; Ctrl-C stops it. Run `faros setup` again to bring it back up, or `faros runner install` to keep it running without a terminal.")
+		return runner.Start(ctx, runner.Options{Server: server, StateDir: o.stateDir, Log: newLogger()})
 	}
 	return nil
 }
@@ -339,24 +387,20 @@ func (a *app) setupOrg(ctx context.Context, conn *grpc.ClientConn, cfg *Config, 
 }
 
 // setupRunner makes sure a runner is online for org, preferring this machine.
-// It reports whether the runner is to be started in the foreground at the end.
-func (a *app) setupRunner(ctx context.Context, conn *grpc.ClientConn, p *setupSteps, server, org string, o setupOptions) (startLater bool, err error) {
+// It returns the name of this machine's runner, empty when the machine is not
+// one, and whether the runner is to be started in the foreground at the end.
+func (a *app) setupRunner(ctx context.Context, conn *grpc.ClientConn, p *setupSteps, server, org string, o setupOptions) (name string, startLater bool, err error) {
 	providers := farosv1.NewHarnessProviderServiceClient(conn)
 	list, err := providers.ListRunners(ctx, &farosv1.ListRunnersRequest{Org: org})
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
-	var online []string
-	for _, r := range list.GetRunners() {
-		if r.GetStatus() == farosv1.Runner_STATUS_ONLINE {
-			online = append(online, r.GetName())
-		}
-	}
+	online := onlineRunners(list.GetRunners())
 
-	stateDir := os.Getenv("FAROS_RUNNER_STATE_DIR")
+	stateDir := o.stateDir
 	st, err := runner.ReadStatus(ctx, stateDir, 0)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	// The service manager's state counts only for a service faros installed
 	// for this user and this state directory. faros installs one service per
@@ -365,69 +409,175 @@ func (a *app) setupRunner(ctx context.Context, conn *grpc.ClientConn, p *setupSt
 	// the user's back.
 	installed, err := runner.ReadInstalledService()
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	if installed == nil || !sameDir(installed.StateDir, st.StateDir) {
 		st.Service = nil
 		if installed != nil && !o.foreground {
-			return false, fmt.Errorf("this machine already runs a runner service for %s; set up this one with --foreground, or move the service with `faros runner install --state-dir %s`", installed.StateDir, st.StateDir)
+			return "", false, fmt.Errorf("this machine already runs a runner service for %s; set up this one with --foreground, or move the service with `faros runner install --state-dir %s`", installed.StateDir, st.StateDir)
 		}
+	}
+	// A runner the server lists as online is one it hears from right now;
+	// a service that runs but is not heard from holds a registration the
+	// server no longer accepts, or cannot reach it.
+	seen := func(name string) bool {
+		for _, n := range online {
+			if strings.EqualFold(n, name) {
+				return true
+			}
+		}
+		return false
 	}
 	switch {
 	case st.Registered && st.Server != server:
-		return false, fmt.Errorf("%s holds a runner registered with %s, not %s; set FAROS_RUNNER_STATE_DIR to keep a second runner apart", st.StateDir, st.Server, server)
+		return "", false, fmt.Errorf("%s holds a runner registered with %s, not %s; pass --state-dir to keep a second runner apart", st.StateDir, st.Server, server)
 	case st.Registered:
 		if st.Org != org {
 			p.note("This machine is runner %s of organization %s, not %s; a runner serves one organization", st.Name, st.Org, org)
 			if len(online) == 0 {
-				p.warn("%s has no runner online; create one on another machine with `faros runner create NAME`, or set FAROS_RUNNER_STATE_DIR and run this again to make this machine a second runner", org)
+				p.warn("%s has no runner online; create one on another machine with `faros runner create NAME`, or pass --state-dir to make this machine a second runner", org)
 			} else {
 				p.done("%s online in %s", strings.Join(online, ", "), org)
 			}
-			return false, nil
+			return "", false, nil
 		}
 		svc := st.Service
 		switch {
+		case svc != nil && svc.Running && seen(st.Name):
+			p.done("This machine is runner %s; its service is running and the server sees it", st.Name)
 		case svc != nil && svc.Running:
-			p.done("This machine is runner %s and its service is running", st.Name)
+			p.warn("This machine is runner %s and its service is running, but the server does not list it as online. See `faros runner status` and the Runners page; if the runner was deleted there, run `faros runner uninstall` and this again", st.Name)
 		case o.foreground:
 			p.done("This machine is runner %s; it starts here once setup is through", st.Name)
-			return true, nil
+			return st.Name, true, nil
 		default:
 			p.note("This machine is runner %s but it is not running; installing the service", st.Name)
 			if err := installRunnerHere(ctx, server, "", stateDir); err != nil {
-				return false, err
+				return "", false, err
 			}
+			reportRunnerOnline(ctx, providers, p, org, st.Name)
 		}
-		return false, nil
+		return st.Name, false, nil
 	}
 
 	if len(online) > 0 && o.runnerName == "" {
-		p.done("%s online; this machine was not added. To add it: faros runner create NAME --install", strings.Join(online, ", "))
-		return false, nil
+		p.done("%s online; this machine was not added. To add it: faros setup --runner NAME", strings.Join(online, ", "))
+		return "", false, nil
 	}
-	name := o.runnerName
+	name = o.runnerName
 	if name == "" {
 		host, _ := os.Hostname()
 		name = runnerNameFor(host)
 	}
 	token, err := setupRunnerToken(ctx, providers, list.GetRunners(), org, name)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	if o.foreground {
 		// Register now, so a wrong token is this command's error and the
 		// start at the end needs nothing.
 		if _, _, err := runner.Register(ctx, &runner.Options{Server: server, Token: token, StateDir: stateDir, Log: newLogger()}); err != nil {
-			return false, err
+			return "", false, err
 		}
 		p.done("Runner %s registered; it starts here once setup is through", name)
-		return true, nil
+		return name, true, nil
 	}
 	if err := installRunnerHere(ctx, server, token, stateDir); err != nil {
-		return false, err
+		return "", false, err
 	}
-	return false, nil
+	reportRunnerOnline(ctx, providers, p, org, name)
+	return name, false, nil
+}
+
+// runnerOnlineWait is how long setup gives a service it just started to
+// connect before saying the server has not seen it.
+const runnerOnlineWait = 20 * time.Second
+
+// reportRunnerOnline waits for the server to list runner name as online and
+// says whether it did. The service was just started, so the first attempts
+// usually miss.
+func reportRunnerOnline(ctx context.Context, providers farosv1.HarnessProviderServiceClient, p *setupSteps, org, name string) {
+	if waitForRunnerOnline(ctx, providers, org, name, runnerOnlineWait) {
+		p.done("Runner %s is online", name)
+		return
+	}
+	p.warn("Runner %s was started but the server has not listed it as online after %s. See `faros runner status`", name, runnerOnlineWait)
+}
+
+// waitForRunnerOnline polls the organization's runners until name is online
+// or timeout passes.
+func waitForRunnerOnline(ctx context.Context, providers farosv1.HarnessProviderServiceClient, org, name string, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		list, err := providers.ListRunners(ctx, &farosv1.ListRunnersRequest{Org: org})
+		if err == nil {
+			for _, n := range onlineRunners(list.GetRunners()) {
+				if strings.EqualFold(n, name) {
+					return true
+				}
+			}
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+// onlineRunners are the names of the runners the server hears from now.
+func onlineRunners(runners []*farosv1.Runner) []string {
+	var online []string
+	for _, r := range runners {
+		if r.GetStatus() == farosv1.Runner_STATUS_ONLINE {
+			online = append(online, r.GetName())
+		}
+	}
+	return online
+}
+
+// applyStoredSetup fills in what this run's flags did not say from the
+// choices stored by the last run, and returns the choices this run stores:
+// the flags as they stand after that, with the runner's name and the picked
+// repositories filled in by the steps as they go.
+func applyStoredSetup(o *setupOptions, stored *Setup) *Setup {
+	given := o.given
+	if given == nil {
+		given = func(string) bool { return false }
+	}
+	if stored != nil {
+		if !given("runner") && !given("no-runner") {
+			switch stored.Runner {
+			case noRunner:
+				o.noRunner = true
+			case "":
+			default:
+				o.runnerName = stored.Runner
+			}
+		}
+		if !given("foreground") {
+			o.foreground = stored.Mode == setupForeground
+		}
+		if !given("state-dir") {
+			o.stateDir = stored.StateDir
+		}
+		if !given("repo") && !given("all-repos") {
+			o.repos, o.allRepos, o.reposStored = stored.Repos, stored.AllRepos, len(stored.Repos) > 0 || stored.AllRepos
+		}
+	}
+	s := &Setup{StateDir: o.stateDir, Repos: o.repos, AllRepos: o.allRepos}
+	switch {
+	case o.noRunner:
+		s.Runner = noRunner
+	case o.foreground:
+		s.Runner, s.Mode = o.runnerName, setupForeground
+	default:
+		s.Runner, s.Mode = o.runnerName, setupService
+	}
+	return s
 }
 
 // setupRunnerToken creates runner name in org and returns its registration
@@ -457,32 +607,51 @@ func setupRunnerToken(ctx context.Context, providers farosv1.HarnessProviderServ
 }
 
 // setupRepositories turns reviews on: for the repositories named, for all of
-// them, for the only one, or for the ones picked at the prompt.
-func (a *app) setupRepositories(ctx context.Context, cp farosv1.CodeProviderServiceClient, p *setupSteps, org string, list []*farosv1.Repository, o setupOptions) error {
+// them, for the only one, or for the ones picked at the prompt. It returns
+// the names of what this run picked, by prompt or because there was one, for
+// the next run to repeat; nil when the choice came from flags or the store.
+func (a *app) setupRepositories(ctx context.Context, cp farosv1.CodeProviderServiceClient, p *setupSteps, org string, list []*farosv1.Repository, o setupOptions) (picked []string, err error) {
 	var chosen []*farosv1.Repository
 	switch {
+	case o.reposStored:
+		// The names an earlier run stored. One that is gone from the
+		// account since is skipped, not an error: the stored list is a
+		// wish, not a fact.
+		for _, name := range o.repos {
+			one, err := chooseRepositories(list, []string{name}, false)
+			if err != nil {
+				p.note("%s is no longer reachable here; it stays in the stored choices until --repo replaces them", name)
+				continue
+			}
+			chosen = append(chosen, one...)
+		}
+		if o.allRepos {
+			chosen = list
+		}
 	case len(o.repos) > 0 || o.allRepos:
-		var err error
 		if chosen, err = chooseRepositories(list, o.repos, o.allRepos); err != nil {
-			return err
+			return nil, err
 		}
 	case len(enabledRepositories(list)) > 0:
 		// Already decided on an earlier run or in the UI.
 	case len(list) == 1:
 		chosen = list
+		picked = []string{list[0].GetFullName()}
 	case isTerminal(os.Stdin):
-		var err error
 		if chosen, err = promptRepositories(list); err != nil {
-			return err
+			return nil, err
+		}
+		for _, r := range chosen {
+			picked = append(picked, r.GetFullName())
 		}
 	default:
 		p.note("Several repositories are reachable and none is reviewed yet. Turn reviews on with faros repo enable OWNER/NAME, or --all-repos here.")
 		printRepositories(list)
-		return nil
+		return nil, nil
 	}
 	changed, err := setRepositoriesEnabled(ctx, cp, org, chosen, true)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, r := range changed {
 		r.Enabled = true
@@ -500,7 +669,7 @@ func (a *app) setupRepositories(ctx context.Context, cp farosv1.CodeProviderServ
 	if len(enabled) > 0 {
 		p.done("Reviews on for %s", strings.Join(names, ", "))
 	}
-	return nil
+	return picked, nil
 }
 
 // promptRepositories asks which of several repositories to review.

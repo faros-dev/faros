@@ -74,3 +74,55 @@ func TestChooseRepositories(t *testing.T) {
 		t.Errorf("all = %d repositories", len(got))
 	}
 }
+
+func TestApplyStoredSetup(t *testing.T) {
+	given := func(flags ...string) func(string) bool {
+		set := map[string]bool{}
+		for _, f := range flags {
+			set[f] = true
+		}
+		return func(f string) bool { return set[f] }
+	}
+
+	// A first run stores what its flags said; the runner's name is filled
+	// in by the runner step, so an unnamed one is stored empty for now.
+	o := setupOptions{foreground: true, stateDir: "/tmp/r", repos: []string{"acme/api"}, given: given("foreground", "state-dir", "repo")}
+	s := applyStoredSetup(&o, nil)
+	if s.Mode != setupForeground || s.StateDir != "/tmp/r" || len(s.Repos) != 1 || s.Runner != "" {
+		t.Errorf("first run stored %+v", *s)
+	}
+	o = setupOptions{noRunner: true, given: given("no-runner")}
+	if s := applyStoredSetup(&o, nil); s.Runner != noRunner || s.Mode != "" {
+		t.Errorf("--no-runner stored %+v", *s)
+	}
+
+	// A later run without flags gets the stored choices.
+	stored := &Setup{Runner: "laptop", Mode: setupForeground, StateDir: "/tmp/r", Repos: []string{"acme/api"}}
+	o = setupOptions{given: given()}
+	s = applyStoredSetup(&o, stored)
+	if o.runnerName != "laptop" || !o.foreground || o.stateDir != "/tmp/r" || len(o.repos) != 1 || !o.reposStored {
+		t.Errorf("rerun options = %+v", o)
+	}
+	if s.Runner != "laptop" || s.Mode != setupForeground || s.StateDir != "/tmp/r" {
+		t.Errorf("rerun stores %+v", *s)
+	}
+	o = setupOptions{given: given()}
+	if applyStoredSetup(&o, &Setup{Runner: noRunner}); !o.noRunner {
+		t.Error("a stored no-runner was not applied")
+	}
+
+	// A flag given again wins over what was stored, and is what is stored next.
+	o = setupOptions{repos: []string{"acme/web"}, given: given("repo")}
+	s = applyStoredSetup(&o, stored)
+	if o.reposStored || len(o.repos) != 1 || o.repos[0] != "acme/web" || s.Repos[0] != "acme/web" {
+		t.Errorf("--repo did not replace the stored repositories: %+v, %+v", o, *s)
+	}
+	o = setupOptions{given: given("foreground")} // --foreground=false, said explicitly
+	if s := applyStoredSetup(&o, stored); o.foreground || s.Mode != setupService {
+		t.Errorf("--foreground=false did not switch to a service: %+v", *s)
+	}
+	o = setupOptions{given: nil}
+	if s := applyStoredSetup(&o, stored); s.Runner != "laptop" {
+		t.Error("a nil given should mean nothing was given")
+	}
+}

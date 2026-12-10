@@ -392,13 +392,13 @@ func TestSetupRunnerOnThisMachine(t *testing.T) {
 	defer conn.Close()
 	a := &app{}
 	p := &setupSteps{}
-	o := setupOptions{runnerName: "box", foreground: true}
+	o := setupOptions{runnerName: "box", foreground: true, stateDir: os.Getenv("FAROS_RUNNER_STATE_DIR")}
 
 	// Nothing registered: the runner is created and this machine registers
 	// as it, to be started once setup is through.
-	startLater, err := a.setupRunner(context.Background(), conn, p, server, "alice", o)
-	if err != nil || !startLater {
-		t.Fatalf("first run: start later %v, %v", startLater, err)
+	name, startLater, err := a.setupRunner(context.Background(), conn, p, server, "alice", o)
+	if err != nil || !startLater || name != "box" {
+		t.Fatalf("first run: runner %q, start later %v, %v", name, startLater, err)
 	}
 	if got := strings.Join(fake.calls, ","); got != "CreateRunner box,Register box" {
 		t.Errorf("calls = %s", got)
@@ -409,13 +409,13 @@ func TestSetupRunnerOnThisMachine(t *testing.T) {
 
 	// Registered already: nothing is created or registered again.
 	fake.calls = nil
-	startLater, err = a.setupRunner(context.Background(), conn, p, server, "alice", o)
-	if err != nil || !startLater || len(fake.calls) != 0 {
+	name, startLater, err = a.setupRunner(context.Background(), conn, p, server, "alice", o)
+	if err != nil || !startLater || name != "box" || len(fake.calls) != 0 {
 		t.Errorf("second run: start later %v, %v, calls %v", startLater, err, fake.calls)
 	}
 
 	// A registration with another server is refused, not replaced.
-	if _, err := a.setupRunner(context.Background(), conn, p, "https://elsewhere.example", "alice", o); err == nil || !strings.Contains(err.Error(), "registered with") {
+	if _, _, err := a.setupRunner(context.Background(), conn, p, "https://elsewhere.example", "alice", o); err == nil || !strings.Contains(err.Error(), "registered with") {
 		t.Errorf("another server: err = %v", err)
 	}
 }
@@ -431,7 +431,7 @@ func TestSetupRunnerReusesAPendingRunner(t *testing.T) {
 	}
 	defer conn.Close()
 	a := &app{}
-	if _, err := a.setupRunner(context.Background(), conn, &setupSteps{}, server, "alice", setupOptions{runnerName: "box", foreground: true}); err != nil {
+	if _, _, err := a.setupRunner(context.Background(), conn, &setupSteps{}, server, "alice", setupOptions{runnerName: "box", foreground: true, stateDir: os.Getenv("FAROS_RUNNER_STATE_DIR")}); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(fake.calls, ","); got != "RegenerateRunnerToken box,Register box" {
@@ -449,9 +449,9 @@ func TestSetupRunnerLeavesAnOnlineRunnerAlone(t *testing.T) {
 	}
 	defer conn.Close()
 	a := &app{}
-	startLater, err := a.setupRunner(context.Background(), conn, &setupSteps{}, server, "alice", setupOptions{foreground: true})
-	if err != nil || startLater || len(fake.calls) != 0 {
-		t.Errorf("start later %v, %v, calls %v; want nothing done", startLater, err, fake.calls)
+	name, startLater, err := a.setupRunner(context.Background(), conn, &setupSteps{}, server, "alice", setupOptions{foreground: true, stateDir: os.Getenv("FAROS_RUNNER_STATE_DIR")})
+	if err != nil || startLater || name != "" || len(fake.calls) != 0 {
+		t.Errorf("runner %q, start later %v, %v, calls %v; want nothing done", name, startLater, err, fake.calls)
 	}
 }
 
@@ -499,6 +499,24 @@ func TestRunSetupDoesOnlyWhatIsMissing(t *testing.T) {
 	}
 	if len(fake.calls) != 0 {
 		t.Errorf("second run: calls = %v", fake.calls)
+	}
+
+	// The choices were stored with the context, so a run with no flags at
+	// all repeats them: no runner on this machine, every repository.
+	saved, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := saved.current().Setup; st == nil || st.Runner != noRunner || !st.AllRepos {
+		t.Fatalf("stored setup = %+v", st)
+	}
+	fake.calls = nil
+	fake.repos = append(fake.repos, &farosv1.Repository{Id: "repo2", InstallationId: "i1", FullName: "acme/web"})
+	if err := a.runSetup(context.Background(), setupOptions{noBrowser: true, timeout: time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(fake.calls, ","); got != "UpdateRepository acme/web" {
+		t.Errorf("run without flags: calls = %s; want the new repository turned on and no runner made", got)
 	}
 }
 
