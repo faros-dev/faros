@@ -56,7 +56,8 @@ const changeSchema = `{
     "reply": {"type": "string"},
     "commit_message": {"type": "string"},
     "pull_request_title": {"type": "string"},
-    "pull_request_body": {"type": "string"}
+    "pull_request_body": {"type": "string"},
+    "after_merge": {"type": "string"}
   },
   "required": ["reply", "commit_message"]
 }`

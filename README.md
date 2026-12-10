@@ -451,7 +451,7 @@ comes from a fork, or is already merged or closed, the new one targets the base
 branch.
 
 The pull request is the reviewer's own, and it looks after it until someone
-merges or closes it. The **Pull requests** page lists them while they are
+merges or closes it. The **Follow-ups** page lists them while they are
 open:
 
 - When a check on it fails, the reviewer reads the failure and pushes a fix.
@@ -472,6 +472,30 @@ open:
 - **Release** on the page tells the reviewer to stop looking after one. The
   pull request stays open on GitHub.
 
+### Ask for it after the merge
+
+Ask for the change once the pull request is merged, and the reviewer waits
+for that:
+
+```
+@faros-dev once this merges, open a follow-up PR that tightens the validation
+of the cluster path.
+```
+
+It writes down what is to be done and replies that it will open the pull
+request once this one is merged. From then on the request is on the
+**Follow-ups** page, waiting. When the pull request is merged, the reviewer
+makes the change on the base branch, with the pull request's comments in
+front of it, opens a pull request from it and looks after that one as above.
+If the pull request is closed without being merged, it says so and drops the
+request. **Drop** on the page tells it not to do one.
+
+A follow-up can also be added on the page with **Add**: pick the repository
+and the pull request, and say what to do once it merges, in your own words
+("open a follow-up PR for alice's comments"). A pull request that is merged
+already is taken up at once. When the run that does a follow-up fails, the
+page says so; retry the run from the Runs page to have it taken up again.
+
 What to know before relying on it:
 
 - The GitHub App needs more than a review does: **contents: write** to push,
@@ -486,7 +510,7 @@ What to know before relying on it:
   than 300 files or 3 MB is refused.
 - Whether CI runs on a pull request opened by the app is up to the CI. Prow
   wants `/ok-to-test` from a member for an author it does not know; until
-  then the Pull requests page says that is what it is waiting for. Adding the
+  then the Follow-ups page says that is what it is waiting for. Adding the
   app's bot to Prow's trusted users avoids it.
 
 #### Prow

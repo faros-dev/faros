@@ -58,6 +58,10 @@ type reviewOutput struct {
 	CommitMessage string `json:"commit_message"`
 	PRTitle       string `json:"pull_request_title"`
 	PRBody        string `json:"pull_request_body"`
+	// AfterMerge is set by a follow-up that was asked to make its change
+	// once the pull request is merged: what is to be done then, in the
+	// harness's words. The server asks again when the merge happens.
+	AfterMerge string `json:"after_merge"`
 	// Files is what the harness changed in the checkout; set by the runner,
 	// not by the harness.
 	Files []*farosv1.FileChange `json:"-"`
@@ -224,6 +228,7 @@ func (s *service) execute(parent context.Context, job *farosv1.JobAssignment, st
 		if review.Reply != nil {
 			res.Reply = scrub(*review.Reply)
 		}
+		res.AfterMerge = scrub(review.AfterMerge)
 		if review.Items != nil {
 			res.Digest = &farosv1.DigestAnswer{Note: scrub(review.Note)}
 			for _, l := range review.Items {
@@ -368,6 +373,9 @@ func (s *service) review(ctx context.Context, job *farosv1.JobAssignment, emit f
 		// added is dropped.
 		reply := truncate(strings.TrimSpace(*answer.Reply), maxReply)
 		out := &reviewOutput{Reply: &reply}
+		if mayChange {
+			out.AfterMerge = truncate(strings.TrimSpace(answer.AfterMerge), maxReply)
+		}
 		// Without a commit message the harness does not mean its edits to
 		// be kept: a deep dive leaves scratch files behind all the time.
 		if message := strings.TrimSpace(answer.CommitMessage); mayChange && message != "" {

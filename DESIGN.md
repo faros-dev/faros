@@ -610,7 +610,7 @@ fix.
   the base branch.
 - **State** is a row in `owned_pull_requests`: state (open, merged, closed,
   released), phase (working, checking, ready, stopped), head commit, attempts.
-  The UI lists the open ones.
+  The Follow-ups page of the UI lists the open ones.
 - **The loop.** A watcher claims each open row at an interval (30 seconds
   while something is awaited, five minutes otherwise) and reads the pull
   request, its check runs and its commit statuses. Polling, because commit
@@ -649,6 +649,39 @@ fix.
   what is asked and answers in one comment. Attempts start over, since a
   person asked.
 - **Merging** is never done by the reviewer.
+- **For after the merge.** Asked to make the change once the pull request is
+  merged ("once this merges, open a follow-up PR that tightens the
+  validation"), the reviewer does not make it then: a stacked pull request
+  would sit on a branch about to go, and the change belongs on the merged
+  code. The harness writes down what is to be done, in its own words and in
+  full, as `after_merge` in its answer, and the reply says the pull request
+  will be opened once this one is merged. The server notices the wording as
+  well (`once`, `after`, `when` ... `merged`, `post-merge`, outside quotes
+  and code) and records the follow-up when the run is queued, in the
+  person's words, so that the request is in the queue from the moment it is
+  made and stays there if the run fails or times out; the harness's note
+  replaces those words when it comes. A run that opens a pull request right
+  away instead drops what the wording recorded.
+- **Added by hand.** A follow-up can also be added from the UI: a
+  repository, a pull request and what to do, in the words of whoever adds
+  it. Its answer goes on the pull request's conversation.
+- **A follow-up that waits** is a row in `follow_ups`: the pull request, who
+  asked, the task, where it was asked, and a state (waiting, working, done,
+  failed, dropped). The watcher that looks after the reviewer's pull
+  requests reads each waiting one's pull request every five minutes; an
+  app's `closed` webhook brings that forward. Merged: a run of kind
+  `follow_up` is queued at the head of the base branch, with the merge
+  commit as its base so the prompt can point at it. Its prompt carries the
+  task and what was said on the pull request (its threads on lines and its
+  conversation, bots left out, the reviewer's own marked), since the task
+  usually points at them ("take up alice's comments"). Closed without being
+  merged: dropped, and said so where it was asked. The run's change becomes
+  a pull request into the base branch, owned and looked after like any
+  other; the answer goes where the request was made. A run that fails
+  leaves the follow-up for a person, who retries the run; the rerun takes
+  it up. A run that is cancelled or lost is noticed at the next look. The
+  Follow-ups page lists waiting, working and failed follow-ups next to the
+  open pull requests; Drop tells the reviewer not to do one.
 
 ## Digests
 

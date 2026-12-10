@@ -45,7 +45,10 @@ type PullRequest struct {
 	// Merged is only set when a pull request is read by itself or arrives in
 	// a webhook, not in lists.
 	Merged bool `json:"merged"`
-	Labels []struct {
+	// MergeCommitSHA is the commit a merged pull request went in as. Like
+	// Merged, it is only set when the pull request is read by itself.
+	MergeCommitSHA string `json:"merge_commit_sha"`
+	Labels         []struct {
 		Name string `json:"name"`
 	} `json:"labels"`
 	// User is the author. The rest of these come from the API, not from
@@ -113,6 +116,22 @@ func (c *API) GetPullRequest(ctx context.Context, repo string, number int) (*Pul
 		return nil, err
 	}
 	return &pr, nil
+}
+
+// BranchHead returns the commit a branch of the repository is at.
+func (c *API) BranchHead(ctx context.Context, repo, branch string) (string, error) {
+	var out struct {
+		Commit struct {
+			SHA string `json:"sha"`
+		} `json:"commit"`
+	}
+	if err := c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/branches/%s", repoPath(repo), url.PathEscape(branch)), nil, &out); err != nil {
+		return "", err
+	}
+	if out.Commit.SHA == "" {
+		return "", fmt.Errorf("GitHub did not say where branch %s of %s is", branch, repo)
+	}
+	return out.Commit.SHA, nil
 }
 
 // UserPermission returns a user's access to the repository: "admin", "write",

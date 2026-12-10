@@ -175,7 +175,10 @@ link (2026-11-27). No pull request has been opened on real GitHub yet.
 - [~] Gives up after five unasked iterations, or one that changes nothing; a person's comment starts it again
 - [~] Ready is said once; merged and closed pull requests leave the list (seen by the watcher and by the `pull_request` closed webhook)
 - [~] App permissions: contents write, actions read, statuses read (manifest and the connection check)
-- [~] UI: Pull requests page with phase, attempts and Release
+- [~] UI: Follow-ups page (was Pull requests) with phase, attempts and Release
+- [~] Follow-ups for after the merge: recorded from the wording when queued and from the harness's answer, started by the watcher when the pull request is merged, done as a pull request on the base branch with the pull request's comments in the prompt; dropped when it is closed unmerged; failed runs left for a retry (tested against the fake GitHub and the store, 2026-12-10)
+- [~] Follow-ups added by hand from the UI, with what to do; Drop
+- [ ] One for real: kcp-dev/kcp#4562 asked for one "once this merged" and the run timed out after 19 minutes trying to make the change right away; with the above it should be recorded at once and opened after the merge
 - [ ] All of it once against real GitHub: open, a failing check fixed, a comment taken up, ready, merged
 - [ ] The existing dev app given the new permissions, and the installation accepting them
 - [~] Prow: job logs read through the job's public link on GitHub (Deck's `/log`, or the bucket for logs on Google Cloud Storage), from public addresses only; `tide` not counted as a check; `needs-ok-to-test` shown as what is being waited for (the label case has no test)

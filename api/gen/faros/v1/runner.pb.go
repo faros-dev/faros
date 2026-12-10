@@ -901,7 +901,12 @@ type RunResult struct {
 	// the harness says the change is meant to be kept. Empty otherwise.
 	Change *Change `protobuf:"bytes,6,opt,name=change,proto3" json:"change,omitempty"`
 	// The answer of a digest.
-	Digest        *DigestAnswer `protobuf:"bytes,7,opt,name=digest,proto3" json:"digest,omitempty"`
+	Digest *DigestAnswer `protobuf:"bytes,7,opt,name=digest,proto3" json:"digest,omitempty"`
+	// What a follow-up was asked to do once the pull request is merged, in the
+	// harness's words, when the person asked for that rather than for a change
+	// now. The server records it and asks again when the merge happens. Empty
+	// otherwise.
+	AfterMerge    string `protobuf:"bytes,8,opt,name=after_merge,json=afterMerge,proto3" json:"after_merge,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -983,6 +988,13 @@ func (x *RunResult) GetDigest() *DigestAnswer {
 		return x.Digest
 	}
 	return nil
+}
+
+func (x *RunResult) GetAfterMerge() string {
+	if x != nil {
+		return x.AfterMerge
+	}
+	return ""
 }
 
 // What a digest's harness chose to say, one line per event it kept.
@@ -1520,7 +1532,7 @@ const file_faros_v1_runner_proto_rawDesc = "" +
 	"\x03msg\"2\n" +
 	"\bRunEvent\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text\"\xf1\x01\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"\x92\x02\n" +
 	"\tRunResult\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x12-\n" +
@@ -1528,7 +1540,9 @@ const file_faros_v1_runner_proto_rawDesc = "" +
 	"\x05error\x18\x04 \x01(\tR\x05error\x12\x14\n" +
 	"\x05reply\x18\x05 \x01(\tR\x05reply\x12(\n" +
 	"\x06change\x18\x06 \x01(\v2\x10.faros.v1.ChangeR\x06change\x12.\n" +
-	"\x06digest\x18\a \x01(\v2\x16.faros.v1.DigestAnswerR\x06digest\"N\n" +
+	"\x06digest\x18\a \x01(\v2\x16.faros.v1.DigestAnswerR\x06digest\x12\x1f\n" +
+	"\vafter_merge\x18\b \x01(\tR\n" +
+	"afterMerge\"N\n" +
 	"\fDigestAnswer\x12*\n" +
 	"\x05items\x18\x01 \x03(\v2\x14.faros.v1.DigestLineR\x05items\x12\x12\n" +
 	"\x04note\x18\x02 \x01(\tR\x04note\"2\n" +

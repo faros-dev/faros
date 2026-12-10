@@ -171,6 +171,25 @@ export type ModelCredentialAuthScheme =
   | "AUTH_SCHEME_BEARER"
   | "AUTH_SCHEME_OAUTH_TOKEN";
 
+/**
+ *  - STATE_WAITING: The pull request it was asked on is not merged yet.
+ *  - STATE_WORKING: The pull request is merged and a run is making the change.
+ *  - STATE_DONE: A pull request was opened (owned_pull_request_id), or the run found
+ * nothing left to do; state_detail says which.
+ *  - STATE_FAILED: The run did not finish. state_detail says why; retrying the run takes
+ * the follow-up up again.
+ *  - STATE_DROPPED: The pull request was closed without being merged, or a person dropped
+ * it.
+ * @default "STATE_UNSPECIFIED"
+ */
+export type FollowUpState =
+  | "STATE_UNSPECIFIED"
+  | "STATE_WAITING"
+  | "STATE_WORKING"
+  | "STATE_DONE"
+  | "STATE_FAILED"
+  | "STATE_DROPPED";
+
 /** @default "SEVERITY_UNSPECIFIED" */
 export type FindingSeverity =
   | "SEVERITY_UNSPECIFIED"
@@ -434,6 +453,18 @@ export interface OrgServiceUpdateOrgBody {
 
 export type RunServiceCancelRunBody = object;
 
+export interface RunServiceCreateFollowUpBody {
+  repositoryId?: string;
+  /**
+   * The pull request whose merge the follow-up waits for. One that is
+   * already merged is taken up at once.
+   * @format int32
+   */
+  pullRequestNumber?: number;
+  /** What is to be done, for the reviewer to read when the merge happens. */
+  task?: string;
+}
+
 export interface RunServiceCreateRunBody {
   repositoryId?: string;
   /** @format int32 */
@@ -444,6 +475,8 @@ export interface RunServiceCreateRunBody {
    */
   runnerIds?: string[];
 }
+
+export type RunServiceDropFollowUpBody = object;
 
 export type RunServiceReleaseOwnedPullRequestBody = object;
 
@@ -934,11 +967,57 @@ export interface V1DigestSpec {
   enabled?: boolean;
 }
 
+export type V1DropFollowUpResponse = object;
+
 export interface V1EventCheck {
   name?: string;
   subscribed?: boolean;
   /** What stops working without it. */
   purpose?: string;
+}
+
+/**
+ * Something the reviewer was asked to do once a pull request is merged
+ * ("once this merges, open a follow-up PR that ..."). When the merge happens
+ * the reviewer makes the change on the base branch and opens a pull request
+ * from it, which becomes an OwnedPullRequest.
+ */
+export interface V1FollowUp {
+  id?: string;
+  repositoryId?: string;
+  /** owner/name */
+  repository?: string;
+  /**
+   * The pull request it was asked on, whose merge it waits for.
+   * @format int32
+   */
+  pullRequestNumber?: number;
+  pullRequestTitle?: string;
+  pullRequestUrl?: string;
+  /** Who asked, and what is to be done, in the reviewer's words. */
+  askedBy?: string;
+  task?: string;
+  /**
+   *  - STATE_WAITING: The pull request it was asked on is not merged yet.
+   *  - STATE_WORKING: The pull request is merged and a run is making the change.
+   *  - STATE_DONE: A pull request was opened (owned_pull_request_id), or the run found
+   * nothing left to do; state_detail says which.
+   *  - STATE_FAILED: The run did not finish. state_detail says why; retrying the run takes
+   * the follow-up up again.
+   *  - STATE_DROPPED: The pull request was closed without being merged, or a person dropped
+   * it.
+   */
+  state?: FollowUpState;
+  stateDetail?: string;
+  /** The follow-up run that recorded it, and the run that does it. */
+  askedRunId?: string;
+  runId?: string;
+  /** The pull request the run opened, once it has. */
+  ownedPullRequestId?: string;
+  /** @format date-time */
+  createdAt?: string;
+  /** @format date-time */
+  updatedAt?: string;
 }
 
 export interface V1GitHubApp {
@@ -1119,6 +1198,10 @@ export interface V1ListDigestItemsResponse {
 
 export interface V1ListDigestsResponse {
   digests?: V1Digest[];
+}
+
+export interface V1ListFollowUpsResponse {
+  followUps?: V1FollowUp[];
 }
 
 export interface V1ListInstallationsResponse {
