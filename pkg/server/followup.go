@@ -947,7 +947,7 @@ func (s *Server) finishFollowUp(ctx context.Context, t *store.RepositoryTarget, 
 			if recorded != nil && recorded.State == store.FollowUpWaiting {
 				// The wording sounded like a request for later; the harness
 				// read it otherwise and the change is made.
-				if err := s.store.SetFollowUpState(ctx, recorded.ID, store.FollowUpDropped, fmt.Sprintf("#%d was opened right away", opened.Number)); err != nil {
+				if _, err := s.store.MoveFollowUp(ctx, recorded.ID, store.FollowUpWaiting, store.FollowUpDropped, fmt.Sprintf("#%d was opened right away", opened.Number)); err != nil {
 					s.log.Warn("could not drop the follow-up a run recorded", "run", run.ID, "error", err)
 				}
 			}
@@ -961,6 +961,7 @@ func (s *Server) finishFollowUp(ctx context.Context, t *store.RepositoryTarget, 
 		} else if finished {
 			logLine("phase", "Nothing needed an answer; no reply posted")
 			s.doneDoing(ctx, run, doing, opened, openProblem, "")
+			s.withdrawRecorded(ctx, run, recorded, result, logLine)
 		}
 		return
 	}
@@ -979,6 +980,24 @@ func (s *Server) finishFollowUp(ctx context.Context, t *store.RepositoryTarget, 
 		logLine("phase", "Reply posted")
 		s.log.Info("follow-up finished", "run", run.ID)
 		s.doneDoing(ctx, run, doing, opened, openProblem, reply)
+		s.withdrawRecorded(ctx, run, recorded, result, logLine)
+	}
+}
+
+// withdrawRecorded drops the follow-up that queueing a run recorded from
+// the wording, once the run has answered without asking for anything after
+// the merge: the wording is loose ("after this merges, will the old entries
+// still be read?"), and the harness, which read the whole message, found
+// no request for later in it. A run that fails keeps it; see failRun.
+func (s *Server) withdrawRecorded(ctx context.Context, run *store.Run, recorded *store.FollowUp, result *farosv1.RunResult, logLine func(kind, text string)) {
+	if recorded == nil || recorded.State != store.FollowUpWaiting || strings.TrimSpace(result.GetAfterMerge()) != "" {
+		return
+	}
+	detail := "the answer asked for nothing after the merge"
+	if moved, err := s.store.MoveFollowUp(ctx, recorded.ID, store.FollowUpWaiting, store.FollowUpDropped, detail); err != nil {
+		s.log.Warn("could not withdraw the follow-up a run recorded", "run", run.ID, "error", err)
+	} else if moved {
+		logLine("phase", "The wording sounded like a request for after the merge; the answer found none, so it is withdrawn")
 	}
 }
 

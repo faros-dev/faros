@@ -182,14 +182,28 @@ func (s *Store) updateFollowUp(ctx context.Context, id, set string, args ...any)
 	return mapErr(err)
 }
 
-// StartFollowUp records that a run is doing the follow-up.
-func (s *Store) StartFollowUp(ctx context.Context, id, runID string) error {
-	return s.updateFollowUp(ctx, id, `state='working', state_detail='', run_id=$2`, runID)
+// StartFollowUp records that a run is doing a waiting follow-up. It reports
+// whether the follow-up was still waiting: one dropped meanwhile is not
+// started, and the run is the caller's to cancel.
+func (s *Store) StartFollowUp(ctx context.Context, id, runID string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE follow_ups SET updated_at=now(), state='working', state_detail='', run_id=$2
+		WHERE id=$1 AND state='waiting'`, id, runID)
+	if err != nil {
+		return false, mapErr(err)
+	}
+	return tag.RowsAffected() > 0, nil
 }
 
-// SetFollowUpState moves a follow-up to a state, with the reason.
-func (s *Store) SetFollowUpState(ctx context.Context, id, state, detail string) error {
-	return s.updateFollowUp(ctx, id, `state=$2, state_detail=$3`, state, detail)
+// MoveFollowUp moves a follow-up from one state to another, with the
+// reason, and reports whether it was in the state it was expected in. The
+// watcher acts on what it read a moment ago; a person may have acted since.
+func (s *Store) MoveFollowUp(ctx context.Context, id, from, to, detail string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE follow_ups SET updated_at=now(), state=$3, state_detail=$4
+		WHERE id=$1 AND state=$2`, id, from, to, detail)
+	if err != nil {
+		return false, mapErr(err)
+	}
+	return tag.RowsAffected() > 0, nil
 }
 
 // FinishFollowUpRun records how the run doing a follow-up ended: done, with
@@ -204,11 +218,17 @@ func (s *Store) FinishFollowUpRun(ctx context.Context, runID, state, detail stri
 	return tag.RowsAffected() > 0, nil
 }
 
-// RelinkFollowUpRun hands the follow-up a run was doing to the run that
-// replaces it, as when a failed run is retried, and puts it back to work.
+// RelinkFollowUpRun hands what a run was to the run that replaces it, as
+// when a failed run is retried: the follow-up it was doing is put back to
+// work under the new run, and the follow-up it recorded by asking is now
+// the new run's, so the rerun's answer refines that one instead of
+// recording a second.
 func (s *Store) RelinkFollowUpRun(ctx context.Context, oldRunID, newRunID string) error {
-	_, err := s.pool.Exec(ctx, `UPDATE follow_ups SET updated_at=now(), run_id=$2, state='working', state_detail=''
-		WHERE run_id=$1 AND state IN ('working','failed')`, oldRunID, newRunID)
+	if _, err := s.pool.Exec(ctx, `UPDATE follow_ups SET updated_at=now(), run_id=$2, state='working', state_detail=''
+		WHERE run_id=$1 AND state IN ('working','failed')`, oldRunID, newRunID); err != nil {
+		return mapErr(err)
+	}
+	_, err := s.pool.Exec(ctx, `UPDATE follow_ups SET asked_run_id=$2 WHERE asked_run_id=$1`, oldRunID, newRunID)
 	return mapErr(err)
 }
 

@@ -75,11 +75,12 @@ func TestBuildMergedFollowUpPrompt(t *testing.T) {
 }
 
 // TestFollowUpAfterMerge follows a follow-up that waits for a merge: asked
-// in a comment and recorded by the harness's answer, started when the pull
-// request is merged, done as a pull request on the base branch. Then the
-// ways it ends otherwise: added by hand on a pull request that is closed
-// without being merged, dropped by a person, and left for a person when its
-// run fails.
+// in a comment and recorded from the wording, kept through a failed run and
+// its retry, refined by the harness's answer, started when the pull request
+// is merged, done as a pull request on the base branch. Then the ways it
+// ends otherwise: a question that only sounded like a request for later,
+// one added by hand on a pull request closed without being merged, one
+// dropped by a person, one whose run fails, and two on one pull request.
 func TestFollowUpAfterMerge(t *testing.T) {
 	hubForge := &forge{t: t}
 	var mu sync.Mutex
@@ -123,40 +124,104 @@ func TestFollowUpAfterMerge(t *testing.T) {
 	}
 	logLine := func(string, string) {}
 	start := time.Now().Add(-time.Hour).Truncate(time.Second)
-
-	// Asked on the conversation, for once the pull request is merged.
-	f.gh.comments = "[" + comment(1, "alice", "pull", 11, start.Add(time.Minute),
-		"@review-bot once this merges, open a follow-up PR that tightens the validation of the cluster path") + "]"
-	f.poll(t, store.RepositoryPoll{Cursor: start})
-	runs, err := s.store.ListRuns(ctx, f.org.ID, "", 50)
-	if err != nil || len(runs) != 1 {
-		t.Fatalf("runs after the request: %+v, %v", runs, err)
+	user, err := s.store.SignIn(ctx, store.SignInParams{Provider: store.ProviderDev, Subject: "alice", Login: "alice", Name: "alice"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	asked := runs[0]
-	if asked.Kind != store.KindFollowUp || !asked.Conversation || asked.ThreadCommentID != 1 || asked.PRNumber != 11 {
+	rs := &runService{s: s}
+	asAlice := context.WithValue(context.WithValue(ctx, scopedOrgKey{}, &scopedOrg{requested: f.org.Slug, org: f.org}), identityKey{}, &identity{user: user})
+	runByThread := func(thread int64) *store.Run {
+		t.Helper()
+		runs, err := s.store.ListRuns(ctx, f.org.ID, "", 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range runs {
+			if r.Kind == store.KindFollowUp && r.ThreadCommentID == thread && r.FollowUpID == nil {
+				return r
+			}
+		}
+		t.Fatalf("no follow-up run in thread %d among %d runs", thread, len(runs))
+		return nil
+	}
+	lastSaid := func(number string) string {
+		t.Helper()
+		said := hubForge.comments[number]
+		if len(said) == 0 {
+			t.Fatalf("nothing said on pull request %s", number)
+		}
+		return said[len(said)-1]
+	}
+
+	// Asked on the conversation, for once the pull request is merged. The
+	// second comment only sounds like it.
+	f.gh.comments = "[" + strings.Join([]string{
+		comment(1, "alice", "pull", 11, start.Add(time.Minute), "@review-bot once this merges, open a follow-up PR that tightens the validation of the cluster path"),
+		comment(2, "alice", "pull", 11, start.Add(2*time.Minute), "@review-bot after this merges, will the old cache entries still be read?"),
+	}, ",") + "]"
+	f.poll(t, store.RepositoryPoll{Cursor: start})
+	asked, question := runByThread(1), runByThread(2)
+	if asked.Kind != store.KindFollowUp || !asked.Conversation || asked.PRNumber != 11 {
 		t.Errorf("follow-up = %+v", asked)
 	}
 	if !strings.Contains(asked.Prompt, "When the change is to wait for the merge") || !strings.Contains(asked.Prompt, `"after_merge"`) {
 		t.Error("the follow-up's prompt does not say how to wait for the merge")
 	}
-	// The wording puts it in the queue at once, in alice's words.
+	// The wording puts both in the queue at once, in alice's words.
 	early, err := s.store.ListFollowUps(ctx, f.org.ID)
-	if err != nil || len(early) != 1 || early[0].State != store.FollowUpWaiting || deref(early[0].AskedRunID) != asked.ID ||
-		!strings.Contains(early[0].Task, "once this merges, open a follow-up PR") || early[0].AskedBy != "@alice" {
+	if err != nil || len(early) != 2 {
 		t.Fatalf("follow-ups right after the request: %+v, %v", early, err)
 	}
+	byAskedRun := func(runID string) *store.FollowUp {
+		t.Helper()
+		fu, err := s.store.FollowUpByAskedRun(ctx, runID)
+		if err != nil {
+			t.Fatalf("follow-up recorded by run %s: %v", runID, err)
+		}
+		return fu
+	}
+	recorded := byAskedRun(asked.ID)
+	if recorded.State != store.FollowUpWaiting || !strings.Contains(recorded.Task, "once this merges, open a follow-up PR") || recorded.AskedBy != "@alice" {
+		t.Errorf("recorded from the wording: %+v", recorded)
+	}
 	deliveries, _ := s.store.ListDeliveries(ctx, f.org.ID, 50)
-	if len(deliveries) != 1 || deliveries[0].Detail != "pull request #11: follow-up queued for @alice, and recorded for after the merge" {
-		t.Errorf("deliveries = %+v", deliveries)
+	for _, d := range deliveries {
+		if d.Detail != "pull request #11: follow-up queued for @alice, and recorded for after the merge" {
+			t.Errorf("delivery = %+v", d)
+		}
 	}
 
-	// The harness says the change is for after the merge: that is recorded,
-	// nothing is written, and the reply says so.
+	// The asking run fails, as it did for real: the request stays in the
+	// queue. A person retries the run, and the rerun's answer refines the
+	// same follow-up rather than recording a second.
 	run := f.claim(t, asked.ID)
+	s.failRun(ctx, target, run, "the review did not finish within 19m0s", nil)
+	if got, _ := s.store.GetFollowUp(ctx, recorded.ID); got.State != store.FollowUpWaiting {
+		t.Errorf("after the asking run failed: %+v", got)
+	}
+	// The question, queued after it, is answered as one: what the wording
+	// recorded for it is withdrawn.
+	run = f.claim(t, question.ID)
+	s.finishFollowUp(ctx, target, run, &farosv1.RunResult{Reply: "Yes: the cache is keyed by cluster, see cache.go:40."}, logLine)
+	if got := byAskedRun(question.ID); got.State != store.FollowUpDropped || got.StateDetail != "the answer asked for nothing after the merge" {
+		t.Errorf("after a plain answer: %+v", got)
+	}
+	if !strings.Contains(lastSaid("11"), "keyed by cluster") || strings.Contains(lastSaid("11"), "once #11 is merged") {
+		t.Errorf("the question's answer: %q", lastSaid("11"))
+	}
+
+	again, err := rs.RetryRun(asAlice, &farosv1.RetryRunRequest{Org: f.org.Slug, Id: asked.ID})
+	if err != nil {
+		t.Fatalf("retry the asking run: %v", err)
+	}
+	if got, _ := s.store.GetFollowUp(ctx, recorded.ID); deref(got.AskedRunID) != again.GetId() {
+		t.Errorf("after the retry the follow-up is asked by %s, want %s", deref(got.AskedRunID), again.GetId())
+	}
+	run = f.claim(t, again.GetId())
 	const task = "Tighten the validation of the cluster path in pkg/proxy/path.go: reject %2F in the cluster segment, with a test."
 	s.finishFollowUp(ctx, target, run, &farosv1.RunResult{Reply: "Will do.", AfterMerge: task,
 		Change: &farosv1.Change{CommitMessage: "scratch", PullRequestTitle: "scratch", Files: []*farosv1.FileChange{{Path: "x", Mode: "100644", Content: []byte("x")}}}}, logLine)
-	if said := hubForge.comments["11"]; len(said) != 1 || !strings.Contains(said[0], "Will do.") || !strings.Contains(said[0], "once #11 is merged") {
+	if said := lastSaid("11"); !strings.Contains(said, "Will do.") || !strings.Contains(said, "once #11 is merged") {
 		t.Errorf("answer on pull request 11: %q", said)
 	}
 	if len(hubForge.commits) != 0 || len(hubForge.opened) != 0 {
@@ -164,7 +229,7 @@ func TestFollowUpAfterMerge(t *testing.T) {
 	}
 	// The harness's note replaces alice's words; there is still one.
 	waiting, err := s.store.ListFollowUps(ctx, f.org.ID)
-	if err != nil || len(waiting) != 1 || waiting[0].ID != early[0].ID {
+	if err != nil || len(waiting) != 1 || waiting[0].ID != recorded.ID {
 		t.Fatalf("follow-ups: %+v, %v", waiting, err)
 	}
 	fu := waiting[0]
@@ -201,7 +266,7 @@ func TestFollowUpAfterMerge(t *testing.T) {
 	}
 	if doing.Kind != store.KindFollowUp || doing.HeadSHA != "main-head" || doing.BaseSHA != "merge11" || doing.HeadRef != "refs/heads/main" ||
 		doing.BaseRef != "main" || !doing.Conversation || doing.ThreadCommentID != 1 || doing.AskedBy != "@alice" || doing.PRNumber != 11 ||
-		doing.Status != store.RunQueued || doing.Trigger != store.TriggerComment {
+		doing.Status != store.RunQueued || doing.Trigger != store.TriggerComment || deref(doing.FollowUpID) != fu.ID {
 		t.Errorf("the run doing it = %+v", doing)
 	}
 	for _, want := range []string{"On pull request #11, @alice asked you", "commit main-head", `"git diff merge11^ merge11"`, task,
@@ -229,8 +294,8 @@ func TestFollowUpAfterMerge(t *testing.T) {
 		len(hubForge.opened) != 1 || hubForge.opened[0] != "Reject %2F in the cluster segment "+branch+" main" {
 		t.Errorf("written: commits %v, opened %v", hubForge.commits, hubForge.opened)
 	}
-	if said := hubForge.comments["11"]; len(said) != 2 || !strings.Contains(said[1], "Rejected %2F") || !strings.Contains(said[1], "Opened #20") {
-		t.Errorf("answers on pull request 11: %q", said)
+	if said := lastSaid("11"); !strings.Contains(said, "Rejected %2F") || !strings.Contains(said, "Opened #20") {
+		t.Errorf("answer on pull request 11: %q", said)
 	}
 	fu, _ = s.store.GetFollowUp(ctx, fu.ID)
 	if fu.State != store.FollowUpDone || fu.StateDetail != "opened #20" || fu.OwnedPRID == nil {
@@ -247,12 +312,6 @@ func TestFollowUpAfterMerge(t *testing.T) {
 
 	// Added by hand, by an admin, on a pull request that is then closed
 	// without being merged: dropped, and said so on the pull request.
-	user, err := s.store.SignIn(ctx, store.SignInParams{Provider: store.ProviderDev, Subject: "alice", Login: "alice", Name: "alice"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	rs := &runService{s: s}
-	asAlice := context.WithValue(context.WithValue(ctx, scopedOrgKey{}, &scopedOrg{requested: f.org.Slug, org: f.org}), identityKey{}, &identity{user: user})
 	if _, err := rs.CreateFollowUp(asAlice, &farosv1.CreateFollowUpRequest{Org: f.org.Slug, RepositoryId: f.repo.ID, PullRequestNumber: 12}); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("a follow-up without a task: %v", err)
 	}
@@ -278,7 +337,7 @@ func TestFollowUpAfterMerge(t *testing.T) {
 		t.Errorf("said on pull request 12: %q", said)
 	}
 
-	// Dropped by a person, once.
+	// Dropped by a person, once. A dropped follow-up cannot be started.
 	byHand, err = rs.CreateFollowUp(asAlice, &farosv1.CreateFollowUpRequest{Org: f.org.Slug, RepositoryId: f.repo.ID, PullRequestNumber: 20, Task: "rename it"})
 	if err != nil {
 		t.Fatal(err)
@@ -292,32 +351,68 @@ func TestFollowUpAfterMerge(t *testing.T) {
 	if _, err := rs.DropFollowUp(asAlice, &farosv1.DropFollowUpRequest{Org: f.org.Slug, Id: byHand.GetId()}); status.Code(err) != codes.FailedPrecondition {
 		t.Errorf("dropping twice: %v", err)
 	}
+	if started, err := s.store.StartFollowUp(ctx, byHand.GetId(), doing.ID); err != nil || started {
+		t.Errorf("starting a dropped follow-up: %v, %v", started, err)
+	}
 
-	// A follow-up whose run fails is left for a person, who retries the run;
-	// the rerun does the follow-up.
-	byHand, err = rs.CreateFollowUp(asAlice, &farosv1.CreateFollowUpRequest{Org: f.org.Slug, RepositoryId: f.repo.ID, PullRequestNumber: 11, Task: "and the docs"})
+	// Two follow-ups on one pull request both get done: neither run
+	// replaces the other, as answers in one thread would.
+	one, err := rs.CreateFollowUp(asAlice, &farosv1.CreateFollowUpRequest{Org: f.org.Slug, RepositoryId: f.repo.ID, PullRequestNumber: 11, Task: "and the docs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := rs.CreateFollowUp(asAlice, &farosv1.CreateFollowUpRequest{Org: f.org.Slug, RepositoryId: f.repo.ID, PullRequestNumber: 11, Task: "and the metrics"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.checkDueFollowUps(ctx)
-	fu, _ = s.store.GetFollowUp(ctx, byHand.GetId())
-	if fu.State != store.FollowUpWorking || fu.RunID == nil {
-		t.Fatalf("a merged pull request is not taken up at once: %+v", fu)
+	for _, id := range []string{one.GetId(), two.GetId()} {
+		got, _ := s.store.GetFollowUp(ctx, id)
+		if got.State != store.FollowUpWorking || got.RunID == nil {
+			t.Fatalf("a merged pull request is not taken up at once: %+v", got)
+		}
+		if r, _ := s.store.GetRun(ctx, f.org.ID, *got.RunID); r.Status != store.RunQueued || deref(r.FollowUpID) != id {
+			t.Errorf("the run of follow-up %s: %+v", got.Task, r)
+		}
 	}
+	// Nor does a question asked on the pull request meanwhile.
+	queued, _, superseded, err := s.store.QueueRun(ctx, store.NewRun{Kind: store.KindFollowUp, ThreadCommentID: 7, Conversation: true,
+		OrgID: f.org.ID, RepositoryID: f.repo.ID, PRNumber: 11, HeadSHA: "head11", BaseSHA: "base11", Trigger: store.TriggerComment, Harness: "claude-code", Prompt: "p"})
+	if err != nil || len(superseded) != 0 {
+		t.Errorf("a question next to two follow-ups: superseded %+v, %v", superseded, err)
+	}
+	_, _ = s.store.CancelRun(ctx, f.org.ID, queued.ID)
+
+	// A follow-up whose run fails is left for a person, who retries the run;
+	// the rerun does the follow-up.
+	// The runner takes the older run first; which follow-up that is was
+	// decided by the order the watcher found them in.
+	first, _ := s.store.GetFollowUp(ctx, one.GetId())
+	second, _ := s.store.GetFollowUp(ctx, two.GetId())
+	if rOne, _ := s.store.GetRun(ctx, f.org.ID, *first.RunID); rOne != nil {
+		if rTwo, _ := s.store.GetRun(ctx, f.org.ID, *second.RunID); rTwo != nil && rTwo.CreatedAt.Before(rOne.CreatedAt) {
+			first, second = second, first
+		}
+	}
+	fu = first
 	failing := f.claim(t, *fu.RunID)
 	s.failRun(ctx, target, failing, "the harness crashed", nil)
 	if got, _ := s.store.GetFollowUp(ctx, fu.ID); got.State != store.FollowUpFailed || got.StateDetail != "the harness crashed" {
 		t.Errorf("after its run failed: %+v", got)
 	}
-	again, err := rs.RetryRun(asAlice, &farosv1.RetryRunRequest{Org: f.org.Slug, Id: failing.ID})
+	again, err = rs.RetryRun(asAlice, &farosv1.RetryRunRequest{Org: f.org.Slug, Id: failing.ID})
 	if err != nil {
 		t.Fatalf("retry: %v", err)
 	}
 	if got, _ := s.store.GetFollowUp(ctx, fu.ID); got.State != store.FollowUpWorking || deref(got.RunID) != again.GetId() {
 		t.Errorf("after the retry: %+v", got)
 	}
+	if rerun, _ := s.store.GetRun(ctx, f.org.ID, again.GetId()); deref(rerun.FollowUpID) != fu.ID {
+		t.Errorf("the rerun does not carry the follow-up: %+v", rerun)
+	}
 	// A run that is cancelled leaves the follow-up working with no run on
-	// it; the watcher notices once it is due again.
+	// it; the watcher notices once it is due again. A run that succeeded is
+	// left to record itself.
 	if _, err := s.store.CancelRun(ctx, f.org.ID, again.GetId()); err != nil {
 		t.Fatal(err)
 	}
@@ -326,5 +421,8 @@ func TestFollowUpAfterMerge(t *testing.T) {
 	s.checkDueFollowUps(ctx)
 	if got, _ := s.store.GetFollowUp(ctx, fu.ID); got.State != store.FollowUpFailed || !strings.Contains(got.StateDetail, "cancelled") {
 		t.Errorf("after its run was cancelled: %+v", got)
+	}
+	if got, _ := s.store.GetFollowUp(ctx, second.ID); got.State != store.FollowUpWorking {
+		t.Errorf("a follow-up with a queued run was touched: %+v", got)
 	}
 }

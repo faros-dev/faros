@@ -883,6 +883,7 @@ func (r *runService) rerunFollowUp(ctx context.Context, old *store.Run, picked [
 		ThreadCommentID: old.ThreadCommentID,
 		ReplyCommentID:  old.ReplyCommentID,
 		Conversation:    old.Conversation,
+		FollowUpID:      old.FollowUpID,
 		AskedBy:         old.AskedBy,
 		OrgID:           old.OrgID,
 		RepositoryID:    old.RepositoryID,

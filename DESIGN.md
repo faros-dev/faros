@@ -660,8 +660,11 @@ fix.
   and code) and records the follow-up when the run is queued, in the
   person's words, so that the request is in the queue from the moment it is
   made and stays there if the run fails or times out; the harness's note
-  replaces those words when it comes. A run that opens a pull request right
-  away instead drops what the wording recorded.
+  replaces those words when it comes, and a retry of that run keeps the
+  link. The wording is loose ("after this merges, will the old entries still
+  be read?"), so a run that answers without asking for anything after the
+  merge withdraws what the wording recorded, as does one that opens a pull
+  request right away. Only a run that fails leaves it standing.
 - **Added by hand.** A follow-up can also be added from the UI: a
   repository, a pull request and what to do, in the words of whoever adds
   it. Its answer goes on the pull request's conversation.
@@ -680,8 +683,15 @@ fix.
   other; the answer goes where the request was made. A run that fails
   leaves the follow-up for a person, who retries the run; the rerun takes
   it up. A run that is cancelled or lost is noticed at the next look. The
-  Follow-ups page lists waiting, working and failed follow-ups next to the
-  open pull requests; Drop tells the reviewer not to do one.
+  run that does a follow-up carries `runs.follow_up_id` and is a thread of
+  its own: it neither replaces nor is replaced by another run on the pull
+  request, so two follow-ups on one pull request both get done and a
+  question asked there meanwhile stops neither. The watcher moves a
+  follow-up only from the state it read it in, so a person dropping one
+  while its pull request is being read wins, and the run queued for it is
+  cancelled. The Follow-ups page lists waiting, working and failed
+  follow-ups next to the open pull requests; Drop tells the reviewer not to
+  do one.
 
 ## Digests
 
