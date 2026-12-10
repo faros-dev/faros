@@ -76,24 +76,40 @@ func (s *Server) checkFollowUp(ctx context.Context, f *store.FollowUp) {
 	log := s.log.With("repository", f.Repository, "pr", f.PRNumber, "follow_up", f.ID)
 	if f.State == store.FollowUpWorking {
 		// Due in this state only when no run is doing it any more. One that
-		// succeeded is being recorded as this runs (see doneDoing) and is
-		// left alone; one that failed records itself (see failRun). What is
-		// left is a run cancelled, superseded or gone.
-		detail := "the run doing it is gone"
+		// failed records itself (see failRun), and one that succeeded does
+		// too, as it finishes (see doneDoing): that one is left alone for a
+		// while, then recorded from what the run left behind, in case the
+		// record was lost. What is left is a run cancelled, superseded or
+		// gone.
+		state, detail := store.FollowUpFailed, "the run doing it is gone"
 		if f.RunID != nil {
 			run, err := s.store.GetRun(ctx, f.OrgID, *f.RunID)
-			if err == nil && (run.Status == store.RunSucceeded || run.Status == store.RunQueued || run.Status == store.RunRunning) {
+			switch {
+			case err == nil && (run.Status == store.RunQueued || run.Status == store.RunRunning):
 				return
-			}
-			if err == nil {
+			case err == nil && run.Status == store.RunSucceeded:
+				if run.FinishedAt == nil || time.Since(*run.FinishedAt) < followUpTimeout {
+					return
+				}
+				state, detail = store.FollowUpDone, "answered without opening a pull request"
+				if run.OwnedPRID != nil {
+					if o, err := s.store.GetOwnedPullRequest(ctx, *run.OwnedPRID); err == nil {
+						detail = fmt.Sprintf("opened #%d", o.Number)
+						if _, err := s.store.FinishFollowUpRun(ctx, run.ID, state, detail, &o.ID); err != nil {
+							log.Error("could not record how the follow-up ended", "error", err)
+						}
+						return
+					}
+				}
+			case err == nil:
 				detail = "the run doing it was " + run.Status
 				if run.StatusDetail != "" {
 					detail += ": " + run.StatusDetail
 				}
 			}
 		}
-		if _, err := s.store.MoveFollowUp(ctx, f.ID, store.FollowUpWorking, store.FollowUpFailed, detail); err != nil {
-			log.Error("could not record that the follow-up failed", "error", err)
+		if _, err := s.store.MoveFollowUp(ctx, f.ID, store.FollowUpWorking, state, detail); err != nil {
+			log.Error("could not record how the follow-up ended", "error", err)
 		}
 		return
 	}
@@ -181,8 +197,10 @@ func (s *Server) startFollowUp(ctx context.Context, t *store.RepositoryTarget, a
 	} else if !started {
 		// A person dropped it while the pull request was being read. The
 		// run must not go ahead.
-		if _, err := s.store.CancelRun(ctx, f.OrgID, run.ID); err != nil {
+		if cancelled, err := s.store.CancelRun(ctx, f.OrgID, run.ID); err != nil {
 			log.Warn("could not cancel the run of a dropped follow-up", "run", run.ID, "error", err)
+		} else {
+			s.runs.stop(cancelled.ID)
 		}
 		log.Info("follow-up dropped before its run started", "run", run.ID)
 		return
