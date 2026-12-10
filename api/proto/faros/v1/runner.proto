@@ -148,6 +148,11 @@ message RunResult {
   Change change = 6;
   // The answer of a digest.
   DigestAnswer digest = 7;
+  // What a follow-up was asked to do once the pull request is merged, in the
+  // harness's words, when the person asked for that rather than for a change
+  // now. The server records it and asks again when the merge happens. Empty
+  // otherwise.
+  string after_merge = 8;
 }
 
 // What a digest's harness chose to say, one line per event it kept.

@@ -51,6 +51,8 @@ import type {
   V1Run,
   V1ListOwnedPullRequestsResponse,
   V1OwnedPullRequest,
+  V1FollowUp,
+  V1ListFollowUpsResponse,
   V1RunLogEntry,
   V1Runner,
   V1StartGitHubAppManifestResponse,
@@ -102,6 +104,7 @@ export type {
   V1Role as Role,
   V1Run as Run,
   V1OwnedPullRequest as OwnedPullRequest,
+  V1FollowUp as FollowUp,
   V1RunFinding as RunFinding,
   V1RunLogEntry as RunLogEntry,
   V1RunStatus as RunStatus,
@@ -298,6 +301,11 @@ export const api = {
     (await request<V1ListOwnedPullRequestsResponse>("GET", `/api/v1/orgs/${seg(org)}/pull-requests`)).pullRequests ?? [],
   releaseOwnedPullRequest: (org: string, id: string) =>
     request<object>("POST", `/api/v1/orgs/${seg(org)}/pull-requests/${seg(id)}:release`),
+  listFollowUps: async (org: string): Promise<V1FollowUp[]> =>
+    (await request<V1ListFollowUpsResponse>("GET", `/api/v1/orgs/${seg(org)}/follow-ups`)).followUps ?? [],
+  createFollowUp: (org: string, repositoryId: string, pullRequestNumber: number, task: string) =>
+    request<V1FollowUp>("POST", `/api/v1/orgs/${seg(org)}/follow-ups`, { repositoryId, pullRequestNumber, task }),
+  dropFollowUp: (org: string, id: string) => request<object>("POST", `/api/v1/orgs/${seg(org)}/follow-ups/${seg(id)}:drop`),
 
   listPrompts: (org: string) => request<V1ListPromptsResponse>("GET", `/api/v1/orgs/${seg(org)}/prompts`),
   createPrompt: (org: string, name: string, instructions: string) =>

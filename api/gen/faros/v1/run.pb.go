@@ -83,6 +83,72 @@ func (OwnedPullRequest_Phase) EnumDescriptor() ([]byte, []int) {
 	return file_faros_v1_run_proto_rawDescGZIP(), []int{0, 0}
 }
 
+type FollowUp_State int32
+
+const (
+	FollowUp_STATE_UNSPECIFIED FollowUp_State = 0
+	// The pull request it was asked on is not merged yet.
+	FollowUp_STATE_WAITING FollowUp_State = 1
+	// The pull request is merged and a run is making the change.
+	FollowUp_STATE_WORKING FollowUp_State = 2
+	// A pull request was opened (owned_pull_request_id), or the run found
+	// nothing left to do; state_detail says which.
+	FollowUp_STATE_DONE FollowUp_State = 3
+	// The run did not finish. state_detail says why; retrying the run takes
+	// the follow-up up again.
+	FollowUp_STATE_FAILED FollowUp_State = 4
+	// The pull request was closed without being merged, or a person dropped
+	// it.
+	FollowUp_STATE_DROPPED FollowUp_State = 5
+)
+
+// Enum value maps for FollowUp_State.
+var (
+	FollowUp_State_name = map[int32]string{
+		0: "STATE_UNSPECIFIED",
+		1: "STATE_WAITING",
+		2: "STATE_WORKING",
+		3: "STATE_DONE",
+		4: "STATE_FAILED",
+		5: "STATE_DROPPED",
+	}
+	FollowUp_State_value = map[string]int32{
+		"STATE_UNSPECIFIED": 0,
+		"STATE_WAITING":     1,
+		"STATE_WORKING":     2,
+		"STATE_DONE":        3,
+		"STATE_FAILED":      4,
+		"STATE_DROPPED":     5,
+	}
+)
+
+func (x FollowUp_State) Enum() *FollowUp_State {
+	p := new(FollowUp_State)
+	*p = x
+	return p
+}
+
+func (x FollowUp_State) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (FollowUp_State) Descriptor() protoreflect.EnumDescriptor {
+	return file_faros_v1_run_proto_enumTypes[1].Descriptor()
+}
+
+func (FollowUp_State) Type() protoreflect.EnumType {
+	return &file_faros_v1_run_proto_enumTypes[1]
+}
+
+func (x FollowUp_State) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use FollowUp_State.Descriptor instead.
+func (FollowUp_State) EnumDescriptor() ([]byte, []int) {
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{5, 0}
+}
+
 type Run_Status int32
 
 const (
@@ -133,11 +199,11 @@ func (x Run_Status) String() string {
 }
 
 func (Run_Status) Descriptor() protoreflect.EnumDescriptor {
-	return file_faros_v1_run_proto_enumTypes[1].Descriptor()
+	return file_faros_v1_run_proto_enumTypes[2].Descriptor()
 }
 
 func (Run_Status) Type() protoreflect.EnumType {
-	return &file_faros_v1_run_proto_enumTypes[1]
+	return &file_faros_v1_run_proto_enumTypes[2]
 }
 
 func (x Run_Status) Number() protoreflect.EnumNumber {
@@ -146,7 +212,7 @@ func (x Run_Status) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Run_Status.Descriptor instead.
 func (Run_Status) EnumDescriptor() ([]byte, []int) {
-	return file_faros_v1_run_proto_rawDescGZIP(), []int{5, 0}
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{11, 0}
 }
 
 type Run_Trigger int32
@@ -196,11 +262,11 @@ func (x Run_Trigger) String() string {
 }
 
 func (Run_Trigger) Descriptor() protoreflect.EnumDescriptor {
-	return file_faros_v1_run_proto_enumTypes[2].Descriptor()
+	return file_faros_v1_run_proto_enumTypes[3].Descriptor()
 }
 
 func (Run_Trigger) Type() protoreflect.EnumType {
-	return &file_faros_v1_run_proto_enumTypes[2]
+	return &file_faros_v1_run_proto_enumTypes[3]
 }
 
 func (x Run_Trigger) Number() protoreflect.EnumNumber {
@@ -209,7 +275,7 @@ func (x Run_Trigger) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Run_Trigger.Descriptor instead.
 func (Run_Trigger) EnumDescriptor() ([]byte, []int) {
-	return file_faros_v1_run_proto_rawDescGZIP(), []int{5, 1}
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{11, 1}
 }
 
 type Run_Kind int32
@@ -263,11 +329,11 @@ func (x Run_Kind) String() string {
 }
 
 func (Run_Kind) Descriptor() protoreflect.EnumDescriptor {
-	return file_faros_v1_run_proto_enumTypes[3].Descriptor()
+	return file_faros_v1_run_proto_enumTypes[4].Descriptor()
 }
 
 func (Run_Kind) Type() protoreflect.EnumType {
-	return &file_faros_v1_run_proto_enumTypes[3]
+	return &file_faros_v1_run_proto_enumTypes[4]
 }
 
 func (x Run_Kind) Number() protoreflect.EnumNumber {
@@ -276,7 +342,7 @@ func (x Run_Kind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Run_Kind.Descriptor instead.
 func (Run_Kind) EnumDescriptor() ([]byte, []int) {
-	return file_faros_v1_run_proto_rawDescGZIP(), []int{5, 2}
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{11, 2}
 }
 
 // A pull request the reviewer opened because someone asked it to. The
@@ -644,6 +710,418 @@ func (*ReleaseOwnedPullRequestResponse) Descriptor() ([]byte, []int) {
 	return file_faros_v1_run_proto_rawDescGZIP(), []int{4}
 }
 
+// Something the reviewer was asked to do once a pull request is merged
+// ("once this merges, open a follow-up PR that ..."). When the merge happens
+// the reviewer makes the change on the base branch and opens a pull request
+// from it, which becomes an OwnedPullRequest.
+type FollowUp struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Id           string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	RepositoryId string                 `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// owner/name
+	Repository string `protobuf:"bytes,3,opt,name=repository,proto3" json:"repository,omitempty"`
+	// The pull request it was asked on, whose merge it waits for.
+	PullRequestNumber int32  `protobuf:"varint,4,opt,name=pull_request_number,json=pullRequestNumber,proto3" json:"pull_request_number,omitempty"`
+	PullRequestTitle  string `protobuf:"bytes,5,opt,name=pull_request_title,json=pullRequestTitle,proto3" json:"pull_request_title,omitempty"`
+	PullRequestUrl    string `protobuf:"bytes,6,opt,name=pull_request_url,json=pullRequestUrl,proto3" json:"pull_request_url,omitempty"`
+	// Who asked, and what is to be done, in the reviewer's words.
+	AskedBy     string         `protobuf:"bytes,7,opt,name=asked_by,json=askedBy,proto3" json:"asked_by,omitempty"`
+	Task        string         `protobuf:"bytes,8,opt,name=task,proto3" json:"task,omitempty"`
+	State       FollowUp_State `protobuf:"varint,9,opt,name=state,proto3,enum=faros.v1.FollowUp_State" json:"state,omitempty"`
+	StateDetail string         `protobuf:"bytes,10,opt,name=state_detail,json=stateDetail,proto3" json:"state_detail,omitempty"`
+	// The follow-up run that recorded it, and the run that does it.
+	AskedRunId string `protobuf:"bytes,11,opt,name=asked_run_id,json=askedRunId,proto3" json:"asked_run_id,omitempty"`
+	RunId      string `protobuf:"bytes,12,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	// The pull request the run opened, once it has.
+	OwnedPullRequestId string                 `protobuf:"bytes,13,opt,name=owned_pull_request_id,json=ownedPullRequestId,proto3" json:"owned_pull_request_id,omitempty"`
+	CreatedAt          *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt          *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *FollowUp) Reset() {
+	*x = FollowUp{}
+	mi := &file_faros_v1_run_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FollowUp) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FollowUp) ProtoMessage() {}
+
+func (x *FollowUp) ProtoReflect() protoreflect.Message {
+	mi := &file_faros_v1_run_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FollowUp.ProtoReflect.Descriptor instead.
+func (*FollowUp) Descriptor() ([]byte, []int) {
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *FollowUp) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *FollowUp) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *FollowUp) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *FollowUp) GetPullRequestNumber() int32 {
+	if x != nil {
+		return x.PullRequestNumber
+	}
+	return 0
+}
+
+func (x *FollowUp) GetPullRequestTitle() string {
+	if x != nil {
+		return x.PullRequestTitle
+	}
+	return ""
+}
+
+func (x *FollowUp) GetPullRequestUrl() string {
+	if x != nil {
+		return x.PullRequestUrl
+	}
+	return ""
+}
+
+func (x *FollowUp) GetAskedBy() string {
+	if x != nil {
+		return x.AskedBy
+	}
+	return ""
+}
+
+func (x *FollowUp) GetTask() string {
+	if x != nil {
+		return x.Task
+	}
+	return ""
+}
+
+func (x *FollowUp) GetState() FollowUp_State {
+	if x != nil {
+		return x.State
+	}
+	return FollowUp_STATE_UNSPECIFIED
+}
+
+func (x *FollowUp) GetStateDetail() string {
+	if x != nil {
+		return x.StateDetail
+	}
+	return ""
+}
+
+func (x *FollowUp) GetAskedRunId() string {
+	if x != nil {
+		return x.AskedRunId
+	}
+	return ""
+}
+
+func (x *FollowUp) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *FollowUp) GetOwnedPullRequestId() string {
+	if x != nil {
+		return x.OwnedPullRequestId
+	}
+	return ""
+}
+
+func (x *FollowUp) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *FollowUp) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+type ListFollowUpsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Org           string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListFollowUpsRequest) Reset() {
+	*x = ListFollowUpsRequest{}
+	mi := &file_faros_v1_run_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListFollowUpsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListFollowUpsRequest) ProtoMessage() {}
+
+func (x *ListFollowUpsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_faros_v1_run_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListFollowUpsRequest.ProtoReflect.Descriptor instead.
+func (*ListFollowUpsRequest) Descriptor() ([]byte, []int) {
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ListFollowUpsRequest) GetOrg() string {
+	if x != nil {
+		return x.Org
+	}
+	return ""
+}
+
+type ListFollowUpsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	FollowUps     []*FollowUp            `protobuf:"bytes,1,rep,name=follow_ups,json=followUps,proto3" json:"follow_ups,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListFollowUpsResponse) Reset() {
+	*x = ListFollowUpsResponse{}
+	mi := &file_faros_v1_run_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListFollowUpsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListFollowUpsResponse) ProtoMessage() {}
+
+func (x *ListFollowUpsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_faros_v1_run_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListFollowUpsResponse.ProtoReflect.Descriptor instead.
+func (*ListFollowUpsResponse) Descriptor() ([]byte, []int) {
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ListFollowUpsResponse) GetFollowUps() []*FollowUp {
+	if x != nil {
+		return x.FollowUps
+	}
+	return nil
+}
+
+type CreateFollowUpRequest struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Org          string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
+	RepositoryId string                 `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// The pull request whose merge the follow-up waits for. One that is
+	// already merged is taken up at once.
+	PullRequestNumber int32 `protobuf:"varint,3,opt,name=pull_request_number,json=pullRequestNumber,proto3" json:"pull_request_number,omitempty"`
+	// What is to be done, for the reviewer to read when the merge happens.
+	Task          string `protobuf:"bytes,4,opt,name=task,proto3" json:"task,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateFollowUpRequest) Reset() {
+	*x = CreateFollowUpRequest{}
+	mi := &file_faros_v1_run_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateFollowUpRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateFollowUpRequest) ProtoMessage() {}
+
+func (x *CreateFollowUpRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_faros_v1_run_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateFollowUpRequest.ProtoReflect.Descriptor instead.
+func (*CreateFollowUpRequest) Descriptor() ([]byte, []int) {
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *CreateFollowUpRequest) GetOrg() string {
+	if x != nil {
+		return x.Org
+	}
+	return ""
+}
+
+func (x *CreateFollowUpRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *CreateFollowUpRequest) GetPullRequestNumber() int32 {
+	if x != nil {
+		return x.PullRequestNumber
+	}
+	return 0
+}
+
+func (x *CreateFollowUpRequest) GetTask() string {
+	if x != nil {
+		return x.Task
+	}
+	return ""
+}
+
+type DropFollowUpRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Org           string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
+	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DropFollowUpRequest) Reset() {
+	*x = DropFollowUpRequest{}
+	mi := &file_faros_v1_run_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DropFollowUpRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DropFollowUpRequest) ProtoMessage() {}
+
+func (x *DropFollowUpRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_faros_v1_run_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DropFollowUpRequest.ProtoReflect.Descriptor instead.
+func (*DropFollowUpRequest) Descriptor() ([]byte, []int) {
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *DropFollowUpRequest) GetOrg() string {
+	if x != nil {
+		return x.Org
+	}
+	return ""
+}
+
+func (x *DropFollowUpRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type DropFollowUpResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DropFollowUpResponse) Reset() {
+	*x = DropFollowUpResponse{}
+	mi := &file_faros_v1_run_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DropFollowUpResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DropFollowUpResponse) ProtoMessage() {}
+
+func (x *DropFollowUpResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_faros_v1_run_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DropFollowUpResponse.ProtoReflect.Descriptor instead.
+func (*DropFollowUpResponse) Descriptor() ([]byte, []int) {
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{10}
+}
+
 type Run struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	Id           string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -702,7 +1180,7 @@ type Run struct {
 
 func (x *Run) Reset() {
 	*x = Run{}
-	mi := &file_faros_v1_run_proto_msgTypes[5]
+	mi := &file_faros_v1_run_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -714,7 +1192,7 @@ func (x *Run) String() string {
 func (*Run) ProtoMessage() {}
 
 func (x *Run) ProtoReflect() protoreflect.Message {
-	mi := &file_faros_v1_run_proto_msgTypes[5]
+	mi := &file_faros_v1_run_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -727,7 +1205,7 @@ func (x *Run) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Run.ProtoReflect.Descriptor instead.
 func (*Run) Descriptor() ([]byte, []int) {
-	return file_faros_v1_run_proto_rawDescGZIP(), []int{5}
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Run) GetId() string {
@@ -967,7 +1445,7 @@ type DigestMessage struct {
 
 func (x *DigestMessage) Reset() {
 	*x = DigestMessage{}
-	mi := &file_faros_v1_run_proto_msgTypes[6]
+	mi := &file_faros_v1_run_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -979,7 +1457,7 @@ func (x *DigestMessage) String() string {
 func (*DigestMessage) ProtoMessage() {}
 
 func (x *DigestMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_faros_v1_run_proto_msgTypes[6]
+	mi := &file_faros_v1_run_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -992,7 +1470,7 @@ func (x *DigestMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DigestMessage.ProtoReflect.Descriptor instead.
 func (*DigestMessage) Descriptor() ([]byte, []int) {
-	return file_faros_v1_run_proto_rawDescGZIP(), []int{6}
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *DigestMessage) GetLines() []*DigestMessageLine {
@@ -1032,7 +1510,7 @@ type DigestMessageLine struct {
 
 func (x *DigestMessageLine) Reset() {
 	*x = DigestMessageLine{}
-	mi := &file_faros_v1_run_proto_msgTypes[7]
+	mi := &file_faros_v1_run_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1044,7 +1522,7 @@ func (x *DigestMessageLine) String() string {
 func (*DigestMessageLine) ProtoMessage() {}
 
 func (x *DigestMessageLine) ProtoReflect() protoreflect.Message {
-	mi := &file_faros_v1_run_proto_msgTypes[7]
+	mi := &file_faros_v1_run_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1057,7 +1535,7 @@ func (x *DigestMessageLine) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DigestMessageLine.ProtoReflect.Descriptor instead.
 func (*DigestMessageLine) Descriptor() ([]byte, []int) {
-	return file_faros_v1_run_proto_rawDescGZIP(), []int{7}
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *DigestMessageLine) GetKey() string {
@@ -1141,7 +1619,7 @@ type RunFinding struct {
 
 func (x *RunFinding) Reset() {
 	*x = RunFinding{}
-	mi := &file_faros_v1_run_proto_msgTypes[8]
+	mi := &file_faros_v1_run_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1153,7 +1631,7 @@ func (x *RunFinding) String() string {
 func (*RunFinding) ProtoMessage() {}
 
 func (x *RunFinding) ProtoReflect() protoreflect.Message {
-	mi := &file_faros_v1_run_proto_msgTypes[8]
+	mi := &file_faros_v1_run_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1166,7 +1644,7 @@ func (x *RunFinding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunFinding.ProtoReflect.Descriptor instead.
 func (*RunFinding) Descriptor() ([]byte, []int) {
-	return file_faros_v1_run_proto_rawDescGZIP(), []int{8}
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *RunFinding) GetPath() string {
@@ -1231,7 +1709,7 @@ type RunLogEntry struct {
 
 func (x *RunLogEntry) Reset() {
 	*x = RunLogEntry{}
-	mi := &file_faros_v1_run_proto_msgTypes[9]
+	mi := &file_faros_v1_run_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1243,7 +1721,7 @@ func (x *RunLogEntry) String() string {
 func (*RunLogEntry) ProtoMessage() {}
 
 func (x *RunLogEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_faros_v1_run_proto_msgTypes[9]
+	mi := &file_faros_v1_run_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1256,7 +1734,7 @@ func (x *RunLogEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunLogEntry.ProtoReflect.Descriptor instead.
 func (*RunLogEntry) Descriptor() ([]byte, []int) {
-	return file_faros_v1_run_proto_rawDescGZIP(), []int{9}
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *RunLogEntry) GetSeq() int64 {
@@ -1302,7 +1780,7 @@ type ListRunsRequest struct {
 
 func (x *ListRunsRequest) Reset() {
 	*x = ListRunsRequest{}
-	mi := &file_faros_v1_run_proto_msgTypes[10]
+	mi := &file_faros_v1_run_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1314,7 +1792,7 @@ func (x *ListRunsRequest) String() string {
 func (*ListRunsRequest) ProtoMessage() {}
 
 func (x *ListRunsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_faros_v1_run_proto_msgTypes[10]
+	mi := &file_faros_v1_run_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1327,7 +1805,7 @@ func (x *ListRunsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunsRequest.ProtoReflect.Descriptor instead.
 func (*ListRunsRequest) Descriptor() ([]byte, []int) {
-	return file_faros_v1_run_proto_rawDescGZIP(), []int{10}
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ListRunsRequest) GetOrg() string {
@@ -1367,7 +1845,7 @@ type ListRunsResponse struct {
 
 func (x *ListRunsResponse) Reset() {
 	*x = ListRunsResponse{}
-	mi := &file_faros_v1_run_proto_msgTypes[11]
+	mi := &file_faros_v1_run_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1379,7 +1857,7 @@ func (x *ListRunsResponse) String() string {
 func (*ListRunsResponse) ProtoMessage() {}
 
 func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_faros_v1_run_proto_msgTypes[11]
+	mi := &file_faros_v1_run_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1392,7 +1870,7 @@ func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunsResponse.ProtoReflect.Descriptor instead.
 func (*ListRunsResponse) Descriptor() ([]byte, []int) {
-	return file_faros_v1_run_proto_rawDescGZIP(), []int{11}
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ListRunsResponse) GetRuns() []*Run {
@@ -1412,7 +1890,7 @@ type GetRunRequest struct {
 
 func (x *GetRunRequest) Reset() {
 	*x = GetRunRequest{}
-	mi := &file_faros_v1_run_proto_msgTypes[12]
+	mi := &file_faros_v1_run_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1424,7 +1902,7 @@ func (x *GetRunRequest) String() string {
 func (*GetRunRequest) ProtoMessage() {}
 
 func (x *GetRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_faros_v1_run_proto_msgTypes[12]
+	mi := &file_faros_v1_run_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1437,7 +1915,7 @@ func (x *GetRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRunRequest.ProtoReflect.Descriptor instead.
 func (*GetRunRequest) Descriptor() ([]byte, []int) {
-	return file_faros_v1_run_proto_rawDescGZIP(), []int{12}
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *GetRunRequest) GetOrg() string {
@@ -1466,7 +1944,7 @@ type ListRunLogRequest struct {
 
 func (x *ListRunLogRequest) Reset() {
 	*x = ListRunLogRequest{}
-	mi := &file_faros_v1_run_proto_msgTypes[13]
+	mi := &file_faros_v1_run_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1478,7 +1956,7 @@ func (x *ListRunLogRequest) String() string {
 func (*ListRunLogRequest) ProtoMessage() {}
 
 func (x *ListRunLogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_faros_v1_run_proto_msgTypes[13]
+	mi := &file_faros_v1_run_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1491,7 +1969,7 @@ func (x *ListRunLogRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunLogRequest.ProtoReflect.Descriptor instead.
 func (*ListRunLogRequest) Descriptor() ([]byte, []int) {
-	return file_faros_v1_run_proto_rawDescGZIP(), []int{13}
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ListRunLogRequest) GetOrg() string {
@@ -1524,7 +2002,7 @@ type ListRunLogResponse struct {
 
 func (x *ListRunLogResponse) Reset() {
 	*x = ListRunLogResponse{}
-	mi := &file_faros_v1_run_proto_msgTypes[14]
+	mi := &file_faros_v1_run_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1536,7 +2014,7 @@ func (x *ListRunLogResponse) String() string {
 func (*ListRunLogResponse) ProtoMessage() {}
 
 func (x *ListRunLogResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_faros_v1_run_proto_msgTypes[14]
+	mi := &file_faros_v1_run_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1549,7 +2027,7 @@ func (x *ListRunLogResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunLogResponse.ProtoReflect.Descriptor instead.
 func (*ListRunLogResponse) Descriptor() ([]byte, []int) {
-	return file_faros_v1_run_proto_rawDescGZIP(), []int{14}
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ListRunLogResponse) GetEntries() []*RunLogEntry {
@@ -1573,7 +2051,7 @@ type CreateRunRequest struct {
 
 func (x *CreateRunRequest) Reset() {
 	*x = CreateRunRequest{}
-	mi := &file_faros_v1_run_proto_msgTypes[15]
+	mi := &file_faros_v1_run_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1585,7 +2063,7 @@ func (x *CreateRunRequest) String() string {
 func (*CreateRunRequest) ProtoMessage() {}
 
 func (x *CreateRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_faros_v1_run_proto_msgTypes[15]
+	mi := &file_faros_v1_run_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1598,7 +2076,7 @@ func (x *CreateRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRunRequest.ProtoReflect.Descriptor instead.
 func (*CreateRunRequest) Descriptor() ([]byte, []int) {
-	return file_faros_v1_run_proto_rawDescGZIP(), []int{15}
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *CreateRunRequest) GetOrg() string {
@@ -1639,7 +2117,7 @@ type CancelRunRequest struct {
 
 func (x *CancelRunRequest) Reset() {
 	*x = CancelRunRequest{}
-	mi := &file_faros_v1_run_proto_msgTypes[16]
+	mi := &file_faros_v1_run_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1651,7 +2129,7 @@ func (x *CancelRunRequest) String() string {
 func (*CancelRunRequest) ProtoMessage() {}
 
 func (x *CancelRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_faros_v1_run_proto_msgTypes[16]
+	mi := &file_faros_v1_run_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1664,7 +2142,7 @@ func (x *CancelRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRunRequest.ProtoReflect.Descriptor instead.
 func (*CancelRunRequest) Descriptor() ([]byte, []int) {
-	return file_faros_v1_run_proto_rawDescGZIP(), []int{16}
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *CancelRunRequest) GetOrg() string {
@@ -1691,7 +2169,7 @@ type DeleteRunRequest struct {
 
 func (x *DeleteRunRequest) Reset() {
 	*x = DeleteRunRequest{}
-	mi := &file_faros_v1_run_proto_msgTypes[17]
+	mi := &file_faros_v1_run_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1703,7 +2181,7 @@ func (x *DeleteRunRequest) String() string {
 func (*DeleteRunRequest) ProtoMessage() {}
 
 func (x *DeleteRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_faros_v1_run_proto_msgTypes[17]
+	mi := &file_faros_v1_run_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1716,7 +2194,7 @@ func (x *DeleteRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRunRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRunRequest) Descriptor() ([]byte, []int) {
-	return file_faros_v1_run_proto_rawDescGZIP(), []int{17}
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *DeleteRunRequest) GetOrg() string {
@@ -1741,7 +2219,7 @@ type DeleteRunResponse struct {
 
 func (x *DeleteRunResponse) Reset() {
 	*x = DeleteRunResponse{}
-	mi := &file_faros_v1_run_proto_msgTypes[18]
+	mi := &file_faros_v1_run_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1753,7 +2231,7 @@ func (x *DeleteRunResponse) String() string {
 func (*DeleteRunResponse) ProtoMessage() {}
 
 func (x *DeleteRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_faros_v1_run_proto_msgTypes[18]
+	mi := &file_faros_v1_run_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1766,7 +2244,7 @@ func (x *DeleteRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRunResponse.ProtoReflect.Descriptor instead.
 func (*DeleteRunResponse) Descriptor() ([]byte, []int) {
-	return file_faros_v1_run_proto_rawDescGZIP(), []int{18}
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{24}
 }
 
 type RetryRunRequest struct {
@@ -1779,7 +2257,7 @@ type RetryRunRequest struct {
 
 func (x *RetryRunRequest) Reset() {
 	*x = RetryRunRequest{}
-	mi := &file_faros_v1_run_proto_msgTypes[19]
+	mi := &file_faros_v1_run_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1791,7 +2269,7 @@ func (x *RetryRunRequest) String() string {
 func (*RetryRunRequest) ProtoMessage() {}
 
 func (x *RetryRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_faros_v1_run_proto_msgTypes[19]
+	mi := &file_faros_v1_run_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1804,7 +2282,7 @@ func (x *RetryRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryRunRequest.ProtoReflect.Descriptor instead.
 func (*RetryRunRequest) Descriptor() ([]byte, []int) {
-	return file_faros_v1_run_proto_rawDescGZIP(), []int{19}
+	return file_faros_v1_run_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *RetryRunRequest) GetOrg() string {
@@ -1864,7 +2342,51 @@ const file_faros_v1_run_proto_rawDesc = "" +
 	"\x1eReleaseOwnedPullRequestRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"!\n" +
-	"\x1fReleaseOwnedPullRequestResponse\"\x96\r\n" +
+	"\x1fReleaseOwnedPullRequestResponse\"\xc6\x05\n" +
+	"\bFollowUp\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
+	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x03 \x01(\tR\n" +
+	"repository\x12.\n" +
+	"\x13pull_request_number\x18\x04 \x01(\x05R\x11pullRequestNumber\x12,\n" +
+	"\x12pull_request_title\x18\x05 \x01(\tR\x10pullRequestTitle\x12(\n" +
+	"\x10pull_request_url\x18\x06 \x01(\tR\x0epullRequestUrl\x12\x19\n" +
+	"\basked_by\x18\a \x01(\tR\aaskedBy\x12\x12\n" +
+	"\x04task\x18\b \x01(\tR\x04task\x12.\n" +
+	"\x05state\x18\t \x01(\x0e2\x18.faros.v1.FollowUp.StateR\x05state\x12!\n" +
+	"\fstate_detail\x18\n" +
+	" \x01(\tR\vstateDetail\x12 \n" +
+	"\fasked_run_id\x18\v \x01(\tR\n" +
+	"askedRunId\x12\x15\n" +
+	"\x06run_id\x18\f \x01(\tR\x05runId\x121\n" +
+	"\x15owned_pull_request_id\x18\r \x01(\tR\x12ownedPullRequestId\x129\n" +
+	"\n" +
+	"created_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
+	"\n" +
+	"updated_at\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"y\n" +
+	"\x05State\x12\x15\n" +
+	"\x11STATE_UNSPECIFIED\x10\x00\x12\x11\n" +
+	"\rSTATE_WAITING\x10\x01\x12\x11\n" +
+	"\rSTATE_WORKING\x10\x02\x12\x0e\n" +
+	"\n" +
+	"STATE_DONE\x10\x03\x12\x10\n" +
+	"\fSTATE_FAILED\x10\x04\x12\x11\n" +
+	"\rSTATE_DROPPED\x10\x05\"(\n" +
+	"\x14ListFollowUpsRequest\x12\x10\n" +
+	"\x03org\x18\x01 \x01(\tR\x03org\"J\n" +
+	"\x15ListFollowUpsResponse\x121\n" +
+	"\n" +
+	"follow_ups\x18\x01 \x03(\v2\x12.faros.v1.FollowUpR\tfollowUps\"\x92\x01\n" +
+	"\x15CreateFollowUpRequest\x12\x10\n" +
+	"\x03org\x18\x01 \x01(\tR\x03org\x12#\n" +
+	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12.\n" +
+	"\x13pull_request_number\x18\x03 \x01(\x05R\x11pullRequestNumber\x12\x12\n" +
+	"\x04task\x18\x04 \x01(\tR\x04task\"7\n" +
+	"\x13DropFollowUpRequest\x12\x10\n" +
+	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"\x16\n" +
+	"\x14DropFollowUpResponse\"\x96\r\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1e\n" +
@@ -1994,7 +2516,8 @@ const file_faros_v1_run_proto_rawDesc = "" +
 	"\x11DeleteRunResponse\"3\n" +
 	"\x0fRetryRunRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id2\x90\b\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id2\xfe\n" +
+	"\n" +
 	"\n" +
 	"RunService\x12b\n" +
 	"\bListRuns\x12\x19.faros.v1.ListRunsRequest\x1a\x1a.faros.v1.ListRunsResponse\"\x1f\x82\xd3\xe4\x93\x02\x19\x12\x17/api/v1/orgs/{org}/runs\x12V\n" +
@@ -2006,7 +2529,10 @@ const file_faros_v1_run_proto_rawDesc = "" +
 	"\bRetryRun\x12\x19.faros.v1.RetryRunRequest\x1a\r.faros.v1.Run\"-\x82\xd3\xe4\x93\x02':\x01*\"\"/api/v1/orgs/{org}/runs/{id}:retry\x12j\n" +
 	"\tDeleteRun\x12\x1a.faros.v1.DeleteRunRequest\x1a\x1b.faros.v1.DeleteRunResponse\"$\x82\xd3\xe4\x93\x02\x1e*\x1c/api/v1/orgs/{org}/runs/{id}\x12\x92\x01\n" +
 	"\x15ListOwnedPullRequests\x12&.faros.v1.ListOwnedPullRequestsRequest\x1a'.faros.v1.ListOwnedPullRequestsResponse\"(\x82\xd3\xe4\x93\x02\"\x12 /api/v1/orgs/{org}/pull-requests\x12\xa8\x01\n" +
-	"\x17ReleaseOwnedPullRequest\x12(.faros.v1.ReleaseOwnedPullRequestRequest\x1a).faros.v1.ReleaseOwnedPullRequestResponse\"8\x82\xd3\xe4\x93\x022:\x01*\"-/api/v1/orgs/{org}/pull-requests/{id}:releaseB5Z3github.com/faros-dev/faros/api/gen/faros/v1;farosv1b\x06proto3"
+	"\x17ReleaseOwnedPullRequest\x12(.faros.v1.ReleaseOwnedPullRequestRequest\x1a).faros.v1.ReleaseOwnedPullRequestResponse\"8\x82\xd3\xe4\x93\x022:\x01*\"-/api/v1/orgs/{org}/pull-requests/{id}:release\x12w\n" +
+	"\rListFollowUps\x12\x1e.faros.v1.ListFollowUpsRequest\x1a\x1f.faros.v1.ListFollowUpsResponse\"%\x82\xd3\xe4\x93\x02\x1f\x12\x1d/api/v1/orgs/{org}/follow-ups\x12o\n" +
+	"\x0eCreateFollowUp\x12\x1f.faros.v1.CreateFollowUpRequest\x1a\x12.faros.v1.FollowUp\"(\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/v1/orgs/{org}/follow-ups\x12\x81\x01\n" +
+	"\fDropFollowUp\x12\x1d.faros.v1.DropFollowUpRequest\x1a\x1e.faros.v1.DropFollowUpResponse\"2\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/orgs/{org}/follow-ups/{id}:dropB5Z3github.com/faros-dev/faros/api/gen/faros/v1;farosv1b\x06proto3"
 
 var (
 	file_faros_v1_run_proto_rawDescOnce sync.Once
@@ -2020,77 +2546,94 @@ func file_faros_v1_run_proto_rawDescGZIP() []byte {
 	return file_faros_v1_run_proto_rawDescData
 }
 
-var file_faros_v1_run_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_faros_v1_run_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_faros_v1_run_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_faros_v1_run_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_faros_v1_run_proto_goTypes = []any{
 	(OwnedPullRequest_Phase)(0),             // 0: faros.v1.OwnedPullRequest.Phase
-	(Run_Status)(0),                         // 1: faros.v1.Run.Status
-	(Run_Trigger)(0),                        // 2: faros.v1.Run.Trigger
-	(Run_Kind)(0),                           // 3: faros.v1.Run.Kind
-	(*OwnedPullRequest)(nil),                // 4: faros.v1.OwnedPullRequest
-	(*ListOwnedPullRequestsRequest)(nil),    // 5: faros.v1.ListOwnedPullRequestsRequest
-	(*ListOwnedPullRequestsResponse)(nil),   // 6: faros.v1.ListOwnedPullRequestsResponse
-	(*ReleaseOwnedPullRequestRequest)(nil),  // 7: faros.v1.ReleaseOwnedPullRequestRequest
-	(*ReleaseOwnedPullRequestResponse)(nil), // 8: faros.v1.ReleaseOwnedPullRequestResponse
-	(*Run)(nil),                             // 9: faros.v1.Run
-	(*DigestMessage)(nil),                   // 10: faros.v1.DigestMessage
-	(*DigestMessageLine)(nil),               // 11: faros.v1.DigestMessageLine
-	(*RunFinding)(nil),                      // 12: faros.v1.RunFinding
-	(*RunLogEntry)(nil),                     // 13: faros.v1.RunLogEntry
-	(*ListRunsRequest)(nil),                 // 14: faros.v1.ListRunsRequest
-	(*ListRunsResponse)(nil),                // 15: faros.v1.ListRunsResponse
-	(*GetRunRequest)(nil),                   // 16: faros.v1.GetRunRequest
-	(*ListRunLogRequest)(nil),               // 17: faros.v1.ListRunLogRequest
-	(*ListRunLogResponse)(nil),              // 18: faros.v1.ListRunLogResponse
-	(*CreateRunRequest)(nil),                // 19: faros.v1.CreateRunRequest
-	(*CancelRunRequest)(nil),                // 20: faros.v1.CancelRunRequest
-	(*DeleteRunRequest)(nil),                // 21: faros.v1.DeleteRunRequest
-	(*DeleteRunResponse)(nil),               // 22: faros.v1.DeleteRunResponse
-	(*RetryRunRequest)(nil),                 // 23: faros.v1.RetryRunRequest
-	(*timestamppb.Timestamp)(nil),           // 24: google.protobuf.Timestamp
-	(Finding_Severity)(0),                   // 25: faros.v1.Finding.Severity
+	(FollowUp_State)(0),                     // 1: faros.v1.FollowUp.State
+	(Run_Status)(0),                         // 2: faros.v1.Run.Status
+	(Run_Trigger)(0),                        // 3: faros.v1.Run.Trigger
+	(Run_Kind)(0),                           // 4: faros.v1.Run.Kind
+	(*OwnedPullRequest)(nil),                // 5: faros.v1.OwnedPullRequest
+	(*ListOwnedPullRequestsRequest)(nil),    // 6: faros.v1.ListOwnedPullRequestsRequest
+	(*ListOwnedPullRequestsResponse)(nil),   // 7: faros.v1.ListOwnedPullRequestsResponse
+	(*ReleaseOwnedPullRequestRequest)(nil),  // 8: faros.v1.ReleaseOwnedPullRequestRequest
+	(*ReleaseOwnedPullRequestResponse)(nil), // 9: faros.v1.ReleaseOwnedPullRequestResponse
+	(*FollowUp)(nil),                        // 10: faros.v1.FollowUp
+	(*ListFollowUpsRequest)(nil),            // 11: faros.v1.ListFollowUpsRequest
+	(*ListFollowUpsResponse)(nil),           // 12: faros.v1.ListFollowUpsResponse
+	(*CreateFollowUpRequest)(nil),           // 13: faros.v1.CreateFollowUpRequest
+	(*DropFollowUpRequest)(nil),             // 14: faros.v1.DropFollowUpRequest
+	(*DropFollowUpResponse)(nil),            // 15: faros.v1.DropFollowUpResponse
+	(*Run)(nil),                             // 16: faros.v1.Run
+	(*DigestMessage)(nil),                   // 17: faros.v1.DigestMessage
+	(*DigestMessageLine)(nil),               // 18: faros.v1.DigestMessageLine
+	(*RunFinding)(nil),                      // 19: faros.v1.RunFinding
+	(*RunLogEntry)(nil),                     // 20: faros.v1.RunLogEntry
+	(*ListRunsRequest)(nil),                 // 21: faros.v1.ListRunsRequest
+	(*ListRunsResponse)(nil),                // 22: faros.v1.ListRunsResponse
+	(*GetRunRequest)(nil),                   // 23: faros.v1.GetRunRequest
+	(*ListRunLogRequest)(nil),               // 24: faros.v1.ListRunLogRequest
+	(*ListRunLogResponse)(nil),              // 25: faros.v1.ListRunLogResponse
+	(*CreateRunRequest)(nil),                // 26: faros.v1.CreateRunRequest
+	(*CancelRunRequest)(nil),                // 27: faros.v1.CancelRunRequest
+	(*DeleteRunRequest)(nil),                // 28: faros.v1.DeleteRunRequest
+	(*DeleteRunResponse)(nil),               // 29: faros.v1.DeleteRunResponse
+	(*RetryRunRequest)(nil),                 // 30: faros.v1.RetryRunRequest
+	(*timestamppb.Timestamp)(nil),           // 31: google.protobuf.Timestamp
+	(Finding_Severity)(0),                   // 32: faros.v1.Finding.Severity
 }
 var file_faros_v1_run_proto_depIdxs = []int32{
 	0,  // 0: faros.v1.OwnedPullRequest.phase:type_name -> faros.v1.OwnedPullRequest.Phase
-	24, // 1: faros.v1.OwnedPullRequest.created_at:type_name -> google.protobuf.Timestamp
-	24, // 2: faros.v1.OwnedPullRequest.updated_at:type_name -> google.protobuf.Timestamp
-	4,  // 3: faros.v1.ListOwnedPullRequestsResponse.pull_requests:type_name -> faros.v1.OwnedPullRequest
-	2,  // 4: faros.v1.Run.trigger:type_name -> faros.v1.Run.Trigger
-	1,  // 5: faros.v1.Run.status:type_name -> faros.v1.Run.Status
-	12, // 6: faros.v1.Run.findings:type_name -> faros.v1.RunFinding
-	24, // 7: faros.v1.Run.created_at:type_name -> google.protobuf.Timestamp
-	24, // 8: faros.v1.Run.started_at:type_name -> google.protobuf.Timestamp
-	24, // 9: faros.v1.Run.finished_at:type_name -> google.protobuf.Timestamp
-	3,  // 10: faros.v1.Run.kind:type_name -> faros.v1.Run.Kind
-	10, // 11: faros.v1.Run.digest_message:type_name -> faros.v1.DigestMessage
-	11, // 12: faros.v1.DigestMessage.lines:type_name -> faros.v1.DigestMessageLine
-	25, // 13: faros.v1.RunFinding.severity:type_name -> faros.v1.Finding.Severity
-	24, // 14: faros.v1.RunLogEntry.created_at:type_name -> google.protobuf.Timestamp
-	9,  // 15: faros.v1.ListRunsResponse.runs:type_name -> faros.v1.Run
-	13, // 16: faros.v1.ListRunLogResponse.entries:type_name -> faros.v1.RunLogEntry
-	14, // 17: faros.v1.RunService.ListRuns:input_type -> faros.v1.ListRunsRequest
-	16, // 18: faros.v1.RunService.GetRun:input_type -> faros.v1.GetRunRequest
-	17, // 19: faros.v1.RunService.ListRunLog:input_type -> faros.v1.ListRunLogRequest
-	19, // 20: faros.v1.RunService.CreateRun:input_type -> faros.v1.CreateRunRequest
-	20, // 21: faros.v1.RunService.CancelRun:input_type -> faros.v1.CancelRunRequest
-	23, // 22: faros.v1.RunService.RetryRun:input_type -> faros.v1.RetryRunRequest
-	21, // 23: faros.v1.RunService.DeleteRun:input_type -> faros.v1.DeleteRunRequest
-	5,  // 24: faros.v1.RunService.ListOwnedPullRequests:input_type -> faros.v1.ListOwnedPullRequestsRequest
-	7,  // 25: faros.v1.RunService.ReleaseOwnedPullRequest:input_type -> faros.v1.ReleaseOwnedPullRequestRequest
-	15, // 26: faros.v1.RunService.ListRuns:output_type -> faros.v1.ListRunsResponse
-	9,  // 27: faros.v1.RunService.GetRun:output_type -> faros.v1.Run
-	18, // 28: faros.v1.RunService.ListRunLog:output_type -> faros.v1.ListRunLogResponse
-	9,  // 29: faros.v1.RunService.CreateRun:output_type -> faros.v1.Run
-	9,  // 30: faros.v1.RunService.CancelRun:output_type -> faros.v1.Run
-	9,  // 31: faros.v1.RunService.RetryRun:output_type -> faros.v1.Run
-	22, // 32: faros.v1.RunService.DeleteRun:output_type -> faros.v1.DeleteRunResponse
-	6,  // 33: faros.v1.RunService.ListOwnedPullRequests:output_type -> faros.v1.ListOwnedPullRequestsResponse
-	8,  // 34: faros.v1.RunService.ReleaseOwnedPullRequest:output_type -> faros.v1.ReleaseOwnedPullRequestResponse
-	26, // [26:35] is the sub-list for method output_type
-	17, // [17:26] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	31, // 1: faros.v1.OwnedPullRequest.created_at:type_name -> google.protobuf.Timestamp
+	31, // 2: faros.v1.OwnedPullRequest.updated_at:type_name -> google.protobuf.Timestamp
+	5,  // 3: faros.v1.ListOwnedPullRequestsResponse.pull_requests:type_name -> faros.v1.OwnedPullRequest
+	1,  // 4: faros.v1.FollowUp.state:type_name -> faros.v1.FollowUp.State
+	31, // 5: faros.v1.FollowUp.created_at:type_name -> google.protobuf.Timestamp
+	31, // 6: faros.v1.FollowUp.updated_at:type_name -> google.protobuf.Timestamp
+	10, // 7: faros.v1.ListFollowUpsResponse.follow_ups:type_name -> faros.v1.FollowUp
+	3,  // 8: faros.v1.Run.trigger:type_name -> faros.v1.Run.Trigger
+	2,  // 9: faros.v1.Run.status:type_name -> faros.v1.Run.Status
+	19, // 10: faros.v1.Run.findings:type_name -> faros.v1.RunFinding
+	31, // 11: faros.v1.Run.created_at:type_name -> google.protobuf.Timestamp
+	31, // 12: faros.v1.Run.started_at:type_name -> google.protobuf.Timestamp
+	31, // 13: faros.v1.Run.finished_at:type_name -> google.protobuf.Timestamp
+	4,  // 14: faros.v1.Run.kind:type_name -> faros.v1.Run.Kind
+	17, // 15: faros.v1.Run.digest_message:type_name -> faros.v1.DigestMessage
+	18, // 16: faros.v1.DigestMessage.lines:type_name -> faros.v1.DigestMessageLine
+	32, // 17: faros.v1.RunFinding.severity:type_name -> faros.v1.Finding.Severity
+	31, // 18: faros.v1.RunLogEntry.created_at:type_name -> google.protobuf.Timestamp
+	16, // 19: faros.v1.ListRunsResponse.runs:type_name -> faros.v1.Run
+	20, // 20: faros.v1.ListRunLogResponse.entries:type_name -> faros.v1.RunLogEntry
+	21, // 21: faros.v1.RunService.ListRuns:input_type -> faros.v1.ListRunsRequest
+	23, // 22: faros.v1.RunService.GetRun:input_type -> faros.v1.GetRunRequest
+	24, // 23: faros.v1.RunService.ListRunLog:input_type -> faros.v1.ListRunLogRequest
+	26, // 24: faros.v1.RunService.CreateRun:input_type -> faros.v1.CreateRunRequest
+	27, // 25: faros.v1.RunService.CancelRun:input_type -> faros.v1.CancelRunRequest
+	30, // 26: faros.v1.RunService.RetryRun:input_type -> faros.v1.RetryRunRequest
+	28, // 27: faros.v1.RunService.DeleteRun:input_type -> faros.v1.DeleteRunRequest
+	6,  // 28: faros.v1.RunService.ListOwnedPullRequests:input_type -> faros.v1.ListOwnedPullRequestsRequest
+	8,  // 29: faros.v1.RunService.ReleaseOwnedPullRequest:input_type -> faros.v1.ReleaseOwnedPullRequestRequest
+	11, // 30: faros.v1.RunService.ListFollowUps:input_type -> faros.v1.ListFollowUpsRequest
+	13, // 31: faros.v1.RunService.CreateFollowUp:input_type -> faros.v1.CreateFollowUpRequest
+	14, // 32: faros.v1.RunService.DropFollowUp:input_type -> faros.v1.DropFollowUpRequest
+	22, // 33: faros.v1.RunService.ListRuns:output_type -> faros.v1.ListRunsResponse
+	16, // 34: faros.v1.RunService.GetRun:output_type -> faros.v1.Run
+	25, // 35: faros.v1.RunService.ListRunLog:output_type -> faros.v1.ListRunLogResponse
+	16, // 36: faros.v1.RunService.CreateRun:output_type -> faros.v1.Run
+	16, // 37: faros.v1.RunService.CancelRun:output_type -> faros.v1.Run
+	16, // 38: faros.v1.RunService.RetryRun:output_type -> faros.v1.Run
+	29, // 39: faros.v1.RunService.DeleteRun:output_type -> faros.v1.DeleteRunResponse
+	7,  // 40: faros.v1.RunService.ListOwnedPullRequests:output_type -> faros.v1.ListOwnedPullRequestsResponse
+	9,  // 41: faros.v1.RunService.ReleaseOwnedPullRequest:output_type -> faros.v1.ReleaseOwnedPullRequestResponse
+	12, // 42: faros.v1.RunService.ListFollowUps:output_type -> faros.v1.ListFollowUpsResponse
+	10, // 43: faros.v1.RunService.CreateFollowUp:output_type -> faros.v1.FollowUp
+	15, // 44: faros.v1.RunService.DropFollowUp:output_type -> faros.v1.DropFollowUpResponse
+	33, // [33:45] is the sub-list for method output_type
+	21, // [21:33] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_faros_v1_run_proto_init() }
@@ -2104,8 +2647,8 @@ func file_faros_v1_run_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_faros_v1_run_proto_rawDesc), len(file_faros_v1_run_proto_rawDesc)),
-			NumEnums:      4,
-			NumMessages:   20,
+			NumEnums:      5,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

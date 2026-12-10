@@ -56,6 +56,22 @@ service RunService {
   rpc ReleaseOwnedPullRequest(ReleaseOwnedPullRequestRequest) returns (ReleaseOwnedPullRequestResponse) {
     option (google.api.http) = {post: "/api/v1/orgs/{org}/pull-requests/{id}:release" body: "*"};
   }
+  // Follow-ups the reviewer was asked to do once a pull request is merged,
+  // and that are not over: waiting for the merge, being made, or failed.
+  rpc ListFollowUps(ListFollowUpsRequest) returns (ListFollowUpsResponse) {
+    option (google.api.http) = {get: "/api/v1/orgs/{org}/follow-ups"};
+  }
+  // Records a follow-up by hand: what the reviewer is to do once a pull
+  // request is merged, in the words of whoever adds it. The reviewer answers
+  // on the pull request's conversation when it has done it. Admins only.
+  rpc CreateFollowUp(CreateFollowUpRequest) returns (FollowUp) {
+    option (google.api.http) = {post: "/api/v1/orgs/{org}/follow-ups" body: "*"};
+  }
+  // Tells the reviewer not to do a follow-up. A run already making the
+  // change is stopped. Admins only.
+  rpc DropFollowUp(DropFollowUpRequest) returns (DropFollowUpResponse) {
+    option (google.api.http) = {post: "/api/v1/orgs/{org}/follow-ups/{id}:drop" body: "*"};
+  }
 }
 
 // A pull request the reviewer opened because someone asked it to. The
@@ -111,6 +127,69 @@ message ReleaseOwnedPullRequestRequest {
   string id = 2;
 }
 message ReleaseOwnedPullRequestResponse {}
+
+// Something the reviewer was asked to do once a pull request is merged
+// ("once this merges, open a follow-up PR that ..."). When the merge happens
+// the reviewer makes the change on the base branch and opens a pull request
+// from it, which becomes an OwnedPullRequest.
+message FollowUp {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    // The pull request it was asked on is not merged yet.
+    STATE_WAITING = 1;
+    // The pull request is merged and a run is making the change.
+    STATE_WORKING = 2;
+    // A pull request was opened (owned_pull_request_id), or the run found
+    // nothing left to do; state_detail says which.
+    STATE_DONE = 3;
+    // The run did not finish. state_detail says why; retrying the run takes
+    // the follow-up up again.
+    STATE_FAILED = 4;
+    // The pull request was closed without being merged, or a person dropped
+    // it.
+    STATE_DROPPED = 5;
+  }
+  string id = 1;
+  string repository_id = 2;
+  // owner/name
+  string repository = 3;
+  // The pull request it was asked on, whose merge it waits for.
+  int32 pull_request_number = 4;
+  string pull_request_title = 5;
+  string pull_request_url = 6;
+  // Who asked, and what is to be done, in the reviewer's words.
+  string asked_by = 7;
+  string task = 8;
+  State state = 9;
+  string state_detail = 10;
+  // The follow-up run that recorded it, and the run that does it.
+  string asked_run_id = 11;
+  string run_id = 12;
+  // The pull request the run opened, once it has.
+  string owned_pull_request_id = 13;
+  google.protobuf.Timestamp created_at = 14;
+  google.protobuf.Timestamp updated_at = 15;
+}
+message ListFollowUpsRequest {
+  string org = 1;
+}
+message ListFollowUpsResponse {
+  repeated FollowUp follow_ups = 1;
+}
+message CreateFollowUpRequest {
+  string org = 1;
+  string repository_id = 2;
+  // The pull request whose merge the follow-up waits for. One that is
+  // already merged is taken up at once.
+  int32 pull_request_number = 3;
+  // What is to be done, for the reviewer to read when the merge happens.
+  string task = 4;
+}
+message DropFollowUpRequest {
+  string org = 1;
+  string id = 2;
+}
+message DropFollowUpResponse {}
 
 message Run {
   enum Status {

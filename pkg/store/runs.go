@@ -79,6 +79,9 @@ type Run struct {
 	// OwnedPRID is the pull request of the reviewer's own that the run
 	// opened or worked on, if any.
 	OwnedPRID *string
+	// FollowUpID is the follow-up the run does, once the pull request it
+	// waited for is merged, if it is such a run.
+	FollowUpID *string
 	// AskedBy is who asked for the run in a comment, as "@login".
 	AskedBy string
 	OrgID   string
@@ -151,7 +154,7 @@ const runCols = `u.id, u.org_id, coalesce(u.repository_id::text, ''), coalesce(p
 	u.created_at, u.started_at, u.finished_at, u.kind, u.thread_comment_id, u.reply_comment_id,
 	u.conversation, u.owned_pr_id, u.asked_by, u.picked_runner_ids::text[], u.picked_runner_names,
 	u.model_credential_source, u.digest_id, coalesce(d.name, ''), u.digest_events, u.digest_cursor, u.digest_memory,
-	u.digest_message`
+	u.digest_message, u.follow_up_id`
 
 const runFrom = ` FROM runs u LEFT JOIN repositories p ON p.id=u.repository_id LEFT JOIN digests d ON d.id=u.digest_id `
 
@@ -165,7 +168,7 @@ func scanRun(row pgx.Row) (*Run, error) {
 		&r.StartedAt, &r.FinishedAt, &r.Kind, &r.ThreadCommentID, &r.ReplyCommentID,
 		&r.Conversation, &r.OwnedPRID, &r.AskedBy, &r.PickedRunnerIDs, &r.PickedRunnerNames,
 		&r.ModelCredentialSource, &r.DigestID, &r.DigestName, &r.DigestEvents, &r.DigestCursor, &r.DigestMemory,
-		&r.DigestMessage); err != nil {
+		&r.DigestMessage, &r.FollowUpID); err != nil {
 		return nil, mapErr(err)
 	}
 	return &r, nil
@@ -187,8 +190,11 @@ type NewRun struct {
 	ReplyCommentID  int64
 	Conversation    bool
 	OwnedPRID       *string
-	AskedBy         string
-	OrgID           string
+	// FollowUpID marks a run that does a follow-up after a merge; see Run.
+	// Such a run neither replaces nor is replaced by another.
+	FollowUpID *string
+	AskedBy    string
+	OrgID      string
 	// RepositoryID is empty for a KindDigest run, which names a digest
 	// instead; see Run.
 	RepositoryID string
@@ -232,7 +238,9 @@ type NewRun struct {
 //
 // Follow-ups are kept apart from reviews: neither retires the other. A
 // follow-up retires only an earlier one in the same thread, which it covers,
-// since it is given the whole thread.
+// since it is given the whole thread. A run that does a follow-up after a
+// merge (FollowUpID) is a thread of its own: it retires nothing and nothing
+// retires it.
 func (s *Store) QueueRun(ctx context.Context, n NewRun) (run *Run, created bool, superseded []*Run, err error) {
 	if n.Kind == "" {
 		n.Kind = KindReview
@@ -257,13 +265,16 @@ func (s *Store) QueueRun(ctx context.Context, n NewRun) (run *Run, created bool,
 		}
 		var active []*Run
 		var err error
-		if n.DigestID != nil {
+		switch {
+		case n.DigestID != nil:
 			active, err = collectRuns(tx.Query(ctx, `SELECT `+runCols+runFrom+
 				`WHERE u.digest_id=$1 AND u.status IN ('queued','running') ORDER BY u.created_at`, *n.DigestID))
-		} else {
+		case n.FollowUpID != nil:
+			// Nothing to retire: see above.
+		default:
 			active, err = collectRuns(tx.Query(ctx, `SELECT `+runCols+runFrom+
 				`WHERE u.repository_id=$1 AND u.pr_number=$2 AND u.kind=$3 AND u.thread_comment_id=$4
-					AND u.status IN ('queued','running') ORDER BY u.created_at`,
+					AND u.follow_up_id IS NULL AND u.status IN ('queued','running') ORDER BY u.created_at`,
 				n.RepositoryID, n.PRNumber, n.Kind, n.ThreadCommentID))
 		}
 		if err != nil {
@@ -290,15 +301,15 @@ func (s *Store) QueueRun(ctx context.Context, n NewRun) (run *Run, created bool,
 				trigger, harness, prompt, status_detail, rule_name, prompt_name, prompt_version, skill_names,
 				runner_labels, skills, model_credential_id, model_credential_name, kind, thread_comment_id,
 				reply_comment_id, conversation, owned_pr_id, asked_by, picked_runner_ids, picked_runner_names,
-				model_credential_source, digest_id, digest_events, digest_cursor, digest_memory)
+				model_credential_source, digest_id, digest_events, digest_cursor, digest_memory, follow_up_id)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'waiting for a runner',$13,$14,$15,$16,$17,$18,$19,$20,
-				$21,$22,$23,$24,$25,$26,$27::uuid[],$28,$29,$30,$31,$32,$33) RETURNING id`,
+				$21,$22,$23,$24,$25,$26,$27::uuid[],$28,$29,$30,$31,$32,$33,$34) RETURNING id`,
 			n.OrgID, nullableID(n.RepositoryID), n.PRNumber, n.PRTitle, n.PRURL, n.HeadSHA, n.BaseSHA, n.HeadRef, n.BaseRef,
 			n.Trigger, n.Harness, n.Prompt, n.RuleName, n.PromptName, n.PromptVersion, skillNames(n.Skills),
 			nonNil(n.RunnerLabels), nonNilSkills(n.Skills), n.ModelCredentialID, n.ModelCredentialName,
 			n.Kind, n.ThreadCommentID, n.ReplyCommentID, n.Conversation, n.OwnedPRID, n.AskedBy,
 			nonNil(n.PickedRunnerIDs), nonNil(n.PickedRunnerNames), n.ModelCredentialSource, n.DigestID,
-			n.DigestEvents, n.DigestCursor, n.DigestMemory).Scan(&id); err != nil {
+			n.DigestEvents, n.DigestCursor, n.DigestMemory, n.FollowUpID).Scan(&id); err != nil {
 			return mapErr(err)
 		}
 		created = true

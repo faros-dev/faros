@@ -1422,6 +1422,119 @@
         ]
       }
     },
+    "/api/v1/orgs/{org}/follow-ups": {
+      "get": {
+        "summary": "Follow-ups the reviewer was asked to do once a pull request is merged,\nand that are not over: waiting for the merge, being made, or failed.",
+        "operationId": "RunService_ListFollowUps",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListFollowUpsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "RunService"
+        ]
+      },
+      "post": {
+        "summary": "Records a follow-up by hand: what the reviewer is to do once a pull\nrequest is merged, in the words of whoever adds it. The reviewer answers\non the pull request's conversation when it has done it. Admins only.",
+        "operationId": "RunService_CreateFollowUp",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1FollowUp"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/RunServiceCreateFollowUpBody"
+            }
+          }
+        ],
+        "tags": [
+          "RunService"
+        ]
+      }
+    },
+    "/api/v1/orgs/{org}/follow-ups/{id}:drop": {
+      "post": {
+        "summary": "Tells the reviewer not to do a follow-up. A run already making the\nchange is stopped. Admins only.",
+        "operationId": "RunService_DropFollowUp",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1DropFollowUpResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/RunServiceDropFollowUpBody"
+            }
+          }
+        ],
+        "tags": [
+          "RunService"
+        ]
+      }
+    },
     "/api/v1/orgs/{org}/members": {
       "get": {
         "operationId": "OrgService_ListMembers",
@@ -3252,6 +3365,19 @@
       ],
       "default": "SEVERITY_UNSPECIFIED"
     },
+    "FollowUpState": {
+      "type": "string",
+      "enum": [
+        "STATE_UNSPECIFIED",
+        "STATE_WAITING",
+        "STATE_WORKING",
+        "STATE_DONE",
+        "STATE_FAILED",
+        "STATE_DROPPED"
+      ],
+      "default": "STATE_UNSPECIFIED",
+      "description": " - STATE_WAITING: The pull request it was asked on is not merged yet.\n - STATE_WORKING: The pull request is merged and a run is making the change.\n - STATE_DONE: A pull request was opened (owned_pull_request_id), or the run found\nnothing left to do; state_detail says which.\n - STATE_FAILED: The run did not finish. state_detail says why; retrying the run takes\nthe follow-up up again.\n - STATE_DROPPED: The pull request was closed without being merged, or a person dropped\nit."
+    },
     "HarnessProviderServiceCreateModelCredentialBody": {
       "type": "object",
       "properties": {
@@ -3421,6 +3547,23 @@
     "RunServiceCancelRunBody": {
       "type": "object"
     },
+    "RunServiceCreateFollowUpBody": {
+      "type": "object",
+      "properties": {
+        "repositoryId": {
+          "type": "string"
+        },
+        "pullRequestNumber": {
+          "type": "integer",
+          "format": "int32",
+          "description": "The pull request whose merge the follow-up waits for. One that is\nalready merged is taken up at once."
+        },
+        "task": {
+          "type": "string",
+          "description": "What is to be done, for the reviewer to read when the merge happens."
+        }
+      }
+    },
     "RunServiceCreateRunBody": {
       "type": "object",
       "properties": {
@@ -3439,6 +3582,9 @@
           "description": "Runners that may take the run. Empty means any runner. The labels of the\nrule that matches the pull request still apply."
         }
       }
+    },
+    "RunServiceDropFollowUpBody": {
+      "type": "object"
     },
     "RunServiceReleaseOwnedPullRequestBody": {
       "type": "object"
@@ -4331,6 +4477,9 @@
       },
       "description": "Everything a person sets on a digest."
     },
+    "v1DropFollowUpResponse": {
+      "type": "object"
+    },
     "v1EventCheck": {
       "type": "object",
       "properties": {
@@ -4345,6 +4494,65 @@
           "description": "What stops working without it."
         }
       }
+    },
+    "v1FollowUp": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "repositoryId": {
+          "type": "string"
+        },
+        "repository": {
+          "type": "string",
+          "title": "owner/name"
+        },
+        "pullRequestNumber": {
+          "type": "integer",
+          "format": "int32",
+          "description": "The pull request it was asked on, whose merge it waits for."
+        },
+        "pullRequestTitle": {
+          "type": "string"
+        },
+        "pullRequestUrl": {
+          "type": "string"
+        },
+        "askedBy": {
+          "type": "string",
+          "description": "Who asked, and what is to be done, in the reviewer's words."
+        },
+        "task": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/definitions/FollowUpState"
+        },
+        "stateDetail": {
+          "type": "string"
+        },
+        "askedRunId": {
+          "type": "string",
+          "description": "The follow-up run that recorded it, and the run that does it."
+        },
+        "runId": {
+          "type": "string"
+        },
+        "ownedPullRequestId": {
+          "type": "string",
+          "description": "The pull request the run opened, once it has."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "description": "Something the reviewer was asked to do once a pull request is merged\n(\"once this merges, open a follow-up PR that ...\"). When the merge happens\nthe reviewer makes the change on the base branch and opens a pull request\nfrom it, which becomes an OwnedPullRequest."
     },
     "v1GitHubApp": {
       "type": "object",
@@ -4663,6 +4871,18 @@
           "items": {
             "type": "object",
             "$ref": "#/definitions/v1Digest"
+          }
+        }
+      }
+    },
+    "v1ListFollowUpsResponse": {
+      "type": "object",
+      "properties": {
+        "followUps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1FollowUp"
           }
         }
       }

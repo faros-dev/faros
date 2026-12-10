@@ -28,6 +28,9 @@ const (
 	RunService_DeleteRun_FullMethodName               = "/faros.v1.RunService/DeleteRun"
 	RunService_ListOwnedPullRequests_FullMethodName   = "/faros.v1.RunService/ListOwnedPullRequests"
 	RunService_ReleaseOwnedPullRequest_FullMethodName = "/faros.v1.RunService/ReleaseOwnedPullRequest"
+	RunService_ListFollowUps_FullMethodName           = "/faros.v1.RunService/ListFollowUps"
+	RunService_CreateFollowUp_FullMethodName          = "/faros.v1.RunService/CreateFollowUp"
+	RunService_DropFollowUp_FullMethodName            = "/faros.v1.RunService/DropFollowUp"
 )
 
 // RunServiceClient is the client API for RunService service.
@@ -64,6 +67,16 @@ type RunServiceClient interface {
 	// Stops looking after a pull request. It stays open at the code provider;
 	// the reviewer no longer pushes to it. Admins only.
 	ReleaseOwnedPullRequest(ctx context.Context, in *ReleaseOwnedPullRequestRequest, opts ...grpc.CallOption) (*ReleaseOwnedPullRequestResponse, error)
+	// Follow-ups the reviewer was asked to do once a pull request is merged,
+	// and that are not over: waiting for the merge, being made, or failed.
+	ListFollowUps(ctx context.Context, in *ListFollowUpsRequest, opts ...grpc.CallOption) (*ListFollowUpsResponse, error)
+	// Records a follow-up by hand: what the reviewer is to do once a pull
+	// request is merged, in the words of whoever adds it. The reviewer answers
+	// on the pull request's conversation when it has done it. Admins only.
+	CreateFollowUp(ctx context.Context, in *CreateFollowUpRequest, opts ...grpc.CallOption) (*FollowUp, error)
+	// Tells the reviewer not to do a follow-up. A run already making the
+	// change is stopped. Admins only.
+	DropFollowUp(ctx context.Context, in *DropFollowUpRequest, opts ...grpc.CallOption) (*DropFollowUpResponse, error)
 }
 
 type runServiceClient struct {
@@ -164,6 +177,36 @@ func (c *runServiceClient) ReleaseOwnedPullRequest(ctx context.Context, in *Rele
 	return out, nil
 }
 
+func (c *runServiceClient) ListFollowUps(ctx context.Context, in *ListFollowUpsRequest, opts ...grpc.CallOption) (*ListFollowUpsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListFollowUpsResponse)
+	err := c.cc.Invoke(ctx, RunService_ListFollowUps_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *runServiceClient) CreateFollowUp(ctx context.Context, in *CreateFollowUpRequest, opts ...grpc.CallOption) (*FollowUp, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FollowUp)
+	err := c.cc.Invoke(ctx, RunService_CreateFollowUp_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *runServiceClient) DropFollowUp(ctx context.Context, in *DropFollowUpRequest, opts ...grpc.CallOption) (*DropFollowUpResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DropFollowUpResponse)
+	err := c.cc.Invoke(ctx, RunService_DropFollowUp_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // RunServiceServer is the server API for RunService service.
 // All implementations must embed UnimplementedRunServiceServer
 // for forward compatibility.
@@ -198,6 +241,16 @@ type RunServiceServer interface {
 	// Stops looking after a pull request. It stays open at the code provider;
 	// the reviewer no longer pushes to it. Admins only.
 	ReleaseOwnedPullRequest(context.Context, *ReleaseOwnedPullRequestRequest) (*ReleaseOwnedPullRequestResponse, error)
+	// Follow-ups the reviewer was asked to do once a pull request is merged,
+	// and that are not over: waiting for the merge, being made, or failed.
+	ListFollowUps(context.Context, *ListFollowUpsRequest) (*ListFollowUpsResponse, error)
+	// Records a follow-up by hand: what the reviewer is to do once a pull
+	// request is merged, in the words of whoever adds it. The reviewer answers
+	// on the pull request's conversation when it has done it. Admins only.
+	CreateFollowUp(context.Context, *CreateFollowUpRequest) (*FollowUp, error)
+	// Tells the reviewer not to do a follow-up. A run already making the
+	// change is stopped. Admins only.
+	DropFollowUp(context.Context, *DropFollowUpRequest) (*DropFollowUpResponse, error)
 	mustEmbedUnimplementedRunServiceServer()
 }
 
@@ -234,6 +287,15 @@ func (UnimplementedRunServiceServer) ListOwnedPullRequests(context.Context, *Lis
 }
 func (UnimplementedRunServiceServer) ReleaseOwnedPullRequest(context.Context, *ReleaseOwnedPullRequestRequest) (*ReleaseOwnedPullRequestResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReleaseOwnedPullRequest not implemented")
+}
+func (UnimplementedRunServiceServer) ListFollowUps(context.Context, *ListFollowUpsRequest) (*ListFollowUpsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListFollowUps not implemented")
+}
+func (UnimplementedRunServiceServer) CreateFollowUp(context.Context, *CreateFollowUpRequest) (*FollowUp, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateFollowUp not implemented")
+}
+func (UnimplementedRunServiceServer) DropFollowUp(context.Context, *DropFollowUpRequest) (*DropFollowUpResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DropFollowUp not implemented")
 }
 func (UnimplementedRunServiceServer) mustEmbedUnimplementedRunServiceServer() {}
 func (UnimplementedRunServiceServer) testEmbeddedByValue()                    {}
@@ -418,6 +480,60 @@ func _RunService_ReleaseOwnedPullRequest_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _RunService_ListFollowUps_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListFollowUpsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RunServiceServer).ListFollowUps(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RunService_ListFollowUps_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RunServiceServer).ListFollowUps(ctx, req.(*ListFollowUpsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _RunService_CreateFollowUp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateFollowUpRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RunServiceServer).CreateFollowUp(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RunService_CreateFollowUp_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RunServiceServer).CreateFollowUp(ctx, req.(*CreateFollowUpRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _RunService_DropFollowUp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DropFollowUpRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RunServiceServer).DropFollowUp(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RunService_DropFollowUp_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RunServiceServer).DropFollowUp(ctx, req.(*DropFollowUpRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // RunService_ServiceDesc is the grpc.ServiceDesc for RunService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -460,6 +576,18 @@ var RunService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReleaseOwnedPullRequest",
 			Handler:    _RunService_ReleaseOwnedPullRequest_Handler,
+		},
+		{
+			MethodName: "ListFollowUps",
+			Handler:    _RunService_ListFollowUps_Handler,
+		},
+		{
+			MethodName: "CreateFollowUp",
+			Handler:    _RunService_CreateFollowUp_Handler,
+		},
+		{
+			MethodName: "DropFollowUp",
+			Handler:    _RunService_DropFollowUp_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

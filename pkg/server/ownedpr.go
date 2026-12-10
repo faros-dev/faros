@@ -326,6 +326,9 @@ func (s *Server) runOwnedWatcher(ctx context.Context) {
 		case <-s.ownedWake:
 		}
 		s.checkDueOwned(ctx)
+		// Follow-ups waiting for a merge are read the same way, by the same
+		// watcher; see mergedfollowup.go.
+		s.checkDueFollowUps(ctx)
 	}
 }
 

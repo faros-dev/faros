@@ -536,7 +536,17 @@ func (s *Server) failRun(ctx context.Context, t *store.RepositoryTarget, run *st
 		s.log.Error("could not record the failed run", "run", run.ID, "error", err)
 		return
 	}
-	if finished && (t != nil || run.Kind == store.KindDigest) {
+	if !finished {
+		return
+	}
+	if run.Kind == store.KindFollowUp {
+		// The follow-up for after a merge this run was doing, if it was one,
+		// is left for a person to retry.
+		if _, err := s.store.FinishFollowUpRun(ctx, run.ID, store.FollowUpFailed, detail, nil); err != nil {
+			s.log.Error("could not record how a follow-up ended", "run", run.ID, "error", err)
+		}
+	}
+	if t != nil || run.Kind == store.KindDigest {
 		s.tellNotRun(ctx, t, run, "Review could not run", detail)
 	}
 }
@@ -873,6 +883,7 @@ func (r *runService) rerunFollowUp(ctx context.Context, old *store.Run, picked [
 		ThreadCommentID: old.ThreadCommentID,
 		ReplyCommentID:  old.ReplyCommentID,
 		Conversation:    old.Conversation,
+		FollowUpID:      old.FollowUpID,
 		AskedBy:         old.AskedBy,
 		OrgID:           old.OrgID,
 		RepositoryID:    old.RepositoryID,
@@ -907,6 +918,11 @@ func (r *runService) rerunFollowUp(ctx context.Context, old *store.Run, picked [
 	}
 	for _, s := range superseded {
 		r.s.runs.stop(s.ID)
+	}
+	// A follow-up for after a merge that the old run was doing is done by
+	// the new one.
+	if err := r.s.store.RelinkFollowUpRun(ctx, old.ID, run.ID); err != nil {
+		r.s.log.Warn("could not hand a follow-up to the rerun", "run", run.ID, "error", err)
 	}
 	line := "Rerun"
 	if id := identityFrom(ctx); id != nil && id.user != nil {
@@ -1032,6 +1048,13 @@ func (s *Server) queueFromWebhook(ctx context.Context, inst *store.Installation,
 		return "", "", err
 	}
 	if event.Action == "closed" {
+		// A follow-up waiting for this pull request to be merged is looked at
+		// now rather than at the next interval.
+		if due, err := s.store.FollowUpsDue(ctx, repo.ID, int32(pr.Number)); err != nil {
+			return "", "", err
+		} else if due {
+			s.wakeOwnedWatcher()
+		}
 		// The end of a pull request the reviewer opened and looks after.
 		if owned, err := s.ownedClosed(ctx, repo.ID, pr); err != nil {
 			return "", "", err
