@@ -224,7 +224,10 @@ GitHub CLI configurations, `~/.claude`, Documents, Desktop, Downloads and the
 like), whatever your own Claude Code settings allow, and the runner's log
 names any file it reached outside the checkout. Draft pull requests and pull
 requests from forks are not reviewed automatically; use **Review a pull
-request** on the Runs page to start one by hand.
+request** on the Runs page to start one by hand, or comment `/review`. For
+forks of people you trust, list their GitHub logins under **Trusted fork
+authors** in the organization's settings: their fork pull requests are then
+reviewed like pull requests from the repository itself.
 
 ### Digests
 

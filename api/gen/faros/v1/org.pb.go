@@ -92,8 +92,13 @@ type Org struct {
 	QueueTimeoutSeconds int32 `protobuf:"varint,8,opt,name=queue_timeout_seconds,json=queueTimeoutSeconds,proto3" json:"queue_timeout_seconds,omitempty"`
 	// Largest max_concurrent_runs this instance allows.
 	MaxConcurrentRunsLimit int32 `protobuf:"varint,9,opt,name=max_concurrent_runs_limit,json=maxConcurrentRunsLimit,proto3" json:"max_concurrent_runs_limit,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// GitHub logins whose pull requests from forks are reviewed automatically,
+	// in every repository of the organization, as pull requests from the
+	// repository itself are. Anyone else's fork is reviewed only when a member
+	// asks, since its code runs on the organization's runners.
+	TrustedForkLogins []string `protobuf:"bytes,10,rep,name=trusted_fork_logins,json=trustedForkLogins,proto3" json:"trusted_fork_logins,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Org) Reset() {
@@ -189,6 +194,13 @@ func (x *Org) GetMaxConcurrentRunsLimit() int32 {
 	return 0
 }
 
+func (x *Org) GetTrustedForkLogins() []string {
+	if x != nil {
+		return x.TrustedForkLogins
+	}
+	return nil
+}
+
 type UpdateOrgRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Org slug. The slug itself cannot be changed.
@@ -198,8 +210,10 @@ type UpdateOrgRequest struct {
 	MaxConcurrentRuns int32 `protobuf:"varint,3,opt,name=max_concurrent_runs,json=maxConcurrentRuns,proto3" json:"max_concurrent_runs,omitempty"`
 	// Between 5 minutes and 7 days.
 	QueueTimeoutSeconds int32 `protobuf:"varint,4,opt,name=queue_timeout_seconds,json=queueTimeoutSeconds,proto3" json:"queue_timeout_seconds,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Replaces the list. Empty clears it.
+	TrustedForkLogins []string `protobuf:"bytes,5,rep,name=trusted_fork_logins,json=trustedForkLogins,proto3" json:"trusted_fork_logins,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *UpdateOrgRequest) Reset() {
@@ -258,6 +272,13 @@ func (x *UpdateOrgRequest) GetQueueTimeoutSeconds() int32 {
 		return x.QueueTimeoutSeconds
 	}
 	return 0
+}
+
+func (x *UpdateOrgRequest) GetTrustedForkLogins() []string {
+	if x != nil {
+		return x.TrustedForkLogins
+	}
+	return nil
 }
 
 type DeleteOrgRequest struct {
@@ -887,7 +908,7 @@ var File_faros_v1_org_proto protoreflect.FileDescriptor
 
 const file_faros_v1_org_proto_rawDesc = "" +
 	"\n" +
-	"\x12faros/v1/org.proto\x12\bfaros.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x13faros/v1/auth.proto\"\xd7\x02\n" +
+	"\x12faros/v1/org.proto\x12\bfaros.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x13faros/v1/auth.proto\"\x87\x03\n" +
 	"\x03Org\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04slug\x18\x02 \x01(\tR\x04slug\x12\x12\n" +
@@ -898,12 +919,15 @@ const file_faros_v1_org_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x122\n" +
 	"\x15queue_timeout_seconds\x18\b \x01(\x05R\x13queueTimeoutSeconds\x129\n" +
-	"\x19max_concurrent_runs_limit\x18\t \x01(\x05R\x16maxConcurrentRunsLimit\"\x9c\x01\n" +
+	"\x19max_concurrent_runs_limit\x18\t \x01(\x05R\x16maxConcurrentRunsLimit\x12.\n" +
+	"\x13trusted_fork_logins\x18\n" +
+	" \x03(\tR\x11trustedForkLogins\"\xcc\x01\n" +
 	"\x10UpdateOrgRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12.\n" +
 	"\x13max_concurrent_runs\x18\x03 \x01(\x05R\x11maxConcurrentRuns\x122\n" +
-	"\x15queue_timeout_seconds\x18\x04 \x01(\x05R\x13queueTimeoutSeconds\"G\n" +
+	"\x15queue_timeout_seconds\x18\x04 \x01(\x05R\x13queueTimeoutSeconds\x12.\n" +
+	"\x13trusted_fork_logins\x18\x05 \x03(\tR\x11trustedForkLogins\"G\n" +
 	"\x10DeleteOrgRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12!\n" +
 	"\fconfirm_slug\x18\x02 \x01(\tR\vconfirmSlug\"\x13\n" +

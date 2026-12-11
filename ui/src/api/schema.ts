@@ -449,6 +449,8 @@ export interface OrgServiceUpdateOrgBody {
    * @format int32
    */
   queueTimeoutSeconds?: number;
+  /** Replaces the list. Empty clears it. */
+  trustedForkLogins?: string[];
 }
 
 export type RunServiceCancelRunBody = object;
@@ -1355,6 +1357,13 @@ export interface V1Org {
    * @format int32
    */
   maxConcurrentRunsLimit?: number;
+  /**
+   * GitHub logins whose pull requests from forks are reviewed automatically,
+   * in every repository of the organization, as pull requests from the
+   * repository itself are. Anyone else's fork is reviewed only when a member
+   * asks, since its code runs on the organization's runners.
+   */
+  trustedForkLogins?: string[];
 }
 
 /**

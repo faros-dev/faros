@@ -70,6 +70,11 @@ message Org {
   int32 queue_timeout_seconds = 8;
   // Largest max_concurrent_runs this instance allows.
   int32 max_concurrent_runs_limit = 9;
+  // GitHub logins whose pull requests from forks are reviewed automatically,
+  // in every repository of the organization, as pull requests from the
+  // repository itself are. Anyone else's fork is reviewed only when a member
+  // asks, since its code runs on the organization's runners.
+  repeated string trusted_fork_logins = 10;
 }
 
 message UpdateOrgRequest {
@@ -80,6 +85,8 @@ message UpdateOrgRequest {
   int32 max_concurrent_runs = 3;
   // Between 5 minutes and 7 days.
   int32 queue_timeout_seconds = 4;
+  // Replaces the list. Empty clears it.
+  repeated string trusted_fork_logins = 5;
 }
 
 message DeleteOrgRequest {

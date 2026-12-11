@@ -3529,6 +3529,13 @@
           "type": "integer",
           "format": "int32",
           "description": "Between 5 minutes and 7 days."
+        },
+        "trustedForkLogins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Replaces the list. Empty clears it."
         }
       }
     },
@@ -5181,6 +5188,13 @@
           "type": "integer",
           "format": "int32",
           "description": "Largest max_concurrent_runs this instance allows."
+        },
+        "trustedForkLogins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "GitHub logins whose pull requests from forks are reviewed automatically,\nin every repository of the organization, as pull requests from the\nrepository itself are. Anyone else's fork is reviewed only when a member\nasks, since its code runs on the organization's runners."
         }
       }
     },

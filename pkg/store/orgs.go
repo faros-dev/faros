@@ -36,15 +36,18 @@ type Org struct {
 	MaxConcurrentRuns int32
 	// QueueTimeout is how long a review may wait for a runner.
 	QueueTimeoutSeconds int32
-	CreatedAt           time.Time
-	Role                Role
+	// TrustedForkLogins are the GitHub logins whose pull requests from forks
+	// are reviewed automatically, like those from the repository itself.
+	TrustedForkLogins []string
+	CreatedAt         time.Time
+	Role              Role
 }
 
-const orgCols = `o.id, o.slug, o.name, o.personal, o.max_concurrent_runs, o.queue_timeout_seconds, o.created_at, m.role`
+const orgCols = `o.id, o.slug, o.name, o.personal, o.max_concurrent_runs, o.queue_timeout_seconds, o.trusted_fork_logins, o.created_at, m.role`
 
 func scanOrg(row pgx.Row) (*Org, error) {
 	var o Org
-	if err := row.Scan(&o.ID, &o.Slug, &o.Name, &o.Personal, &o.MaxConcurrentRuns, &o.QueueTimeoutSeconds, &o.CreatedAt, &o.Role); err != nil {
+	if err := row.Scan(&o.ID, &o.Slug, &o.Name, &o.Personal, &o.MaxConcurrentRuns, &o.QueueTimeoutSeconds, &o.TrustedForkLogins, &o.CreatedAt, &o.Role); err != nil {
 		return nil, mapErr(err)
 	}
 	return &o, nil
@@ -89,13 +92,26 @@ func (s *Store) CreateOrg(ctx context.Context, slug, name, ownerID string) (*Org
 }
 
 // UpdateOrg changes an org's settings and returns it as seen by userID.
-func (s *Store) UpdateOrg(ctx context.Context, orgID, userID, name string, maxConcurrentRuns, queueTimeoutSeconds int32) (*Org, error) {
-	if _, err := s.pool.Exec(ctx, `UPDATE orgs SET name=$2, max_concurrent_runs=$3, queue_timeout_seconds=$4 WHERE id=$1`,
-		orgID, name, maxConcurrentRuns, queueTimeoutSeconds); err != nil {
+func (s *Store) UpdateOrg(ctx context.Context, orgID, userID, name string, maxConcurrentRuns, queueTimeoutSeconds int32, trustedForkLogins []string) (*Org, error) {
+	if trustedForkLogins == nil {
+		trustedForkLogins = []string{}
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE orgs SET name=$2, max_concurrent_runs=$3, queue_timeout_seconds=$4, trusted_fork_logins=$5 WHERE id=$1`,
+		orgID, name, maxConcurrentRuns, queueTimeoutSeconds, trustedForkLogins); err != nil {
 		return nil, mapErr(err)
 	}
 	return scanOrg(s.pool.QueryRow(ctx,
 		`SELECT `+orgCols+` FROM orgs o JOIN memberships m ON m.org_id=o.id WHERE o.id=$1 AND m.user_id=$2`, orgID, userID))
+}
+
+// TrustedForkLogins returns the logins whose pull requests from forks an org
+// reviews automatically.
+func (s *Store) TrustedForkLogins(ctx context.Context, orgID string) ([]string, error) {
+	var logins []string
+	if err := s.pool.QueryRow(ctx, `SELECT trusted_fork_logins FROM orgs WHERE id=$1`, orgID).Scan(&logins); err != nil {
+		return nil, mapErr(err)
+	}
+	return logins, nil
 }
 
 // DeleteOrg removes an org and, by cascade, everything in it. It returns the
