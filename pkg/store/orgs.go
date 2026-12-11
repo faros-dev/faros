@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -36,19 +37,39 @@ type Org struct {
 	MaxConcurrentRuns int32
 	// QueueTimeout is how long a review may wait for a runner.
 	QueueTimeoutSeconds int32
-	// TrustedForkLogins are the GitHub logins whose pull requests from forks
-	// are reviewed automatically, like those from the repository itself.
-	TrustedForkLogins []string
-	CreatedAt         time.Time
-	Role              Role
+	// TrustedForkAuthors are the GitHub accounts whose pull requests from
+	// forks are reviewed automatically, like those from the repository itself.
+	TrustedForkAuthors []TrustedForkAuthor
+	CreatedAt          time.Time
+	Role               Role
 }
 
-const orgCols = `o.id, o.slug, o.name, o.personal, o.max_concurrent_runs, o.queue_timeout_seconds, o.trusted_fork_logins, o.created_at, m.role`
+// TrustedForkAuthor is a GitHub account an org trusts. ID is what is matched;
+// Login is how the account was named when it was added.
+type TrustedForkAuthor struct {
+	Login string `json:"login"`
+	ID    int64  `json:"id"`
+}
+
+func trustedForkAuthorsJSON(authors []TrustedForkAuthor) ([]byte, error) {
+	if authors == nil {
+		authors = []TrustedForkAuthor{}
+	}
+	return json.Marshal(authors)
+}
+
+const orgCols = `o.id, o.slug, o.name, o.personal, o.max_concurrent_runs, o.queue_timeout_seconds, o.trusted_fork_authors, o.created_at, m.role`
 
 func scanOrg(row pgx.Row) (*Org, error) {
 	var o Org
-	if err := row.Scan(&o.ID, &o.Slug, &o.Name, &o.Personal, &o.MaxConcurrentRuns, &o.QueueTimeoutSeconds, &o.TrustedForkLogins, &o.CreatedAt, &o.Role); err != nil {
+	var authors []byte
+	if err := row.Scan(&o.ID, &o.Slug, &o.Name, &o.Personal, &o.MaxConcurrentRuns, &o.QueueTimeoutSeconds, &authors, &o.CreatedAt, &o.Role); err != nil {
 		return nil, mapErr(err)
+	}
+	if len(authors) > 0 {
+		if err := json.Unmarshal(authors, &o.TrustedForkAuthors); err != nil {
+			return nil, err
+		}
 	}
 	return &o, nil
 }
@@ -92,26 +113,33 @@ func (s *Store) CreateOrg(ctx context.Context, slug, name, ownerID string) (*Org
 }
 
 // UpdateOrg changes an org's settings and returns it as seen by userID.
-func (s *Store) UpdateOrg(ctx context.Context, orgID, userID, name string, maxConcurrentRuns, queueTimeoutSeconds int32, trustedForkLogins []string) (*Org, error) {
-	if trustedForkLogins == nil {
-		trustedForkLogins = []string{}
+func (s *Store) UpdateOrg(ctx context.Context, orgID, userID, name string, maxConcurrentRuns, queueTimeoutSeconds int32, trustedForkAuthors []TrustedForkAuthor) (*Org, error) {
+	authors, err := trustedForkAuthorsJSON(trustedForkAuthors)
+	if err != nil {
+		return nil, err
 	}
-	if _, err := s.pool.Exec(ctx, `UPDATE orgs SET name=$2, max_concurrent_runs=$3, queue_timeout_seconds=$4, trusted_fork_logins=$5 WHERE id=$1`,
-		orgID, name, maxConcurrentRuns, queueTimeoutSeconds, trustedForkLogins); err != nil {
+	if _, err := s.pool.Exec(ctx, `UPDATE orgs SET name=$2, max_concurrent_runs=$3, queue_timeout_seconds=$4, trusted_fork_authors=$5 WHERE id=$1`,
+		orgID, name, maxConcurrentRuns, queueTimeoutSeconds, authors); err != nil {
 		return nil, mapErr(err)
 	}
 	return scanOrg(s.pool.QueryRow(ctx,
 		`SELECT `+orgCols+` FROM orgs o JOIN memberships m ON m.org_id=o.id WHERE o.id=$1 AND m.user_id=$2`, orgID, userID))
 }
 
-// TrustedForkLogins returns the logins whose pull requests from forks an org
-// reviews automatically.
-func (s *Store) TrustedForkLogins(ctx context.Context, orgID string) ([]string, error) {
-	var logins []string
-	if err := s.pool.QueryRow(ctx, `SELECT trusted_fork_logins FROM orgs WHERE id=$1`, orgID).Scan(&logins); err != nil {
+// TrustedForkAuthors returns the accounts whose pull requests from forks an
+// org reviews automatically.
+func (s *Store) TrustedForkAuthors(ctx context.Context, orgID string) ([]TrustedForkAuthor, error) {
+	var raw []byte
+	if err := s.pool.QueryRow(ctx, `SELECT trusted_fork_authors FROM orgs WHERE id=$1`, orgID).Scan(&raw); err != nil {
 		return nil, mapErr(err)
 	}
-	return logins, nil
+	var authors []TrustedForkAuthor
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &authors); err != nil {
+			return nil, err
+		}
+	}
+	return authors, nil
 }
 
 // DeleteOrg removes an org and, by cascade, everything in it. It returns the

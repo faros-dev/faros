@@ -88,7 +88,7 @@ func orgPB(o *store.Org) *farosv1.Org {
 		CreatedAt:              ts(o.CreatedAt),
 		QueueTimeoutSeconds:    o.QueueTimeoutSeconds,
 		MaxConcurrentRunsLimit: maxOrgConcurrentRuns,
-		TrustedForkLogins:      o.TrustedForkLogins,
+		TrustedForkLogins:      trustedForkLoginsPB(o.TrustedForkAuthors),
 	}
 }
 
@@ -346,11 +346,11 @@ func (o *orgService) UpdateOrg(ctx context.Context, req *farosv1.UpdateOrgReques
 	if t := req.GetQueueTimeoutSeconds(); t < minQueueTimeoutSeconds || t > maxQueueTimeoutSeconds {
 		return nil, status.Error(codes.InvalidArgument, "queue timeout must be between 5 minutes and 7 days")
 	}
-	logins, err := trustedForkLogins(req.GetTrustedForkLogins())
+	authors, err := o.s.trustedForkAuthors(ctx, org, req.GetTrustedForkLogins())
 	if err != nil {
 		return nil, err
 	}
-	updated, err := o.s.store.UpdateOrg(ctx, org.ID, currentUser(ctx).ID, name, req.GetMaxConcurrentRuns(), req.GetQueueTimeoutSeconds(), logins)
+	updated, err := o.s.store.UpdateOrg(ctx, org.ID, currentUser(ctx).ID, name, req.GetMaxConcurrentRuns(), req.GetQueueTimeoutSeconds(), authors)
 	if err != nil {
 		return nil, err
 	}

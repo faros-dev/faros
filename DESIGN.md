@@ -497,11 +497,15 @@ superseded said nothing to anyone and are not carried.
    creates a follow-up run with the thread as context; see Follow-ups.
 
 Fork PRs do not run automatically. A member comments `/review` to approve a
-specific head SHA. The exception is an org's **trusted fork authors**: a list
-of GitHub logins in the org's settings (`orgs.trusted_fork_logins`) whose fork
+specific head SHA. The exception is an org's **trusted fork authors**: GitHub
+accounts named in the org's settings (`orgs.trusted_fork_authors`) whose fork
 PRs are reviewed like PRs from the repository itself, in every repository with
-auto review on. The PR's author is what is matched, not the fork's owner or
-who pushed the latest commit: the author is who the pull request is from.
+auto review on. Everyone behind the code has to be trusted: the PR's author,
+the owner of the fork the branch lives in (its collaborators can push to the
+branch), and the sender of the event, so a push by someone else to a trusted
+author's branch is not run until the author pushes again. Accounts are looked
+up when the list is saved and matched by number, since a login can be renamed
+and the old name taken by someone else.
 
 ## Follow-ups
 
@@ -919,7 +923,7 @@ sessions(id, user_id, token_hash, user_agent, created_at, last_seen_at,
          expires_at)
 cli_logins(id, code_hash, machine_name, user_id NULL, approved_at,
            expires_at)
-orgs(id, slug, name, max_concurrent_runs, queue_timeout_seconds, trusted_fork_logins, created_at)
+orgs(id, slug, name, max_concurrent_runs, queue_timeout_seconds, trusted_fork_authors, created_at)
 memberships(org_id, user_id, role)
 invites(id, org_id, github_login, email, role, token_hash, expires_at)
 api_tokens(id, org_id, user_id, name, token_hash, last_used_at)

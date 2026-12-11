@@ -1074,12 +1074,13 @@ func (s *Server) queueFromWebhook(ctx context.Context, inst *store.Installation,
 	}
 	if pr.FromFork() {
 		// Code from outside the repository only runs on a runner when a
-		// member asks for it, or when the organization trusts its author.
-		trusted, err := s.store.TrustedForkLogins(ctx, inst.OrgID)
+		// member asks for it, or when the organization trusts everyone
+		// behind it: the author, the fork's owner, and whoever pushed.
+		trusted, err := s.store.TrustedForkAuthors(ctx, inst.OrgID)
 		if err != nil {
 			return "", "", err
 		}
-		if !trustedFork(trusted, pr) {
+		if !trustedFork(trusted, pr, event.Sender) {
 			return store.DeliveryIgnored, label + ": " + forkSkip, nil
 		}
 	}

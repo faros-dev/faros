@@ -756,7 +756,7 @@ func (c *configService) PreviewReview(ctx context.Context, req *farosv1.PreviewR
 		skip = "reviews are off for this repository"
 	case pr.State != "open":
 		skip = "the pull request is " + pr.State
-	case pr.FromFork() && !trustedFork(org.TrustedForkLogins, pr):
+	case pr.FromFork() && !trustedFork(org.TrustedForkAuthors, pr):
 		skip = forkSkip
 	}
 	// The preview shows the prompt a review queued now would get.

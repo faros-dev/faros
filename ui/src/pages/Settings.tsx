@@ -189,9 +189,10 @@ function SettingsForm({ org, canEdit, onSaved }: { org: Org; canEdit: boolean; o
             aria-invalid={!trustedValid}
           />
           <span className="field-hint">
-            GitHub logins, one per line. Their pull requests from forks are reviewed automatically in every repository
-            with auto review on, like pull requests from the repository itself. Anyone else's fork is reviewed only when
-            someone comments <code>/review</code>, because a review runs the fork's code on your runners.
+            GitHub logins, one per line. A pull request from their own fork, opened and pushed by them, is reviewed
+            automatically in every repository with auto review on, like one from the repository itself. Anyone else's
+            fork is reviewed only when someone comments <code>/review</code>, because a review runs the fork's code on
+            your runners. Accounts are looked up on GitHub when you save.
           </span>
           {badLogin && <span className="status-detail status-detail-failed">{badLogin} is not a GitHub login.</span>}
           {trusted.length > MAX_TRUSTED_FORK_LOGINS && (

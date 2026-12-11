@@ -3535,7 +3535,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Replaces the list. Empty clears it."
+          "description": "Replaces the list. Empty clears it. Each login has to be an account on\nthe GitHub the organization's connections reach."
         }
       }
     },
@@ -5194,7 +5194,7 @@
           "items": {
             "type": "string"
           },
-          "description": "GitHub logins whose pull requests from forks are reviewed automatically,\nin every repository of the organization, as pull requests from the\nrepository itself are. Anyone else's fork is reviewed only when a member\nasks, since its code runs on the organization's runners."
+          "description": "GitHub logins whose pull requests from forks are reviewed automatically,\nin every repository of the organization, as pull requests from the\nrepository itself are. Anyone else's fork is reviewed only when a member\nasks, since its code runs on the organization's runners. The accounts are\nlooked up when the list is saved and matched by their number afterwards,\nso a renamed or reassigned login does not carry the trust with it."
         }
       }
     },

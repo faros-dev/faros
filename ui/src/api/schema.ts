@@ -449,7 +449,10 @@ export interface OrgServiceUpdateOrgBody {
    * @format int32
    */
   queueTimeoutSeconds?: number;
-  /** Replaces the list. Empty clears it. */
+  /**
+   * Replaces the list. Empty clears it. Each login has to be an account on
+   * the GitHub the organization's connections reach.
+   */
   trustedForkLogins?: string[];
 }
 
@@ -1361,7 +1364,9 @@ export interface V1Org {
    * GitHub logins whose pull requests from forks are reviewed automatically,
    * in every repository of the organization, as pull requests from the
    * repository itself are. Anyone else's fork is reviewed only when a member
-   * asks, since its code runs on the organization's runners.
+   * asks, since its code runs on the organization's runners. The accounts are
+   * looked up when the list is saved and matched by their number afterwards,
+   * so a renamed or reassigned login does not carry the trust with it.
    */
   trustedForkLogins?: string[];
 }

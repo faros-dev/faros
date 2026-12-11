@@ -95,7 +95,9 @@ type Org struct {
 	// GitHub logins whose pull requests from forks are reviewed automatically,
 	// in every repository of the organization, as pull requests from the
 	// repository itself are. Anyone else's fork is reviewed only when a member
-	// asks, since its code runs on the organization's runners.
+	// asks, since its code runs on the organization's runners. The accounts are
+	// looked up when the list is saved and matched by their number afterwards,
+	// so a renamed or reassigned login does not carry the trust with it.
 	TrustedForkLogins []string `protobuf:"bytes,10,rep,name=trusted_fork_logins,json=trustedForkLogins,proto3" json:"trusted_fork_logins,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
@@ -210,7 +212,8 @@ type UpdateOrgRequest struct {
 	MaxConcurrentRuns int32 `protobuf:"varint,3,opt,name=max_concurrent_runs,json=maxConcurrentRuns,proto3" json:"max_concurrent_runs,omitempty"`
 	// Between 5 minutes and 7 days.
 	QueueTimeoutSeconds int32 `protobuf:"varint,4,opt,name=queue_timeout_seconds,json=queueTimeoutSeconds,proto3" json:"queue_timeout_seconds,omitempty"`
-	// Replaces the list. Empty clears it.
+	// Replaces the list. Empty clears it. Each login has to be an account on
+	// the GitHub the organization's connections reach.
 	TrustedForkLogins []string `protobuf:"bytes,5,rep,name=trusted_fork_logins,json=trustedForkLogins,proto3" json:"trusted_fork_logins,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
