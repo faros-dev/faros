@@ -40,6 +40,8 @@ func (i *Issue) IsPullRequest() bool { return i.PullRequest != nil }
 
 // Actor is who did something: a user or a bot.
 type Actor struct {
+	// ID is the account's number, which survives a rename of the login.
+	ID    int64  `json:"id"`
 	Login string `json:"login"`
 	// Type is "User", "Bot" or "Organization".
 	Type string `json:"type"`

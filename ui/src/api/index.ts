@@ -175,7 +175,10 @@ export const api = {
   listOrgs: async (): Promise<V1Org[]> => (await request<V1ListOrgsResponse>("GET", "/api/v1/orgs")).orgs ?? [],
   createOrg: (slug: string, name: string) => request<V1Org>("POST", "/api/v1/orgs", { slug, name }),
   getOrg: (org: string) => request<V1Org>("GET", `/api/v1/orgs/${seg(org)}`),
-  updateOrg: (org: string, body: { name: string; maxConcurrentRuns: number; queueTimeoutSeconds: number }) =>
+  updateOrg: (
+    org: string,
+    body: { name: string; maxConcurrentRuns: number; queueTimeoutSeconds: number; trustedForkLogins: string[] },
+  ) =>
     request<V1Org>("PATCH", `/api/v1/orgs/${seg(org)}`, body),
   deleteOrg: (org: string) => request<object>("DELETE", `/api/v1/orgs/${seg(org)}?confirmSlug=${seg(org)}`),
 

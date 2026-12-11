@@ -37,6 +37,18 @@ func GetUser(ctx context.Context, apiURL, token string) (*User, error) {
 	return &u, nil
 }
 
+// GetUserByLogin reads an account by its login. A login nobody has is a 404.
+func (c *API) GetUserByLogin(ctx context.Context, login string) (*User, error) {
+	var u User
+	if err := c.call(ctx, http.MethodGet, "/users/"+url.PathEscape(login), nil, &u); err != nil {
+		return nil, err
+	}
+	if u.ID == 0 || u.Login == "" {
+		return nil, errors.New("GitHub did not say who " + login + " is")
+	}
+	return &u, nil
+}
+
 // GetRepository reads a repository by its "owner/name".
 func (c *API) GetRepository(ctx context.Context, fullName string) (*Repository, error) {
 	var r Repository

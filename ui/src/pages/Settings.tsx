@@ -28,6 +28,22 @@ function unitSeconds(unit: Unit): number {
   return UNITS.find((u) => u.value === unit)?.seconds ?? 60;
 }
 
+const MAX_TRUSTED_FORK_LOGINS = 100;
+const GITHUB_LOGIN = /^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$/;
+
+/** Reads logins typed one per line or separated by commas or spaces, without a leading @, each once. */
+function parseLogins(text: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of text.split(/[\s,]+/)) {
+    const login = raw.replace(/^@/, "");
+    if (!login || seen.has(login.toLowerCase())) continue;
+    seen.add(login.toLowerCase());
+    out.push(login);
+  }
+  return out;
+}
+
 function SettingsForm({ org, canEdit, onSaved }: { org: Org; canEdit: boolean; onSaved: () => Promise<void> }) {
   const slug = org.slug ?? "";
   const limit = org.maxConcurrentRunsLimit || 1;
@@ -37,6 +53,7 @@ function SettingsForm({ org, canEdit, onSaved }: { org: Org; canEdit: boolean; o
   const [concurrency, setConcurrency] = useState(String(org.maxConcurrentRuns ?? 1));
   const [amount, setAmount] = useState(savedTimeout.amount);
   const [unit, setUnit] = useState<Unit>(savedTimeout.unit);
+  const [forkLogins, setForkLogins] = useState((org.trustedForkLogins ?? []).join("\n"));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
@@ -45,11 +62,15 @@ function SettingsForm({ org, canEdit, onSaved }: { org: Org; canEdit: boolean; o
   const timeoutSeconds = Number(amount) * unitSeconds(unit);
   const concurrencyValid = Number.isInteger(maxRuns) && maxRuns >= 1 && maxRuns <= limit;
   const timeoutValid = Number.isInteger(timeoutSeconds) && timeoutSeconds >= MIN_TIMEOUT && timeoutSeconds <= MAX_TIMEOUT;
+  const trusted = parseLogins(forkLogins);
+  const badLogin = trusted.find((l) => !GITHUB_LOGIN.test(l));
+  const trustedValid = !badLogin && trusted.length <= MAX_TRUSTED_FORK_LOGINS;
   const changed =
     name.trim() !== (org.name ?? "") ||
     maxRuns !== (org.maxConcurrentRuns ?? 1) ||
-    timeoutSeconds !== (org.queueTimeoutSeconds ?? 86400);
-  const valid = name.trim() !== "" && concurrencyValid && timeoutValid;
+    timeoutSeconds !== (org.queueTimeoutSeconds ?? 86400) ||
+    trusted.join("\n") !== (org.trustedForkLogins ?? []).join("\n");
+  const valid = name.trim() !== "" && concurrencyValid && timeoutValid && trustedValid;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -58,7 +79,12 @@ function SettingsForm({ org, canEdit, onSaved }: { org: Org; canEdit: boolean; o
     setError(undefined);
     setSaved(false);
     try {
-      await api.updateOrg(slug, { name: name.trim(), maxConcurrentRuns: maxRuns, queueTimeoutSeconds: timeoutSeconds });
+      await api.updateOrg(slug, {
+        name: name.trim(),
+        maxConcurrentRuns: maxRuns,
+        queueTimeoutSeconds: timeoutSeconds,
+        trustedForkLogins: trusted,
+      });
       // The org switcher and every page read the org from the session.
       await onSaved();
       setSaved(true);
@@ -147,6 +173,32 @@ function SettingsForm({ org, canEdit, onSaved }: { org: Org; canEdit: boolean; o
             Reviews that wait longer for a runner are dropped. 5 minutes to 7 days.
           </span>
         </div>
+      </fieldset>
+
+      <fieldset className="form-section" disabled={!canEdit || busy}>
+        <legend>Forks</legend>
+        <label className="field">
+          <span className="field-label">Trusted fork authors</span>
+          <textarea
+            value={forkLogins}
+            onChange={(e) => edit(setForkLogins)(e.target.value)}
+            rows={4}
+            placeholder={"octocat\nhubot"}
+            spellCheck={false}
+            autoCapitalize="none"
+            aria-invalid={!trustedValid}
+          />
+          <span className="field-hint">
+            GitHub logins, one per line. A pull request from their own fork, opened and pushed by them, is reviewed
+            automatically in every repository with auto review on, like one from the repository itself. Anyone else's
+            fork is reviewed only when someone comments <code>/review</code>, because a review runs the fork's code on
+            your runners. Accounts are looked up on GitHub when you save.
+          </span>
+          {badLogin && <span className="status-detail status-detail-failed">{badLogin} is not a GitHub login.</span>}
+          {trusted.length > MAX_TRUSTED_FORK_LOGINS && (
+            <span className="status-detail status-detail-failed">At most {MAX_TRUSTED_FORK_LOGINS} logins.</span>
+          )}
+        </label>
       </fieldset>
 
       {canEdit && (

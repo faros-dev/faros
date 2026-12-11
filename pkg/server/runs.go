@@ -1069,12 +1069,20 @@ func (s *Server) queueFromWebhook(ctx context.Context, inst *store.Installation,
 		return store.DeliveryIgnored, label + ": this action does not trigger a review", nil
 	case !repo.AutoReview:
 		return store.DeliveryIgnored, label + ": automatic reviews are off for this repository; comment " + reviewCommand + " to ask for one", nil
-	case pr.FromFork():
-		// Code from outside the repository only runs on a runner when a
-		// member asks for it.
-		return store.DeliveryIgnored, label + ": pull requests from forks are reviewed only when started by hand", nil
 	case pr.Head.SHA == "" || pr.Base.SHA == "":
 		return store.DeliveryIgnored, label + ": the event carries no commits", nil
+	}
+	if pr.FromFork() {
+		// Code from outside the repository only runs on a runner when a
+		// member asks for it, or when the organization trusts everyone
+		// behind it: the author, the fork's owner, and whoever pushed.
+		trusted, err := s.store.TrustedForkAuthors(ctx, inst.OrgID)
+		if err != nil {
+			return "", "", err
+		}
+		if !trustedFork(trusted, pr, event.Sender) {
+			return store.DeliveryIgnored, label + ": " + forkSkip, nil
+		}
 	}
 	t, err := s.store.RepositoryTarget(ctx, inst.OrgID, repo.ID)
 	if err != nil {

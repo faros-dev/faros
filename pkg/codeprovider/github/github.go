@@ -480,6 +480,9 @@ type Event struct {
 		FullName string `json:"full_name"`
 	} `json:"repository"`
 	PullRequest *PullRequest `json:"pull_request"`
+	// Sender is who caused the event: who opened the pull request, pushed to
+	// it, wrote the comment.
+	Sender Actor `json:"sender"`
 	// Issue is set on issue_comment events. Its PullRequest is non-nil when
 	// the issue is a pull request.
 	Issue *struct {
