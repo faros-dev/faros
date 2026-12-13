@@ -146,7 +146,10 @@ admin user when starting the server: `--admin-users mjudeikis` (or
 separated). Those users get an **Instance** section in the UI with every
 user, organization and repository, runner counts, and how much is run and
 fails. The pages are read-only, and nobody else can open them: being an
-organization owner, or the first user to sign in, does not grant it.
+organization owner, or the first user to sign in, does not grant it. Admin
+users are instance administrators as well: they can set up, replace and
+remove the GitHub App shared by the whole instance, which otherwise only
+the first user to sign in can.
 
 A bare name is a login, the name a user has on this instance, which is one
 account whatever its case. With GitHub as the only sign-in it is the GitHub

@@ -79,6 +79,8 @@ message User {
   string name = 3;
   string email = 4;
   string avatar_url = 5;
+  // The user may set up the GitHub App shared by the instance: the first
+  // user to sign in, and the server's --admin-users.
   bool instance_admin = 6;
   google.protobuf.Timestamp created_at = 7;
   // The user may see the instance-wide admin pages; see AdminService. Set

@@ -110,6 +110,23 @@ func TestAdminPages(t *testing.T) {
 	if id := identityFrom(adminCtx); id == nil || id.user.ID != alice.ID {
 		t.Errorf("identity after the interceptor = %+v", id)
 	}
+	// An admin user is an instance admin as well, on every method, so the
+	// shared GitHub App is not left to whoever signed in first; bob keeps
+	// what signing in first gave him.
+	userCtx, err := s.authorize(aliceCtx, farosv1.AuthService_GetCurrentUser_FullMethodName, &farosv1.GetCurrentUserRequest{})
+	if err != nil {
+		t.Fatalf("alice on an ordinary method: %v", err)
+	}
+	if !identityFrom(userCtx).user.InstanceAdmin {
+		t.Error("alice is an admin user but not an instance admin")
+	}
+	userCtx, err = s.authorize(bobCtx, farosv1.AuthService_GetCurrentUser_FullMethodName, &farosv1.GetCurrentUserRequest{})
+	if err != nil {
+		t.Fatalf("bob on an ordinary method: %v", err)
+	}
+	if !identityFrom(userCtx).user.InstanceAdmin {
+		t.Error("bob signed in first but is not an instance admin")
+	}
 	// Runs are tenant data: under any scope but the system's, bob's run is
 	// not there to be counted.
 	if o, err := s.store.AdminOverview(adminCtx); err != nil || o.Runs != 1 {

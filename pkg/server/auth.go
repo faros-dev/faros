@@ -134,6 +134,16 @@ func (s *Server) authorize(ctx context.Context, method string, req any) (context
 	if err != nil {
 		return nil, err
 	}
+	// An admin user the server was started with is an instance administrator
+	// too, so the operator can always set up the GitHub App shared by the
+	// instance, whoever signed in first after the database was created.
+	if !id.user.InstanceAdmin {
+		admin, err := s.isPlatformAdmin(ctx, id.user)
+		if err != nil {
+			return nil, err
+		}
+		id.user.InstanceAdmin = admin
+	}
 	ctx = context.WithValue(ctx, identityKey{}, id)
 
 	// The admin pages read across organizations, for the few the server was
