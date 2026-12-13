@@ -1816,6 +1816,10 @@ export interface V1User {
   name?: string;
   email?: string;
   avatarUrl?: string;
+  /**
+   * The user may set up the GitHub App shared by the instance: the first
+   * user to sign in, and the server's --admin-users.
+   */
   instanceAdmin?: boolean;
   /** @format date-time */
   createdAt?: string;

@@ -5965,7 +5965,8 @@
           "type": "string"
         },
         "instanceAdmin": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "The user may set up the GitHub App shared by the instance: the first\nuser to sign in, and the server's --admin-users."
         },
         "createdAt": {
           "type": "string",
