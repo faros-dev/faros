@@ -501,7 +501,13 @@ request. **Drop** on the page tells it not to do one.
 A follow-up can also be added on the page with **Add**: pick the repository
 and the pull request, and say what to do once it merges, in your own words
 ("open a follow-up PR for alice's comments"). A pull request that is merged
-already is taken up at once. When the run that does a follow-up fails, the
+already is taken up at once. So is one that was closed without being merged:
+the change is made on its base branch, with the closed pull request's commits
+at hand, so you can ask for its work to be brought over ("open a pull request
+with the retry loop from this one"). The same goes for asking the reviewer
+in a comment on a pull request that is merged or closed: it answers on the
+base branch as it is now, so a follow-up pull request it opens holds only the
+new change. When the run that does a follow-up fails, the
 page says so; retry the run from the Runs page to have it taken up again.
 
 What to know before relying on it:

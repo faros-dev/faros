@@ -34,6 +34,14 @@ import (
 // user gets no webhooks, and an app's "closed" delivery only brings the look
 // forward. So waiting follow-ups are read from the provider at an interval,
 // by the watcher that looks after the reviewer's own pull requests.
+//
+// A follow-up added by hand on a pull request that was closed without being
+// merged has no merge to wait for. It is taken up at once, on the base
+// branch like any other, with the closed pull request's last commit fetched
+// next to it, so that the change can bring over as much of its work as was
+// asked. One that was asked for on an open pull request, and waited, is
+// dropped when the pull request is closed without being merged instead: the
+// merge it waited for will not come.
 
 // followUpEvery is how often a waiting follow-up's pull request is read. A
 // variable so that a test does not have to wait.
@@ -70,7 +78,8 @@ func (s *Server) checkDueFollowUps(ctx context.Context) {
 
 // checkFollowUp reads the pull request a follow-up waits for and starts the
 // follow-up when the pull request is merged, or drops it when it was closed
-// without being merged. A follow-up being worked on is only due when the run
+// without being merged. One added on a pull request closed already is
+// started at once. A follow-up being worked on is only due when the run
 // doing it is gone, and is then failed.
 func (s *Server) checkFollowUp(ctx context.Context, f *store.FollowUp) {
 	log := s.log.With("repository", f.Repository, "pr", f.PRNumber, "follow_up", f.ID)
@@ -128,9 +137,13 @@ func (s *Server) checkFollowUp(ctx context.Context, f *store.FollowUp) {
 		return
 	}
 	switch {
+	case pr.Merged:
+	case f.Unmerged:
+		// Added on a pull request closed without a merge: done now, on the
+		// base branch, even when the pull request was reopened meanwhile.
 	case pr.State == "open":
 		return
-	case !pr.Merged:
+	default:
 		detail := "the pull request was closed without being merged"
 		if moved, err := s.store.MoveFollowUp(ctx, f.ID, store.FollowUpWaiting, store.FollowUpDropped, detail); err != nil {
 			log.Error("could not record that the follow-up was dropped", "error", err)
@@ -150,8 +163,10 @@ func (s *Server) checkFollowUp(ctx context.Context, f *store.FollowUp) {
 }
 
 // startFollowUp queues the run that does a follow-up, now that the pull
-// request it waited for is merged. The run works on the base branch as it
-// is now: the pull request's commits are in it.
+// request it waited for is merged, or one added on a pull request closed
+// without being merged. The run works on the base branch as it is now: the
+// pull request's commits are in it, or for one not merged, are fetched next
+// to it.
 func (s *Server) startFollowUp(ctx context.Context, t *store.RepositoryTarget, api *gh.API, f *store.FollowUp, pr *gh.PullRequest) {
 	log := s.log.With("repository", f.Repository, "pr", f.PRNumber, "follow_up", f.ID)
 	// Anything that cannot be read now is read at the next look.
@@ -177,16 +192,25 @@ func (s *Server) startFollowUp(ctx context.Context, t *store.RepositoryTarget, a
 	n.FollowUpID = &f.ID
 	// The runner fetches the head and the base by SHA and checks the head
 	// out; the merge commit is fetched as the base so that the prompt can
-	// point at it.
-	merge := pr.MergeCommitSHA
-	if merge == "" {
-		merge = head
-	}
-	n.HeadSHA, n.BaseSHA, n.HeadRef = head, merge, "refs/heads/"+pr.Base.Ref
-	n.Prompt = buildMergedFollowUpPrompt(mergedFollowUpParts{
-		HeadSHA: head, MergeSHA: pr.MergeCommitSHA, Base: pr.Base.Ref, Number: f.PRNumber, Title: pr.Title,
+	// point at it. For a pull request closed without being merged, its last
+	// commit is fetched instead: the provider keeps it, under
+	// refs/pull/<n>/head, after the branch is gone.
+	parts := mergedFollowUpParts{
+		HeadSHA: head, Base: pr.Base.Ref, Number: f.PRNumber, Title: pr.Title,
 		AskedBy: f.AskedBy, Task: f.Task, Instructions: cfg.Instructions, RepoInstructions: cfg.RepoInstructions, Said: said,
-	})
+	}
+	fetch := pr.MergeCommitSHA
+	if pr.Merged {
+		parts.MergeSHA = pr.MergeCommitSHA
+	} else {
+		parts.Unmerged, parts.ClosedHeadSHA = true, pr.Head.SHA
+		fetch = pr.Head.SHA
+	}
+	if fetch == "" {
+		fetch = head
+	}
+	n.HeadSHA, n.BaseSHA, n.HeadRef = head, fetch, "refs/heads/"+pr.Base.Ref
+	n.Prompt = buildMergedFollowUpPrompt(parts)
 	run, _, _, err := s.store.QueueRun(ctx, n)
 	if err != nil {
 		log.Error("could not queue the follow-up", "error", err)
@@ -209,8 +233,13 @@ func (s *Server) startFollowUp(ctx context.Context, t *store.RepositoryTarget, a
 	if asker == "" {
 		asker = "someone"
 	}
-	_ = s.store.AppendRunLog(ctx, run.ID, "phase", fmt.Sprintf("Asked by %s on #%d, for once it was merged; it is merged now", asker, f.PRNumber))
-	log.Info("follow-up started after the merge", "run", run.ID)
+	if pr.Merged {
+		_ = s.store.AppendRunLog(ctx, run.ID, "phase", fmt.Sprintf("Asked by %s on #%d, for once it was merged; it is merged now", asker, f.PRNumber))
+		log.Info("follow-up started after the merge", "run", run.ID)
+	} else {
+		_ = s.store.AppendRunLog(ctx, run.ID, "phase", fmt.Sprintf("Asked by %s on #%d, which was closed without being merged", asker, f.PRNumber))
+		log.Info("follow-up started on a pull request closed without a merge", "run", run.ID)
+	}
 	s.wakeDispatcher()
 }
 
@@ -288,10 +317,15 @@ type mergedFollowUpParts struct {
 	// provider did not say.
 	HeadSHA  string
 	MergeSHA string
-	Base     string
-	Number   int32
-	Title    string
-	AskedBy  string
+	// Unmerged is set when the pull request was closed without being
+	// merged; ClosedHeadSHA is then its last commit, fetched next to the
+	// checkout.
+	Unmerged      bool
+	ClosedHeadSHA string
+	Base          string
+	Number        int32
+	Title         string
+	AskedBy       string
 	// Task is what is to be done: the harness's own note from when it was
 	// asked, or a person's words.
 	Task string
@@ -320,8 +354,18 @@ func buildMergedFollowUpPrompt(p mergedFollowUpParts) string {
 		task = strings.ToValidUTF8(task[:maxTask], "") + "…"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, `You review pull requests in this repository. On pull request #%[1]d, %[2]s asked you to make a change once that pull request was merged. It has been merged into %[3]s now, and you are making the change. The repository is checked out in the current directory at the head of %[3]s, commit %[4]s.
+	if p.Unmerged {
+		fmt.Fprintf(&b, `You review pull requests in this repository. Pull request #%[1]d was closed without being merged into %[3]s, so its change is not there. %[2]s asked you to make a change on %[3]s for it, and you are making it now. The repository is checked out in the current directory at the head of %[3]s, commit %[4]s.
 `, p.Number, asker, p.Base, p.HeadSHA)
+		if p.ClosedHeadSHA != "" {
+			fmt.Fprintf(&b, `
+The pull request's last commit, %[1]s, is fetched too. "git log --oneline HEAD..%[1]s" lists the commits it had that %[2]s does not, and "git diff HEAD...%[1]s" shows its change. Bring over as much of that work as you were asked to, and no more: none of it is in %[2]s unless you put it there.
+`, p.ClosedHeadSHA, p.Base)
+		}
+	} else {
+		fmt.Fprintf(&b, `You review pull requests in this repository. On pull request #%[1]d, %[2]s asked you to make a change once that pull request was merged. It has been merged into %[3]s now, and you are making the change. The repository is checked out in the current directory at the head of %[3]s, commit %[4]s.
+`, p.Number, asker, p.Base, p.HeadSHA)
+	}
 	if p.MergeSHA != "" {
 		fmt.Fprintf(&b, `
 The pull request went in as commit %[1]s. "git show --stat %[1]s" shows what it brought, and "git diff %[1]s^ %[1]s" the change itself (for a rebase merge, only its last commit).
@@ -358,10 +402,14 @@ The pull request went in as commit %[1]s. "git show --stat %[1]s" shows what it 
 		}
 	}
 
+	readFirst := "the pull request is in, and what was asked may already be partly done, or may need to be done differently than it looked then."
+	if p.Unmerged {
+		readFirst = "the pull request is not in, " + p.Base + " may have moved on since it was closed, and what was asked may already be done there some other way."
+	}
 	fmt.Fprintf(&b, `
 ## What to do
 
-Make the change you were asked for, on the code as it is now. Read the code first: the pull request is in, and what was asked may already be partly done, or may need to be done differently than it looked then.
+Make the change you were asked for, on the code as it is now. Read the code first: %[4]s
 
 - If the change is still needed, make it, with the test that covers it, by editing the files in the checkout with your file tools.
 - If it is no longer needed, or cannot be done as asked, change nothing and say why in "reply", pointing at the file and line that shows it.
@@ -380,7 +428,7 @@ Make the change you were asked for, on the code as it is now. Read the code firs
 
 Answer with a JSON object and nothing else:
 {"reply": "<what you did, in GitHub Markdown>", "commit_message": "<empty unless you made a change>", "pull_request_title": "<the same>", "pull_request_body": "<the same>"}`,
-		changeRules, p.Base, p.Number)
+		changeRules, p.Base, p.Number, readFirst)
 	return b.String()
 }
 
@@ -456,9 +504,6 @@ func (r *runService) CreateFollowUp(ctx context.Context, req *farosv1.CreateFoll
 	if err != nil {
 		return nil, err
 	}
-	if pr.State != "open" && !pr.Merged {
-		return nil, status.Errorf(codes.FailedPrecondition, "pull request #%d was closed without being merged", pr.Number)
-	}
 	askedBy := ""
 	if u := currentUser(ctx); u != nil {
 		askedBy = "@" + u.Login
@@ -466,11 +511,14 @@ func (r *runService) CreateFollowUp(ctx context.Context, req *farosv1.CreateFoll
 	f, err := r.s.store.InsertFollowUp(ctx, &store.FollowUp{
 		OrgID: org.ID, RepositoryID: t.Repository.ID, PRNumber: int32(pr.Number), PRTitle: pr.Title, PRURL: pr.HTMLURL,
 		AskedBy: askedBy, Task: task, Conversation: true,
+		// Closed without a merge: there is nothing to wait for.
+		Unmerged: pr.State != "open" && !pr.Merged,
 	})
 	if err != nil {
 		return nil, err
 	}
-	// A pull request that is merged already is taken up at once.
+	// A pull request that is merged already, or closed without being
+	// merged, is taken up at once.
 	r.s.wakeOwnedWatcher()
 	return followUpPB(f), nil
 }

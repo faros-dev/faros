@@ -46,8 +46,12 @@ type FollowUp struct {
 	// so that the answer goes there.
 	ThreadCommentID int64
 	Conversation    bool
-	State           string
-	StateDetail     string
+	// Unmerged marks a follow-up added on a pull request that was closed
+	// without being merged: it does not wait for a merge that will not
+	// come, and is done on the base branch at once.
+	Unmerged    bool
+	State       string
+	StateDetail string
 	// AskedRunID is the follow-up that recorded it, RunID the run that does
 	// it, OwnedPRID the pull request that run opened.
 	AskedRunID *string
@@ -59,7 +63,7 @@ type FollowUp struct {
 }
 
 const followUpCols = `f.id, f.org_id, f.repository_id, p.full_name, f.pr_number, f.pr_title, f.pr_url, f.asked_by, f.task,
-	f.thread_comment_id, f.conversation, f.state, f.state_detail, f.asked_run_id, f.run_id, f.owned_pr_id, f.checked_at,
+	f.thread_comment_id, f.conversation, f.unmerged, f.state, f.state_detail, f.asked_run_id, f.run_id, f.owned_pr_id, f.checked_at,
 	f.created_at, f.updated_at`
 
 const followUpFrom = ` FROM follow_ups f JOIN repositories p ON p.id=f.repository_id `
@@ -67,7 +71,7 @@ const followUpFrom = ` FROM follow_ups f JOIN repositories p ON p.id=f.repositor
 func scanFollowUp(row pgx.Row) (*FollowUp, error) {
 	var f FollowUp
 	if err := row.Scan(&f.ID, &f.OrgID, &f.RepositoryID, &f.Repository, &f.PRNumber, &f.PRTitle, &f.PRURL, &f.AskedBy,
-		&f.Task, &f.ThreadCommentID, &f.Conversation, &f.State, &f.StateDetail, &f.AskedRunID, &f.RunID, &f.OwnedPRID,
+		&f.Task, &f.ThreadCommentID, &f.Conversation, &f.Unmerged, &f.State, &f.StateDetail, &f.AskedRunID, &f.RunID, &f.OwnedPRID,
 		&f.CheckedAt, &f.CreatedAt, &f.UpdatedAt); err != nil {
 		return nil, mapErr(err)
 	}
@@ -92,10 +96,10 @@ func (s *Store) InsertFollowUp(ctx context.Context, f *FollowUp) (*FollowUp, err
 	var id string
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO follow_ups (org_id, repository_id, pr_number, pr_title, pr_url, asked_by, task, thread_comment_id,
-			conversation, asked_run_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+			conversation, asked_run_id, unmerged)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
 		f.OrgID, f.RepositoryID, f.PRNumber, f.PRTitle, f.PRURL, f.AskedBy, f.Task, f.ThreadCommentID, f.Conversation,
-		f.AskedRunID).Scan(&id)
+		f.AskedRunID, f.Unmerged).Scan(&id)
 	if err != nil {
 		return nil, mapErr(err)
 	}
