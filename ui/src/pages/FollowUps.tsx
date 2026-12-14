@@ -32,7 +32,10 @@ function StateBadge({ state }: { state: FollowUp["state"] }) {
   return <span className={`badge ${s.className}`}>{s.label}</span>;
 }
 
-/** Adds a follow-up by hand: a pull request, and what to do once it merges. */
+/**
+ * Adds a follow-up by hand: a pull request, and what to do once it merges. One on
+ * a pull request merged already, or closed without being merged, is taken up now.
+ */
 function AddForm({ org, onAdded, onCancel }: { org: string; onAdded: () => Promise<void>; onCancel: () => void }) {
   const repos = useLoad(`follow-up-form-repositories:${org}`, () => api.listRepositories(org));
   const [repositoryId, setRepositoryId] = useState("");
@@ -65,7 +68,8 @@ function AddForm({ org, onAdded, onCancel }: { org: string; onAdded: () => Promi
       <h2>Add a follow-up</h2>
       <p className="muted">
         Once the pull request is merged, the reviewer makes the change on the base branch, opens a pull request from it
-        and works on that pull request until its checks pass. A pull request that is merged already is taken up now.
+        and works on that pull request until its checks pass. A pull request that is merged already is taken up now, and
+        so is one closed without being merged: the change is made on its base branch and can bring over its work.
       </p>
       {error && <ErrorBanner message={error} />}
       {repos.error && <ErrorBanner message={repos.error} onRetry={() => void repos.reload()} />}
@@ -100,7 +104,7 @@ function AddForm({ org, onAdded, onCancel }: { org: string; onAdded: () => Promi
             </label>
           </div>
           <label className="field">
-            <span className="field-label">What to do once it merges</span>
+            <span className="field-label">What to do once it merges, or now if it is closed</span>
             <textarea
               rows={4}
               value={task}

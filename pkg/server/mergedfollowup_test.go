@@ -104,6 +104,12 @@ func TestFollowUpAfterMerge(t *testing.T) {
 			defer mu.Unlock()
 			fmt.Fprint(w, pull(12, state12, false, ""))
 		})
+		mux.HandleFunc("GET /repos/upstream/project/pulls/12/comments", func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `[]`)
+		})
+		mux.HandleFunc("GET /repos/upstream/project/issues/12/comments", func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `[{"id":5,"body":"Closing: superseded, but the retry loop is worth keeping.","user":{"login":"bob","type":"User"}}]`)
+		})
 		mux.HandleFunc("GET /repos/upstream/project/branches/main", func(w http.ResponseWriter, _ *http.Request) {
 			fmt.Fprint(w, `{"name":"main","commit":{"sha":"main-head"}}`)
 		})
@@ -310,6 +316,22 @@ func TestFollowUpAfterMerge(t *testing.T) {
 		t.Errorf("a done follow-up is still listed: %+v", left)
 	}
 
+	// Asked in a comment on the merged pull request: answered on main as it
+	// is now, with the merge commit fetched next to it, so that a change
+	// does not bring the pull request's commits in again.
+	f.gh.comments = "[" + comment(3, "alice", "pull", 11, start.Add(3*time.Minute), "@review-bot can you also rename the helper in a follow-up PR?") + "]"
+	f.poll(t, store.RepositoryPoll{Cursor: start.Add(150 * time.Second)})
+	onMerged := runByThread(3)
+	if onMerged.HeadSHA != "main-head" || onMerged.BaseSHA != "merge11" || onMerged.HeadRef != "refs/heads/main" {
+		t.Errorf("the follow-up on a merged pull request = %+v", onMerged)
+	}
+	if !strings.Contains(onMerged.Prompt, "merged into main") || !strings.Contains(onMerged.Prompt, `"git diff merge11^ merge11"`) {
+		t.Errorf("the follow-up on a merged pull request does not say so:\n%s", onMerged.Prompt)
+	}
+	if _, err := s.store.CancelRun(ctx, f.org.ID, onMerged.ID); err != nil {
+		t.Fatal(err)
+	}
+
 	// Added by hand, by an admin, on a pull request that is then closed
 	// without being merged: dropped, and said so on the pull request.
 	if _, err := rs.CreateFollowUp(asAlice, &farosv1.CreateFollowUpRequest{Org: f.org.Slug, RepositoryId: f.repo.ID, PullRequestNumber: 12}); status.Code(err) != codes.InvalidArgument {
@@ -335,6 +357,46 @@ func TestFollowUpAfterMerge(t *testing.T) {
 	}
 	if said := hubForge.comments["12"]; len(said) != 1 || !strings.Contains(said[0], "closed without being merged") || !ownReply(said[0]) {
 		t.Errorf("said on pull request 12: %q", said)
+	}
+
+	// Added by hand on the pull request now that it is closed without being
+	// merged: not refused, and not waiting for a merge that will not come.
+	// It is taken up at once on main, with the closed pull request's last
+	// commit fetched next to it.
+	closedByHand, err := rs.CreateFollowUp(asAlice, &farosv1.CreateFollowUpRequest{Org: f.org.Slug, RepositoryId: f.repo.ID, PullRequestNumber: 12,
+		Task: "Open a pull request with the retry loop from this one."})
+	if err != nil {
+		t.Fatalf("adding a follow-up on a closed pull request: %v", err)
+	}
+	if got, _ := s.store.GetFollowUp(ctx, closedByHand.GetId()); !got.Unmerged {
+		t.Errorf("a follow-up on a closed pull request is not marked: %+v", got)
+	}
+	s.checkDueFollowUps(ctx)
+	closedFU, _ := s.store.GetFollowUp(ctx, closedByHand.GetId())
+	if closedFU.State != store.FollowUpWorking || closedFU.RunID == nil {
+		t.Fatalf("a closed pull request's follow-up is not taken up at once: %+v", closedFU)
+	}
+	closedRun, err := s.store.GetRun(ctx, f.org.ID, *closedFU.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if closedRun.HeadSHA != "main-head" || closedRun.BaseSHA != "head12" || closedRun.HeadRef != "refs/heads/main" || closedRun.PRNumber != 12 {
+		t.Errorf("the run on a closed pull request = %+v", closedRun)
+	}
+	for _, want := range []string{"#12 was closed without being merged into main", "@alice asked you", "commit main-head",
+		`"git diff HEAD...head12"`, "the pull request is not in", "the retry loop from this one", "retry loop is worth keeping"} {
+		if !strings.Contains(closedRun.Prompt, want) {
+			t.Errorf("the closed pull request's prompt lacks %q", want)
+		}
+	}
+	if strings.Contains(closedRun.Prompt, "once that pull request was merged") || strings.Contains(closedRun.Prompt, "git show --stat") {
+		t.Errorf("the closed pull request's prompt speaks of a merge:\n%s", closedRun.Prompt)
+	}
+	if _, err := rs.DropFollowUp(asAlice, &farosv1.DropFollowUpRequest{Org: f.org.Slug, Id: closedFU.ID}); err != nil {
+		t.Fatalf("drop: %v", err)
+	}
+	if r, _ := s.store.GetRun(ctx, f.org.ID, closedRun.ID); r.Status != store.RunCancelled {
+		t.Errorf("the dropped follow-up's run: %+v", r)
 	}
 
 	// Dropped by a person, once. A dropped follow-up cannot be started.

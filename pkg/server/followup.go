@@ -368,6 +368,24 @@ func (s *Server) queueSaid(ctx context.Context, t *store.RepositoryTarget, in sa
 		Asker:            author,
 		ChangeTarget:     changeTarget(pr),
 	}
+	// A pull request that is merged or closed is answered on its base branch
+	// as it is now, since a change asked for there goes into that branch:
+	// made on the pull request's old head instead, a pull request from it
+	// would bring a squashed or rebased pull request's commits in again. What
+	// the pull request did is fetched next to it: the commit it went in as,
+	// or, closed without being merged, its last commit.
+	var closed *closedPR
+	if pr.State != "open" {
+		head, err := api.BranchHead(ctx, t.Repository.FullName, pr.Base.Ref)
+		if err != nil {
+			return failed(err)
+		}
+		closed = &closedPR{Merged: pr.Merged, Base: pr.Base.Ref, PRHeadSHA: pr.Head.SHA}
+		if pr.Merged {
+			closed.MergeSHA = pr.MergeCommitSHA
+		}
+		parts.HeadSHA, parts.BaseSHA, parts.Closed = head, closed.fetched(), closed
+	}
 	// The pull request's line comments are read once, when the thread or a
 	// link needs them: GitHub has no call for one thread.
 	var lineComments []gh.Comment
@@ -383,6 +401,9 @@ func (s *Server) queueSaid(ctx context.Context, t *store.RepositoryTarget, in sa
 	}
 	n := newRun(t, pr, cfg, store.TriggerComment)
 	n.Kind, n.ReplyCommentID, n.AskedBy = store.KindFollowUp, c.ID, author
+	if closed != nil {
+		n.HeadSHA, n.BaseSHA, n.HeadRef = parts.HeadSHA, parts.BaseSHA, "refs/heads/"+closed.Base
+	}
 	if review != nil {
 		parts.ReviewedSHA, parts.ReviewSummary = review.HeadSHA, review.Summary
 	}
@@ -621,6 +642,32 @@ type followUpParts struct {
 	Asker string
 	// ChangeTarget says where a pull request with a change would go.
 	ChangeTarget string
+	// Closed is set for a pull request that is merged or closed. HeadSHA is
+	// then the head of its base branch, which is checked out, and BaseSHA
+	// the commit fetched next to it; see closedPR.
+	Closed *closedPR
+}
+
+// closedPR is what a follow-up's prompt says about a pull request that is
+// no longer open.
+type closedPR struct {
+	Merged bool
+	// Base is the branch it was to be merged into.
+	Base string
+	// MergeSHA is the commit a merged pull request went in as; empty when
+	// the provider did not say.
+	MergeSHA string
+	// PRHeadSHA is the pull request's last commit.
+	PRHeadSHA string
+}
+
+// fetched is the commit fetched next to the base branch: the one that shows
+// what the pull request did.
+func (c *closedPR) fetched() string {
+	if c.Merged && c.MergeSHA != "" {
+		return c.MergeSHA
+	}
+	return c.PRHeadSHA
 }
 
 // changeTarget says, for the prompt, where a pull request made from a change
@@ -712,11 +759,19 @@ func buildFollowUpPrompt(p followUpParts) string {
 	default:
 		b.WriteString("You review pull requests in this repository. Someone has addressed you in a comment on the conversation of one you have not reviewed, and you are answering there.")
 	}
-	fmt.Fprintf(&b, ` The repository is checked out in the current directory at the pull request's current head commit, %[1]s.
+	if c := p.Closed; c != nil {
+		writeClosedCheckout(&b, c, p.HeadSHA)
+	} else {
+		fmt.Fprintf(&b, ` The repository is checked out in the current directory at the pull request's current head commit, %[1]s.
 
 The base commit is %[2]s. Run "git diff %[2]s...HEAD" to see what the pull request changes as it stands now.
 `, p.HeadSHA, p.BaseSHA)
+	}
 	switch {
+	case reviewed && p.Closed != nil:
+		fmt.Fprintf(&b, `
+Your review was of commit %[1]s, which is not in the checkout. Line numbers in your comments are those of that commit.
+`, p.ReviewedSHA)
 	case reviewed && p.ReviewedSHA != p.HeadSHA:
 		fmt.Fprintf(&b, `
 Your review was of commit %[1]s, and the pull request has changed since. "git diff %[1]s HEAD" shows how, unless the branch was rewritten and that commit is gone. Line numbers in your comments are those of the commit you reviewed.
@@ -839,6 +894,26 @@ Answer with a JSON object and nothing else:
 {"reply": "<your answer in GitHub Markdown, or empty>", "commit_message": "<empty unless you made a change>", "pull_request_title": "<the same>", "pull_request_body": "<the same>", "after_merge": "<empty unless the change is to wait for the merge>"}`,
 		p.Asker, changeRules, p.ChangeTarget)
 	return b.String()
+}
+
+// writeClosedCheckout says, for a pull request that is merged or closed,
+// what is checked out and how to see what the pull request did.
+func writeClosedCheckout(b *strings.Builder, c *closedPR, head string) {
+	switch {
+	case c.Merged:
+		fmt.Fprintf(b, ` The pull request is merged into %[1]s. The repository is checked out in the current directory at the head of %[1]s, commit %[2]s, which has it.
+`, c.Base, head)
+		if c.MergeSHA != "" {
+			fmt.Fprintf(b, `
+It went in as commit %[1]s. "git show --stat %[1]s" shows what it brought, and "git diff %[1]s^ %[1]s" the change itself (for a rebase merge, only its last commit).
+`, c.MergeSHA)
+		}
+	default:
+		fmt.Fprintf(b, ` The pull request was closed without being merged into %[1]s, so its change is not there. The repository is checked out in the current directory at the head of %[1]s, commit %[2]s.
+
+The pull request's last commit, %[3]s, is fetched too. "git log --oneline HEAD..%[3]s" lists the commits it had that %[1]s does not, and "git diff HEAD...%[3]s" shows its change. A change you are asked for is made on %[1]s: bring over as much of the pull request's work as you are asked to, and no more.
+`, c.Base, head, c.PRHeadSHA)
+	}
 }
 
 // say posts the reviewer's words where the run was asked for: in the thread

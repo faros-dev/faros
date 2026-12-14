@@ -677,7 +677,12 @@ fix.
   request right away. Only a run that fails leaves it standing.
 - **Added by hand.** A follow-up can also be added from the UI: a
   repository, a pull request and what to do, in the words of whoever adds
-  it. Its answer goes on the pull request's conversation.
+  it. Its answer goes on the pull request's conversation. One added on a
+  pull request closed without being merged is marked `unmerged`: there is no
+  merge to wait for, so it is taken up at the next look like a merged one,
+  with the closed pull request's last commit as the run's base instead of a
+  merge commit (GitHub keeps it under `refs/pull/<n>/head`), so the change
+  can bring its work over.
 - **A follow-up that waits** is a row in `follow_ups`: the pull request, who
   asked, the task, where it was asked, and a state (waiting, working, done,
   failed, dropped). The watcher that looks after the reviewer's pull
@@ -688,7 +693,12 @@ fix.
   task and what was said on the pull request (its threads on lines and its
   conversation, bots left out, the reviewer's own marked), since the task
   usually points at them ("take up alice's comments"). Closed without being
-  merged: dropped, and said so where it was asked. The run's change becomes
+  merged while waiting: dropped, and said so where it was asked. A comment
+  to the reviewer on a pull request that is merged or closed is answered on
+  the head of the base branch, not on the pull request's old head, with the
+  merge commit (or, unmerged, the pull request's last commit) fetched as the
+  run's base: a change made on the old head would bring a squashed or
+  rebased pull request's commits in again. The run's change becomes
   a pull request into the base branch, owned and looked after like any
   other; the answer goes where the request was made. A run that fails
   leaves the follow-up for a person, who retries the run; the rerun takes

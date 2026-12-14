@@ -204,6 +204,30 @@ func TestBuildFollowUpPrompt(t *testing.T) {
 	if !strings.Contains(p, "pkg/a.go, line 7 of the commit you reviewed") {
 		t.Error("an outdated comment is not located in the commit that was reviewed")
 	}
+
+	// Merged: the base branch is checked out, and the merge commit shows
+	// what the pull request did.
+	parts.HeadSHA, parts.BaseSHA, parts.ReviewedSHA = "main-head", "merge1", "head1"
+	parts.Closed = &closedPR{Merged: true, Base: "main", MergeSHA: "merge1", PRHeadSHA: "head2"}
+	p = buildFollowUpPrompt(parts)
+	for _, want := range []string{"merged into main", "head of main, commit main-head", `"git diff merge1^ merge1"`,
+		"Your review was of commit head1, which is not in the checkout"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("the merged pull request's prompt lacks %q", want)
+		}
+	}
+	if strings.Contains(p, "current head commit") || strings.Contains(p, "git diff head1 HEAD") {
+		t.Errorf("the merged pull request's prompt speaks of its head as checked out:\n%s", p)
+	}
+	// Closed without being merged: its last commit is fetched instead.
+	parts.BaseSHA = "head2"
+	parts.Closed = &closedPR{Base: "main", PRHeadSHA: "head2"}
+	p = buildFollowUpPrompt(parts)
+	for _, want := range []string{"closed without being merged into main", "commit main-head", `"git diff HEAD...head2"`} {
+		if !strings.Contains(p, want) {
+			t.Errorf("the closed pull request's prompt lacks %q", want)
+		}
+	}
 }
 
 // postedReview records a finished review of a pull request of f's repository,
