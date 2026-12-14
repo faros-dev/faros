@@ -79,6 +79,13 @@ message JobAssignment {
   // it changed. The runner never pushes: it has no credentials to. The
   // control plane turns the changes into a commit.
   bool may_change = 17;
+  // A commit to squash-merge into the checkout before the harness runs,
+  // without committing: its changes are left in the files, and where they
+  // conflict with head_sha the files carry git's conflict markers. Set when
+  // the reviewer brings its own pull request up to date with its base:
+  // head_sha is then the head of the base branch and this is the pull
+  // request's head. Implies may_change.
+  string squash_sha = 18;
 }
 
 enum JobKind {
@@ -153,6 +160,10 @@ message RunResult {
   // now. The server records it and asks again when the merge happens. Empty
   // otherwise.
   string after_merge = 8;
+  // The job's squash_sha, once the runner squashed it into the checkout. A
+  // runner that does not know squash_sha leaves it empty, and the server
+  // then pushes nothing: the change would lack the pull request's own.
+  string squashed_sha = 9;
 }
 
 // What a digest's harness chose to say, one line per event it kept.

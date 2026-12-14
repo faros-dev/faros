@@ -631,6 +631,9 @@ fix.
   - a person's comment is waiting: queue an iteration with the comments;
   - the review of the head commit is not finished: wait (and start it if
     nobody did);
+  - it conflicts with its base (GitHub's `mergeable` is false and
+    `mergeable_state` is `dirty`), even when it was ready: queue a rebase
+    (below), counted like any iteration nobody asked for;
   - a check failed, or the review has errors or warnings: queue an iteration
     with the failures (with the end of the job's log, see below) and the
     findings, unless the attempts are used up, in which case stop and say so;
@@ -653,6 +656,23 @@ fix.
   commit is pushed to the branch without force, so a branch that moved fails
   the push and the next look takes the new head. An iteration nobody asked
   for that changes nothing stops the loop: the same thing would fail again.
+  What people asked comes first in its prompt; a failure no edit can fix (a
+  sign-off, a CI outage) gets one sentence in the reply.
+- **A rebase** is an iteration that brings the pull request up to date with
+  its base, queued when it conflicts or when a comment asks for one
+  ("rebase", "update the branch", "resolve the conflicts"). The harness can
+  run only read-only git, so the runner does the merge: the run checks out
+  the head of the base branch, and the job's `squash_sha`, the pull
+  request's head, is applied to the files with `git merge --squash` before
+  the harness starts, conflicts left marked and listed in the prompt; the
+  index is reset so the files the pull request adds read as new. What the
+  harness leaves becomes one commit on the base head, which replaces the
+  branch (a forced update, only while the branch is still at the head the
+  run started from; the branch is the reviewer's own). The runner echoes
+  `squashed_sha` in its result, and without it nothing is pushed: a runner
+  that does not know `squash_sha` would replace the branch without the pull
+  request's change. A rebase is told apart from other iterations by its
+  checkout, `refs/heads/<base>`, so it needs no column of its own.
 - **Comments on it** from people who may ask (on a line; on the conversation
   when they mention the reviewer) are not answered one by one. They mark the
   row, and the next iteration reads everything said since the last one, does

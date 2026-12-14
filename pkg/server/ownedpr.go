@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"path"
+	"regexp"
 	"strings"
 	"time"
 
@@ -29,6 +30,12 @@ import (
 //     its own review marks as an error or a warning.
 //   - When someone with the right to ask comments on it (on a line, or on the
 //     conversation mentioning the reviewer), the reviewer takes that up.
+//   - When it conflicts with its base, or someone asks for a rebase, the
+//     reviewer brings it up to date: a run checks out the head of the base
+//     branch, the runner squashes the pull request's head into it, the
+//     harness resolves what conflicts, and the result replaces the branch as
+//     one commit on the base. The branch is the reviewer's own, so replacing
+//     it takes nobody's work.
 //
 // Each of these is a run of kind iteration. After a fixed number of
 // iterations nobody asked for, the reviewer stops and says so; a person's
@@ -470,7 +477,9 @@ func (s *Server) checkOwned(ctx context.Context, o *store.OwnedPullRequest) {
 		_ = s.store.SetOwnedTitle(ctx, o.ID, pr.Title)
 	}
 	feedback := o.FeedbackAt != nil
-	if !feedback && o.Phase != store.PhaseChecking {
+	// The base moving on can make a pull request that was ready conflict.
+	conflicts := pr.Conflicts()
+	if !feedback && o.Phase != store.PhaseChecking && !(conflicts && o.Phase == store.PhaseReady) {
 		// Ready or stopped: only a person can change that now.
 		return
 	}
@@ -501,9 +510,12 @@ func (s *Server) checkOwned(ctx context.Context, o *store.OwnedPullRequest) {
 	reviewPending, findings := s.ownReview(ctx, t, pr)
 
 	todo := describeTodo(failed, findings)
+	if conflicts {
+		todo = strings.TrimSuffix("conflicts with "+pr.Base.Ref+"; "+todo, "; ")
+	}
 	switch {
 	case feedback:
-		s.iterate(ctx, t, api, o, pr, failed, findings, true)
+		s.iterate(ctx, t, api, o, pr, failed, findings, true, conflicts)
 	case seen == 0 && pr.HasLabel(needsOKToTest):
 		// Prow runs nothing for an author it does not know. Without this
 		// the pull request would look as if it had no checks at all.
@@ -516,7 +528,7 @@ func (s *Server) checkOwned(ctx context.Context, o *store.OwnedPullRequest) {
 		s.commentOwned(ctx, t, o, "I am stopping here: after "+fmt.Sprint(o.Attempts)+" attempts there is still something to fix ("+todo+
 			"). Someone has to look. Comment here, mentioning me, to have me try again.")
 	case todo != "":
-		s.iterate(ctx, t, api, o, pr, failed, findings, false)
+		s.iterate(ctx, t, api, o, pr, failed, findings, false, conflicts)
 	case pending > 0:
 		phase(store.PhaseChecking, fmt.Sprintf("waiting for %d check(s) on %s", pending, short(pr.Head.SHA)))
 	case awaited:
@@ -611,9 +623,29 @@ func (s *Server) feedback(ctx context.Context, t *store.RepositoryTarget, api *g
 	return out, nil
 }
 
+// asksRebaseRE matches a request to bring a pull request up to date with its
+// base: "rebase", "update the branch", "resolve the conflicts".
+var asksRebaseRE = regexp.MustCompile(`(?i)\b(re-?base|update (the |this |your )?(branch|pr|pull request)|(resolve|fix) (the |these |those )?(merge )?conflicts?|merge conflicts?|conflicts? with (main|master|the base))`)
+
+// asksRebase reports whether a comment asks for the pull request to be
+// brought up to date with its base.
+func asksRebase(body string) bool {
+	return asksRebaseRE.MatchString(body)
+}
+
+// isRebase reports whether a run brings the reviewer's pull request up to
+// date with its base: an iteration checked out at the head of the base
+// branch rather than of the pull request. Its BaseSHA is then the pull
+// request's head, which the runner squashes in.
+func isRebase(run *store.Run) bool {
+	return run.Kind == store.KindIteration && run.BaseRef != "" && run.HeadRef == "refs/heads/"+run.BaseRef
+}
+
 // iterate queues a run that works on the pull request: it is given what
-// failed, what the review found and, with feedback, what people said.
-func (s *Server) iterate(ctx context.Context, t *store.RepositoryTarget, api *gh.API, o *store.OwnedPullRequest, pr *gh.PullRequest, failed []gh.Check, findings []store.FindingRow, feedback bool) {
+// failed, what the review found and, with feedback, what people said. With
+// rebase, or when someone asks for one, the run starts from the head of the
+// base branch with the pull request squashed in.
+func (s *Server) iterate(ctx context.Context, t *store.RepositoryTarget, api *gh.API, o *store.OwnedPullRequest, pr *gh.PullRequest, failed []gh.Check, findings []store.FindingRow, feedback, rebase bool) {
 	log := s.log.With("repository", o.Repository, "pr", o.Number)
 	readUntil := time.Now()
 	parts := iterationParts{
@@ -634,6 +666,18 @@ func (s *Server) iterate(ctx context.Context, t *store.RepositoryTarget, api *gh
 			return
 		}
 		parts.Comments = comments
+		for _, c := range comments {
+			rebase = rebase || asksRebase(c.Body)
+		}
+	}
+	baseHead := ""
+	if rebase {
+		var err error
+		if baseHead, err = api.BranchHead(ctx, o.Repository, pr.Base.Ref); err != nil {
+			log.Warn("could not read the base branch", "branch", pr.Base.Ref, "error", err)
+			return
+		}
+		parts.Rebase, parts.BaseHead, parts.Base, parts.Conflicts = true, baseHead, pr.Base.Ref, pr.Conflicts()
 	}
 	logs := 0
 	for i, c := range failed {
@@ -671,6 +715,11 @@ func (s *Server) iterate(ctx context.Context, t *store.RepositoryTarget, api *gh
 	}
 	n := newRun(t, pr, cfg, trigger)
 	n.Kind, n.OwnedPRID, n.Prompt = store.KindIteration, &o.ID, buildIterationPrompt(parts)
+	if rebase {
+		// The base branch's head is checked out and the pull request's head
+		// squashed into it; see isRebase.
+		n.HeadSHA, n.BaseSHA, n.HeadRef = baseHead, pr.Head.SHA, "refs/heads/"+pr.Base.Ref
+	}
 	run, _, superseded, err := s.store.QueueRun(ctx, n)
 	if err != nil {
 		log.Error("could not queue an iteration", "error", err)
@@ -683,6 +732,9 @@ func (s *Server) iterate(ctx context.Context, t *store.RepositoryTarget, api *gh
 		log.Error("could not record the iteration", "error", err)
 	}
 	why := describeTodo(failed, findings)
+	if rebase {
+		why = strings.TrimSuffix("bringing it up to date with "+pr.Base.Ref+"; "+why, "; ")
+	}
 	if feedback {
 		why = strings.TrimPrefix(fmt.Sprintf("%d comment(s) from people; %s", len(parts.Comments), why), "; ")
 		why = strings.TrimSuffix(why, "; ")
@@ -712,6 +764,14 @@ type iterationParts struct {
 	// Attempt is which unasked iteration this is, of MaxAttempts.
 	Attempt     int32
 	MaxAttempts int32
+	// Rebase is set when the run brings the pull request up to date with
+	// Base: the checkout is at BaseHead, and HeadSHA, the pull request's
+	// head, is squashed into it. Conflicts says GitHub found the two to
+	// conflict.
+	Rebase    bool
+	Base      string
+	BaseHead  string
+	Conflicts bool
 }
 
 func clip(text string, max int) string {
@@ -736,12 +796,27 @@ func buildIterationPrompt(p iterationParts) string {
 		asker = "someone"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, `You opened this pull request yourself, asked for by %[1]s on pull request #%[2]d, and you look after it until it can be merged. Something on it needs your attention now. The repository is checked out in the current directory at the pull request's head commit, %[3]s.
+	if p.Rebase {
+		why := "You were asked to bring it up to date with " + p.Base + "."
+		if p.Conflicts {
+			why = "It conflicts with " + p.Base + ", so it cannot be merged as it is, and you are bringing it up to date."
+		}
+		fmt.Fprintf(&b, `You opened this pull request yourself, asked for by %[1]s on pull request #%[2]d, and you look after it until it can be merged. %[3]s
+
+The repository is checked out in the current directory at the head of %[4]s, commit %[5]s. The pull request's own changes, from its head commit %[6]s, were applied on top without a commit, as "git merge --squash" does; "The squashed commit" at the end says which files conflict. "git diff HEAD...%[6]s" shows what the pull request changes, and "git diff" what is in the checkout now.
+
+What the checkout holds when you finish replaces the pull request's branch as one commit on %[4]s.
+
+Pull request title: %[7]q
+`, asker, p.SourcePR, why, p.Base, p.BaseHead, p.HeadSHA, title)
+	} else {
+		fmt.Fprintf(&b, `You opened this pull request yourself, asked for by %[1]s on pull request #%[2]d, and you look after it until it can be merged. Something on it needs your attention now. The repository is checked out in the current directory at the pull request's head commit, %[3]s.
 
 The base commit is %[4]s. Run "git diff %[4]s...HEAD" to see what the pull request changes.
 
 Pull request title: %[5]q
 `, asker, p.SourcePR, p.HeadSHA, p.BaseSHA, title)
+	}
 
 	fmt.Fprintf(&b, "\n## What a review looks for\n\nReviews here follow these instructions; your change is held to them too.\n\n%s\n", strings.TrimSpace(p.Instructions))
 	if repo := strings.TrimSpace(p.RepoInstructions); repo != "" {
@@ -793,17 +868,24 @@ Pull request title: %[5]q
 		}
 	}
 
+	rebaseTodo, message := "", `Set "commit_message" when you changed something; leave it empty when nothing needed changing.`
+	if p.Rebase {
+		rebaseTodo = fmt.Sprintf(`- Bringing it up to date, first: resolve every conflict marker so that the pull request does on %[1]s what it did before, and keep %[1]s's own changes. For generated files (go.sum, lockfiles, generated code) take %[1]s's version and make the pull request's change to it again; the pull request's description and its commits ("git log HEAD..%[2]s") say what it was. Search the checkout for "<<<<<<<" before you finish: none may be left.
+`, p.Base, p.HeadSHA)
+		message = `Set "commit_message" to a message for the whole pull request, since this one commit replaces its commits; leave it empty only when the pull request's change is in ` + p.Base + ` already and nothing is left to commit.`
+	}
 	fmt.Fprintf(&b, `
 ## What to do
 
-Deal with everything above by editing the files in the checkout with your file tools, in one go.
+Deal with everything above by editing the files in the checkout with your file tools, in one go. When people asked you for something, that comes first and leads your reply.
 
-- A failed check: find what in the code makes it fail and fix that. When the failure is not this pull request's doing (a test that fails on the base commit too, a broken or flaky CI system), change nothing for it and say so in the reply, with how you know.
+%[4]s- A failed check: find what in the code makes it fail and fix that. When the failure is not this pull request's doing (a test that fails on the base commit too, a broken or flaky CI system), change nothing for it and say so in the reply, with how you know.
 - A finding of the review: fix it if it is right. If it is wrong, change nothing for it and say why in the reply.
 - What people said: do what they ask, as far as it belongs in this pull request, and answer their questions in the reply. Say so when you are not doing something they asked for, and why.
+- A failure no edit to the files can fix (a commit's sign-off or author, a CI outage, a missing approval): change nothing for it, and give it one sentence in the reply, after what was asked.
 
 %[1]s
-- The commit is pushed to this pull request's branch. Set "commit_message" when you changed something; leave it empty when nothing needed changing.
+- The commit is pushed to this pull request's branch. %[5]s
 - This is iteration %[2]d of at most %[3]d made without a person asking. Fix the cause, not the symptom: an iteration that leaves the same thing failing is one fewer left.
 
 ## Rules that always apply
@@ -814,7 +896,7 @@ Deal with everything above by editing the files in the checkout with your file t
 
 Answer with a JSON object and nothing else:
 {"reply": "<what you did, in GitHub Markdown>", "commit_message": "<empty when you changed nothing>"}`,
-		changeRules, p.Attempt, p.MaxAttempts)
+		changeRules, p.Attempt, p.MaxAttempts, rebaseTodo, message)
 	return b.String()
 }
 
@@ -844,6 +926,13 @@ func (s *Server) finishIteration(ctx context.Context, t *store.RepositoryTarget,
 	}
 	text := strings.TrimSpace(result.GetReply())
 	pushed := ""
+	rebase := isRebase(run)
+	if rebase && result.GetSquashedSha() != run.BaseSHA {
+		// The runner did not squash the pull request in, so what it sent
+		// back would replace the branch without the pull request's change.
+		fail("the runner did not bring in the pull request's changes; it is probably too old to rebase, so upgrade it", nil)
+		return
+	}
 	if change := result.GetChange(); len(change.GetFiles()) > 0 {
 		files, err := validateChange(change.GetFiles())
 		if err != nil {
@@ -858,18 +947,33 @@ func (s *Server) finishIteration(ctx context.Context, t *store.RepositoryTarget,
 		logLine("phase", fmt.Sprintf("Pushing the change to %d file(s)", len(files)))
 		// The branch is in the reviewer's fork when it may not push to the
 		// repository itself.
-		sha, err := api.Commit(ctx, o.PushRepository(), run.HeadSHA, commitMessage(change), files)
+		message := commitMessage(change)
+		if rebase && strings.TrimSpace(change.GetCommitMessage()) == "" {
+			message = o.Title
+		}
+		// For a rebase run.HeadSHA is the head of the base branch, so the
+		// commit lands on the base as it is now.
+		sha, err := api.Commit(ctx, o.PushRepository(), run.HeadSHA, message, files)
 		if err != nil {
 			err = forkProblem(err, t.Connection.Slug, o.HeadRepository)
 			fail("the change could not be committed: "+changeProblem(err, t), err)
 			return
 		}
-		if err := api.AdvanceBranch(ctx, o.PushRepository(), o.Branch, sha); err != nil {
+		if rebase {
+			err = api.ReplaceBranch(ctx, o.PushRepository(), o.Branch, run.BaseSHA, sha)
+		} else {
+			err = api.AdvanceBranch(ctx, o.PushRepository(), o.Branch, sha)
+		}
+		if err != nil {
 			fail("the change could not be pushed; the branch probably moved while it was written", err)
 			return
 		}
 		pushed = sha
-		text = strings.TrimSpace("Pushed " + short(sha) + ".\n\n" + text)
+		if rebase {
+			text = strings.TrimSpace(fmt.Sprintf("Rebased onto %s as %s.\n\n%s", o.BaseRef, short(sha), text))
+		} else {
+			text = strings.TrimSpace("Pushed " + short(sha) + ".\n\n" + text)
+		}
 	}
 	url := ""
 	if text != "" {

@@ -185,6 +185,15 @@ func (s *Server) tellNotRun(ctx context.Context, t *store.RepositoryTarget, run 
 	s.setCheck(ctx, t, run, gh.CheckRun{Status: "completed", Conclusion: "neutral", Title: title, Summary: detail})
 }
 
+// squashSHA is the commit a run has the runner squash into its checkout:
+// the pull request's head, when the run brings it up to date with its base.
+func squashSHA(run *store.Run) string {
+	if isRebase(run) {
+		return run.BaseSHA
+	}
+	return ""
+}
+
 // newRun is a run of a pull request at its current head, configured by cfg.
 func newRun(t *store.RepositoryTarget, pr *gh.PullRequest, cfg *runConfig, trigger string) store.NewRun {
 	return store.NewRun{
@@ -417,6 +426,7 @@ func (s *Server) executeRun(parent context.Context, run *store.Run) {
 	stream, err := farosv1.NewRunnerServiceClient(cc).Execute(ctx, &farosv1.JobAssignment{
 		Kind:           kind,
 		MayChange:      kind == farosv1.JobKind_JOB_KIND_FOLLOW_UP,
+		SquashSha:      squashSHA(run),
 		DeepDive:       deepDive,
 		RunId:          run.ID,
 		CloneUrl:       cloneURL,
