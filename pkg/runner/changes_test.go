@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -252,5 +253,94 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"","structu
 	}
 	if res := stream.msgs[len(stream.msgs)-1].GetResult(); res.GetChange() != nil || !strings.Contains(res.GetError(), "model credential") {
 		t.Errorf("a change holding the credential: %v", res)
+	}
+}
+
+// TestSquashIn brings a pull request's commit onto a base that moved on: a
+// file both changed conflicts, a file only the pull request added is there
+// as a new file, and HEAD stays the base, so the change read afterwards is
+// the whole pull request.
+func TestSquashIn(t *testing.T) {
+	ctx := context.Background()
+	repo := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "--quiet", "--initial-branch=main")
+	write("go.mod", "module x\n\nrequire golang.org/x/crypto v0.58.0\n")
+	write("README", "x\n")
+	git("add", ".")
+	git("commit", "--quiet", "-m", "base")
+	git("checkout", "--quiet", "-b", "pr")
+	write("go.mod", "module x\n\nrequire golang.org/x/crypto v0.59.0\n")
+	write("new.go", "package x\n")
+	git("add", ".")
+	git("commit", "--quiet", "-m", "bump")
+	pr := git("rev-parse", "HEAD")
+	git("checkout", "--quiet", "main")
+	write("go.mod", "module x\n\nrequire golang.org/x/crypto v0.58.1\n")
+	git("commit", "--quiet", "-am", "moved on")
+	main := git("rev-parse", "HEAD")
+
+	before, err := takeSnapshot(ctx, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conflicts, err := squashIn(ctx, repo, pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(conflicts, []string{"go.mod"}) {
+		t.Errorf("conflicts = %v", conflicts)
+	}
+	if got := git("rev-parse", "HEAD"); got != main {
+		t.Errorf("HEAD moved to %s", got)
+	}
+	if mod, _ := os.ReadFile(filepath.Join(repo, "go.mod")); !strings.Contains(string(mod), "<<<<<<<") {
+		t.Errorf("go.mod has no conflict markers:\n%s", mod)
+	}
+	// The harness resolves the conflict.
+	write("go.mod", "module x\n\nrequire golang.org/x/crypto v0.59.0\n")
+	changed, err := before.changes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, c := range changed {
+		paths = append(paths, c.GetPath())
+	}
+	slices.Sort(paths)
+	if !slices.Equal(paths, []string{"go.mod", "new.go"}) {
+		t.Errorf("changed = %v", paths)
+	}
+	if note := squashNote(pr, conflicts); !strings.Contains(note, "- go.mod") || !strings.Contains(note, pr) {
+		t.Errorf("note = %q", note)
+	}
+
+	// A commit that applies cleanly leaves nothing to resolve.
+	git("checkout", "--quiet", "--", ".")
+	git("clean", "--quiet", "-fd")
+	git("checkout", "--quiet", "-b", "clean", main)
+	write("other.txt", "y\n")
+	git("add", ".")
+	git("commit", "--quiet", "-m", "other")
+	other := git("rev-parse", "HEAD")
+	git("checkout", "--quiet", "main")
+	if conflicts, err := squashIn(ctx, repo, other); err != nil || len(conflicts) != 0 {
+		t.Errorf("a clean squash: %v, %v", conflicts, err)
 	}
 }

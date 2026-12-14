@@ -229,6 +229,8 @@ func (s *service) execute(parent context.Context, job *farosv1.JobAssignment, st
 			res.Reply = scrub(*review.Reply)
 		}
 		res.AfterMerge = scrub(review.AfterMerge)
+		// review squashed it in or failed.
+		res.SquashedSha = job.GetSquashSha()
 		if review.Items != nil {
 			res.Digest = &farosv1.DigestAnswer{Note: scrub(review.Note)}
 			for _, l := range review.Items {
@@ -305,6 +307,17 @@ func (s *service) review(ctx context.Context, job *farosv1.JobAssignment, emit f
 	}
 
 	prompt := job.GetPrompt()
+	if sq := job.GetSquashSha(); sq != "" {
+		emit("phase", "Squashing "+short(sq)+" into "+short(job.GetHeadSha()))
+		conflicts, err := squashIn(ctx, repo, sq)
+		if err != nil {
+			return nil, err
+		}
+		prompt += squashNote(sq, conflicts)
+		if len(conflicts) > 0 {
+			emit("phase", fmt.Sprintf("%d file(s) conflict", len(conflicts)))
+		}
+	}
 	var readDirs []string
 	if len(job.GetSkills()) > 0 {
 		// Skills live beside the checkout, not inside it, so nothing in the
@@ -553,6 +566,14 @@ func validateJob(job *farosv1.JobAssignment, allowLocal bool) error {
 	if !shaRE.MatchString(job.GetHeadSha()) || !shaRE.MatchString(job.GetBaseSha()) {
 		return errors.New("head and base must be full commit SHAs")
 	}
+	if sq := job.GetSquashSha(); sq != "" {
+		switch {
+		case !shaRE.MatchString(sq):
+			return errors.New("the commit to squash in must be a full commit SHA")
+		case job.GetKind() != farosv1.JobKind_JOB_KIND_FOLLOW_UP || !job.GetMayChange():
+			return errors.New("only a job that may change the code squashes a commit in")
+		}
+	}
 	if ref := job.GetHeadRef(); ref != "" && !refRE.MatchString(ref) {
 		return errors.New("head ref is not a valid ref name")
 	}
@@ -624,6 +645,57 @@ func checkout(ctx context.Context, repo string, job *farosv1.JobAssignment) erro
 		return errors.New("the head commit is no longer available; the pull request was probably updated")
 	}
 	return nil
+}
+
+// squashIn applies the changes of commit sha, as against where it and the
+// checkout meet, to the files of the checkout, the way "git merge --squash"
+// does, and commits nothing: HEAD stays where it is, so what the harness
+// leaves differs from HEAD by the whole result. Where the two conflict the
+// file carries git's conflict markers; those files are returned. The index
+// is reset afterwards, so that files the commit adds read as new ones.
+func squashIn(ctx context.Context, repo, sha string) ([]string, error) {
+	// git wants an identity for a merge even when it commits nothing.
+	ident := []string{"-c", "user.name=faros", "-c", "user.email=faros@invalid"}
+	_, mergeErr := hardenedGit(ctx, repo, append(ident, "merge", "--squash", "--no-commit", "--quiet", sha)...)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	out, err := hardenedGit(ctx, repo, "diff", "--name-only", "--diff-filter=U", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var conflicts []string
+	for _, p := range strings.Split(string(out), "\x00") {
+		if p != "" {
+			conflicts = append(conflicts, p)
+		}
+	}
+	if mergeErr != nil && len(conflicts) == 0 {
+		return nil, fmt.Errorf("could not squash %s into the checkout: %w", short(sha), mergeErr)
+	}
+	if _, err := hardenedGit(ctx, repo, "reset", "--quiet"); err != nil {
+		return nil, err
+	}
+	return conflicts, nil
+}
+
+// squashNote tells the harness what squashIn did.
+func squashNote(sha string, conflicts []string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n\n## The squashed commit\n\nBefore you started, the changes of %s were applied to the files of the checkout without a commit, as \"git merge --squash\" does. \"git status\" and \"git diff\" show them.", sha)
+	if len(conflicts) == 0 {
+		b.WriteString(" They applied without a conflict.\n")
+		return b.String()
+	}
+	b.WriteString(" These files conflict and carry git's conflict markers (<<<<<<<, =======, >>>>>>>), which must all be resolved:\n\n")
+	for i, p := range conflicts {
+		if i == 50 {
+			fmt.Fprintf(&b, "- and %d more; search the checkout for <<<<<<<\n", len(conflicts)-i)
+			break
+		}
+		fmt.Fprintf(&b, "- %s\n", p)
+	}
+	return b.String()
 }
 
 func lastLines(s string, n int) string {

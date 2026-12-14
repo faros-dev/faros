@@ -110,9 +110,6 @@ func TestFollowUpAfterMerge(t *testing.T) {
 		mux.HandleFunc("GET /repos/upstream/project/issues/12/comments", func(w http.ResponseWriter, _ *http.Request) {
 			fmt.Fprint(w, `[{"id":5,"body":"Closing: superseded, but the retry loop is worth keeping.","user":{"login":"bob","type":"User"}}]`)
 		})
-		mux.HandleFunc("GET /repos/upstream/project/branches/main", func(w http.ResponseWriter, _ *http.Request) {
-			fmt.Fprint(w, `{"name":"main","commit":{"sha":"main-head"}}`)
-		})
 		mux.HandleFunc("GET /repos/upstream/project/pulls/11/comments", func(w http.ResponseWriter, _ *http.Request) {
 			fmt.Fprint(w, `[{"id":300,"body":"reject %2F in the cluster segment","user":{"login":"alice","type":"User"},"path":"pkg/proxy/path.go","line":40,"diff_hunk":"@@ -38,2 +38,3 @@\n+split"},
 				{"id":301,"body":"Noted. <!-- faros:reply -->","user":{"login":"review-bot","type":"User"},"in_reply_to_id":300,"path":"pkg/proxy/path.go","line":40}]`)

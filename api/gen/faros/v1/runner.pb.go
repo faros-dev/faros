@@ -410,7 +410,14 @@ type JobAssignment struct {
 	// The harness may edit files in the checkout, and the result carries what
 	// it changed. The runner never pushes: it has no credentials to. The
 	// control plane turns the changes into a commit.
-	MayChange     bool `protobuf:"varint,17,opt,name=may_change,json=mayChange,proto3" json:"may_change,omitempty"`
+	MayChange bool `protobuf:"varint,17,opt,name=may_change,json=mayChange,proto3" json:"may_change,omitempty"`
+	// A commit to squash-merge into the checkout before the harness runs,
+	// without committing: its changes are left in the files, and where they
+	// conflict with head_sha the files carry git's conflict markers. Set when
+	// the reviewer brings its own pull request up to date with its base:
+	// head_sha is then the head of the base branch and this is the pull
+	// request's head. Implies may_change.
+	SquashSha     string `protobuf:"bytes,18,opt,name=squash_sha,json=squashSha,proto3" json:"squash_sha,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -548,6 +555,13 @@ func (x *JobAssignment) GetMayChange() bool {
 		return x.MayChange
 	}
 	return false
+}
+
+func (x *JobAssignment) GetSquashSha() string {
+	if x != nil {
+		return x.SquashSha
+	}
+	return ""
 }
 
 // A model endpoint and the secret for it, for the duration of one run.
@@ -906,7 +920,11 @@ type RunResult struct {
 	// harness's words, when the person asked for that rather than for a change
 	// now. The server records it and asks again when the merge happens. Empty
 	// otherwise.
-	AfterMerge    string `protobuf:"bytes,8,opt,name=after_merge,json=afterMerge,proto3" json:"after_merge,omitempty"`
+	AfterMerge string `protobuf:"bytes,8,opt,name=after_merge,json=afterMerge,proto3" json:"after_merge,omitempty"`
+	// The job's squash_sha, once the runner squashed it into the checkout. A
+	// runner that does not know squash_sha leaves it empty, and the server
+	// then pushes nothing: the change would lack the pull request's own.
+	SquashedSha   string `protobuf:"bytes,9,opt,name=squashed_sha,json=squashedSha,proto3" json:"squashed_sha,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -993,6 +1011,13 @@ func (x *RunResult) GetDigest() *DigestAnswer {
 func (x *RunResult) GetAfterMerge() string {
 	if x != nil {
 		return x.AfterMerge
+	}
+	return ""
+}
+
+func (x *RunResult) GetSquashedSha() string {
+	if x != nil {
+		return x.SquashedSha
 	}
 	return ""
 }
@@ -1490,7 +1515,7 @@ const file_faros_v1_runner_proto_rawDesc = "" +
 	"\x02os\x18\x04 \x01(\tR\x02os\x12\x12\n" +
 	"\x04arch\x18\x05 \x01(\tR\x04arch\x12\x1f\n" +
 	"\vactive_runs\x18\x06 \x01(\x05R\n" +
-	"activeRuns\"\xf2\x03\n" +
+	"activeRuns\"\x91\x04\n" +
 	"\rJobAssignment\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1b\n" +
 	"\tclone_url\x18\x02 \x01(\tR\bcloneUrl\x12\x19\n" +
@@ -1508,7 +1533,9 @@ const file_faros_v1_runner_proto_rawDesc = "" +
 	"\tdeep_dive\x18\x0f \x01(\bR\bdeepDive\x12%\n" +
 	"\x04kind\x18\x10 \x01(\x0e2\x11.faros.v1.JobKindR\x04kind\x12\x1d\n" +
 	"\n" +
-	"may_change\x18\x11 \x01(\bR\tmayChangeJ\x04\b\t\x10\n" +
+	"may_change\x18\x11 \x01(\bR\tmayChange\x12\x1d\n" +
+	"\n" +
+	"squash_sha\x18\x12 \x01(\tR\tsquashShaJ\x04\b\t\x10\n" +
 	"J\x04\b\x0e\x10\x0f\"\x8b\x01\n" +
 	"\vModelAccess\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x19\n" +
@@ -1532,7 +1559,7 @@ const file_faros_v1_runner_proto_rawDesc = "" +
 	"\x03msg\"2\n" +
 	"\bRunEvent\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text\"\x92\x02\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"\xb5\x02\n" +
 	"\tRunResult\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x12-\n" +
@@ -1542,7 +1569,8 @@ const file_faros_v1_runner_proto_rawDesc = "" +
 	"\x06change\x18\x06 \x01(\v2\x10.faros.v1.ChangeR\x06change\x12.\n" +
 	"\x06digest\x18\a \x01(\v2\x16.faros.v1.DigestAnswerR\x06digest\x12\x1f\n" +
 	"\vafter_merge\x18\b \x01(\tR\n" +
-	"afterMerge\"N\n" +
+	"afterMerge\x12!\n" +
+	"\fsquashed_sha\x18\t \x01(\tR\vsquashedSha\"N\n" +
 	"\fDigestAnswer\x12*\n" +
 	"\x05items\x18\x01 \x03(\v2\x14.faros.v1.DigestLineR\x05items\x12\x12\n" +
 	"\x04note\x18\x02 \x01(\tR\x04note\"2\n" +

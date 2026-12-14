@@ -89,6 +89,31 @@ func (c *API) AdvanceBranch(ctx context.Context, repo, branch, sha string) error
 		map[string]any{"sha": sha, "force": false}, nil)
 }
 
+// ErrBranchMoved is what ReplaceBranch returns when the branch is no longer
+// where the caller last saw it.
+var ErrBranchMoved = errors.New("the branch moved")
+
+// ReplaceBranch points a branch at a commit that need not descend from where
+// it is, as a forced push does, but only while the branch is still at from.
+// GitHub has no such condition on the update itself, so it is read first;
+// what lands in between is lost, which a branch only the reviewer pushes to
+// makes unlikely.
+func (c *API) ReplaceBranch(ctx context.Context, repo, branch, from, sha string) error {
+	ref := "/repos/" + repoPath(repo) + "/git/refs/heads/" + (&url.URL{Path: branch}).EscapedPath()
+	var now struct {
+		Object struct {
+			SHA string `json:"sha"`
+		} `json:"object"`
+	}
+	if err := c.call(ctx, http.MethodGet, "/repos/"+repoPath(repo)+"/git/ref/heads/"+(&url.URL{Path: branch}).EscapedPath(), nil, &now); err != nil {
+		return err
+	}
+	if now.Object.SHA != from {
+		return ErrBranchMoved
+	}
+	return c.call(ctx, http.MethodPatch, ref, map[string]any{"sha": sha, "force": true}, nil)
+}
+
 // Fork returns the fork of a repository in the token's own account, making
 // it when there is none yet. A new fork is filled in after the call returns:
 // HasCommit says when a commit has arrived.

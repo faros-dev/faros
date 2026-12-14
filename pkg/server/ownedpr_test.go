@@ -113,9 +113,13 @@ type forge struct {
 	// Pull request 20 is the one the reviewer opens.
 	state, head string
 	merged      bool
-	checkRuns   string // JSON array
-	statuses    string // JSON array
-	said        string // JSON array: comments on lines of pull request 20
+	// conflicts makes pull request 20 conflict with main.
+	conflicts bool
+	// talk is a JSON array: comments on the conversation of pull request 20.
+	talk      string
+	checkRuns string // JSON array
+	statuses  string // JSON array
+	said      string // JSON array: comments on lines of pull request 20
 	// fork makes the reviewer's account one that may not push to
 	// upstream/project and has to use its fork, review-bot/project. The fork
 	// cannot read a commit for the first forkEmpty times it is asked.
@@ -199,6 +203,11 @@ func (f *forge) routes(mux *http.ServeMux) {
 			w.WriteHeader(http.StatusCreated)
 			fmt.Fprint(w, `{}`)
 		})
+		mux.HandleFunc("GET "+repo+"/git/ref/heads/{branch...}", func(w http.ResponseWriter, _ *http.Request) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			fmt.Fprintf(w, `{"object":{"sha":%q}}`, f.head)
+		})
 		mux.HandleFunc("PATCH "+repo+"/git/refs/heads/{branch...}", func(w http.ResponseWriter, r *http.Request) {
 			var in struct {
 				SHA   string
@@ -232,10 +241,17 @@ func (f *forge) routes(mux *http.ServeMux) {
 		})
 	}
 	pull := func() string {
+		mergeable := `"mergeable":true,"mergeable_state":"clean"`
+		if f.conflicts {
+			mergeable = `"mergeable":false,"mergeable_state":"dirty"`
+		}
 		return fmt.Sprintf(`{"number":20,"title":"Handle nil in load()","html_url":"https://github.invalid/upstream/project/pull/20",
-			"state":%q,"merged":%v,"head":{"sha":%q,"ref":"faros/x","repo":{"id":1}},"base":{"sha":"base20","ref":"main","repo":{"id":1}}}`,
-			f.state, f.merged, f.head)
+			"state":%q,"merged":%v,%s,"head":{"sha":%q,"ref":"faros/x","repo":{"id":1}},"base":{"sha":"base20","ref":"main","repo":{"id":1}}}`,
+			f.state, f.merged, mergeable, f.head)
 	}
+	mux.HandleFunc("GET "+repo+"/branches/main", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"name":"main","commit":{"sha":"main-head"}}`)
+	})
 	mux.HandleFunc("POST "+repo+"/pulls", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Title, Head, Base, Body string }
 		body(r, &in)
@@ -275,8 +291,7 @@ func (f *forge) routes(mux *http.ServeMux) {
 			fmt.Fprint(w, *what)
 		}
 	}
-	none := ""
-	mux.HandleFunc("GET "+repo+"/issues/20/comments", list(&none))
+	mux.HandleFunc("GET "+repo+"/issues/20/comments", list(&f.talk))
 	mux.HandleFunc("GET "+repo+"/pulls/20/comments", list(&f.said))
 	mux.HandleFunc("GET "+repo+"/commits/{sha}/check-runs", func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
@@ -565,6 +580,64 @@ func TestOwnedPullRequest(t *testing.T) {
 		t.Errorf("after a failed iteration: %+v", o)
 	}
 
+	// Main moves on and the pull request conflicts with it. Asked to rebase,
+	// the reviewer starts from the head of main with the pull request
+	// squashed in, and asks for that before the failed check.
+	hubForge.conflicts = true
+	askRebase := func(id int, at time.Time) *store.Run {
+		t.Helper()
+		c := comment(id, "alice", "pull", 20, at, "@review-bot we have conflict and need to rebase the pr")
+		hub.mu.Lock()
+		hub.etag, hub.comments, hub.lineComments = fmt.Sprintf(`"rebase-%d"`, id), "["+c+"]", "[]"
+		hub.mu.Unlock()
+		hubForge.mu.Lock()
+		hubForge.talk, hubForge.said = "["+c+"]", "[]"
+		hubForge.mu.Unlock()
+		f.poll(t, store.RepositoryPoll{Cursor: start})
+		if o = owned(); o.FeedbackAt == nil {
+			t.Fatalf("the request to rebase was not noted: %+v", o)
+		}
+		s.checkOwned(ctx, o)
+		return latest(store.KindIteration)
+	}
+	rebase := askRebase(410, time.Now().Add(time.Minute))
+	if !isRebase(rebase) || rebase.HeadSHA != "main-head" || rebase.BaseSHA != "commit2" || rebase.HeadRef != "refs/heads/main" ||
+		squashSHA(rebase) != "commit2" || rebase.Trigger != store.TriggerComment {
+		t.Fatalf("the rebase = %+v", rebase)
+	}
+	for _, want := range []string{"It conflicts with main", "head of main, commit main-head", "head commit commit2", "we have conflict and need to rebase",
+		"Bringing it up to date, first", "a message for the whole pull request", "that comes first and leads your reply"} {
+		if !strings.Contains(rebase.Prompt, want) {
+			t.Errorf("the rebase's prompt lacks %q", want)
+		}
+	}
+	// A runner that does not squash would have the branch replaced without
+	// the pull request's change: nothing is pushed.
+	rebaseChange := &farosv1.Change{CommitMessage: "Handle nil in load()", Files: []*farosv1.FileChange{{Path: "load.go", Mode: "100644", Content: []byte("package load\n\n// rebased\n")}}}
+	pushedBefore := len(hubForge.commits)
+	stale := f.claim(t, rebase.ID)
+	s.finishIteration(ctx, target, stale, &farosv1.RunResult{Reply: "Rebased.", Change: rebaseChange}, logLine)
+	if got, _ := s.store.GetRun(ctx, f.org.ID, stale.ID); got.Status != store.RunFailed || !strings.Contains(got.StatusDetail, "too old to rebase") ||
+		len(hubForge.commits) != pushedBefore {
+		t.Errorf("a rebase from a runner that did not squash: %+v, commits %v", got, hubForge.commits)
+	}
+	// Asked again, with a runner that squashes: one commit on main replaces
+	// the branch.
+	rebase = askRebase(411, time.Now().Add(2*time.Minute))
+	rebase = f.claim(t, rebase.ID)
+	s.finishIteration(ctx, target, rebase, &farosv1.RunResult{Reply: "Resolved the conflict in load.go.", Change: rebaseChange, SquashedSha: "commit2"}, logLine)
+	if last := hubForge.commits[len(hubForge.commits)-1]; last != "main-head Handle nil in load()" ||
+		hubForge.refs[len(hubForge.refs)-1] != fmt.Sprintf("advance %s commit%d force=true", branch, len(hubForge.commits)) {
+		t.Errorf("commits %v, refs %v", hubForge.commits, hubForge.refs)
+	}
+	if said := hubForge.comments["20"]; !strings.HasPrefix(said[len(said)-1], "Rebased onto main as commit") {
+		t.Errorf("said on pull request 20: %q", said)
+	}
+	if o = owned(); o.HeadSHA != fmt.Sprintf("commit%d", len(hubForge.commits)) || o.Phase != store.PhaseChecking {
+		t.Errorf("after the rebase: %+v", o)
+	}
+	hubForge.conflicts = false
+
 	// Merged: the reviewer is done with it, and it is no longer listed.
 	hubForge.state, hubForge.merged = "closed", true
 	s.checkOwned(ctx, o)
@@ -738,5 +811,22 @@ func TestPushTargetWithoutAFork(t *testing.T) {
 	// The app was not even asked: it has no account to fork into.
 	if asked != 1 {
 		t.Errorf("the repository was read %d time(s), want once, for the user", asked)
+	}
+}
+
+func TestAsksRebase(t *testing.T) {
+	for body, want := range map[string]bool{
+		"@review-bot we have conflict and need to rebase the pr": true,
+		"@review-bot please rebase":                              true,
+		"@review-bot can you update the branch?":                 true,
+		"@review-bot resolve the merge conflicts":                true,
+		"@review-bot this conflicts with main":                   true,
+		"@review-bot re-base on top of main":                     true,
+		"@review-bot please rename load":                         false,
+		"@review-bot why does the base case return nil?":         false,
+	} {
+		if got := asksRebase(body); got != want {
+			t.Errorf("asksRebase(%q) = %v, want %v", body, got, want)
+		}
 	}
 }

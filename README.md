@@ -472,6 +472,12 @@ open:
 - A comment on a line of it, or one on the conversation that starts with a
   mention of the reviewer, from someone who may ask, is taken as a request for
   a change.
+- When it conflicts with its base branch, or someone asks it to rebase
+  ("@review-bot please rebase"), it brings it up to date: it takes the head of
+  the base branch, applies the pull request's changes on top, resolves the
+  conflicts, and replaces the branch with one commit. Runners need this
+  release or later for that; an older runner's attempt is refused rather
+  than pushed.
 - When the checks pass and the review has nothing to fix, it says the pull
   request is ready. Merging is for a person.
 - After five iterations nobody asked for it stops and says what is still

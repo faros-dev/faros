@@ -48,6 +48,12 @@ type PullRequest struct {
 	// MergeCommitSHA is the commit a merged pull request went in as. Like
 	// Merged, it is only set when the pull request is read by itself.
 	MergeCommitSHA string `json:"merge_commit_sha"`
+	// Mergeable is false when the pull request conflicts with its base,
+	// and nil while GitHub has not worked it out yet. MergeableState says
+	// more: "dirty" is a conflict. Like Merged, both are only set when the
+	// pull request is read by itself.
+	Mergeable      *bool  `json:"mergeable"`
+	MergeableState string `json:"mergeable_state"`
 	Labels         []struct {
 		Name string `json:"name"`
 	} `json:"labels"`
@@ -76,6 +82,12 @@ type PullRequest struct {
 			ID int64 `json:"id"`
 		} `json:"repo"`
 	} `json:"base"`
+}
+
+// Conflicts reports whether GitHub found the pull request to conflict with
+// its base. Not knowing yet is not a conflict.
+func (p *PullRequest) Conflicts() bool {
+	return p.State == "open" && p.Mergeable != nil && !*p.Mergeable && p.MergeableState == "dirty"
 }
 
 // HasLabel reports whether the pull request carries a label.
