@@ -261,12 +261,18 @@ func (s *Store) DropFollowUp(ctx context.Context, orgID, id, detail string) erro
 // IssueOpening is the IssueNote of a follow-up whose issue is being opened.
 const IssueOpening = "opening"
 
+// IssueClaimExpiry is how long a claim to open a follow-up's issue holds. A
+// claim older than that belongs to a server that died while opening it.
+const IssueClaimExpiry = 10 * time.Minute
+
 // ClaimFollowUpIssue marks a follow-up as having its issue opened, and
 // reports whether it was this caller's to open: one that has an issue, or
-// that was given up on (IssueNote), or that another caller claimed, is not.
+// that was given up on (IssueNote), or that another caller claimed within
+// IssueClaimExpiry, is not.
 func (s *Store) ClaimFollowUpIssue(ctx context.Context, id string) (bool, error) {
-	tag, err := s.pool.Exec(ctx, `UPDATE follow_ups SET issue_note=$2
-		WHERE id=$1 AND issue_number=0 AND issue_note=''`, id, IssueOpening)
+	tag, err := s.pool.Exec(ctx, `UPDATE follow_ups SET issue_note=$2, issue_claimed_at=now()
+		WHERE id=$1 AND issue_number=0
+		  AND (issue_note='' OR (issue_note=$2 AND issue_claimed_at < now() - $3::interval))`, id, IssueOpening, IssueClaimExpiry)
 	if err != nil {
 		return false, mapErr(err)
 	}
@@ -277,6 +283,12 @@ func (s *Store) ClaimFollowUpIssue(ctx context.Context, id string) (bool, error)
 // 0, why none was: note. An empty note with number 0 lets it be tried again.
 func (s *Store) SetFollowUpIssue(ctx context.Context, id string, number int32, url, note string) error {
 	return s.updateFollowUp(ctx, id, `issue_number=$2, issue_url=$3, issue_note=$4`, number, url, note)
+}
+
+// FollowUpByOwnedPR finds the follow-up whose run opened a pull request of
+// the reviewer's own, if one did.
+func (s *Store) FollowUpByOwnedPR(ctx context.Context, ownedPRID string) (*FollowUp, error) {
+	return scanFollowUp(s.pool.QueryRow(ctx, `SELECT `+followUpCols+followUpFrom+`WHERE f.owned_pr_id=$1 ORDER BY f.created_at DESC LIMIT 1`, ownedPRID))
 }
 
 // SetFollowUpIssueSeen records the last comment on a follow-up's issue that

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	gh "github.com/faros-dev/faros/pkg/codeprovider/github"
 	"github.com/faros-dev/faros/pkg/store"
@@ -24,9 +25,11 @@ import (
 //     added to what is to be done while it waits.
 //   - Closing it drops the follow-up.
 //   - When the pull request is merged and the follow-up's pull request is
-//     opened, that pull request says "Fixes #<issue>", so merging it closes
-//     the issue. A follow-up done without a pull request, or dropped, closes
-//     it with a comment saying why.
+//     opened, that pull request says "Fixes #<issue>", and the issue is
+//     closed when it is merged or closed: GitHub acts on "Fixes" only for the
+//     default branch. A follow-up done without a pull request, or dropped,
+//     closes it with a comment saying why; one that fails says so there and
+//     leaves it open, for a retry.
 //
 // faros keeps what the follow-up is; the issue mirrors it. An issue that
 // cannot be opened (issues off in the repository, no access) is not tried
@@ -41,13 +44,21 @@ var issuePermissions = map[string]string{"metadata": "read", "issues": "write", 
 const maxIssueTitle = 120
 
 // issueNote is why a follow-up has no issue, as the UI shows it; empty when
-// it has one, or none was wanted, or one is being opened.
+// it has one, or none was wanted.
 func issueNote(f *store.FollowUp) string {
-	if f.IssueNote == store.IssueOpening {
-		return ""
+	if f.IssueNumber == 0 && f.IssueNote == store.IssueOpening {
+		return "being opened"
 	}
 	return f.IssueNote
 }
+
+// recordTries is how many times the issue just opened for a follow-up is
+// written down before giving up: an issue opened and not recorded is never
+// synced or closed, and its claim, once expired, opens a second one.
+const recordTries = 3
+
+// recordPause is the pause between those tries. A variable for the tests.
+var recordPause = time.Second
 
 // openFollowUpIssue opens the issue that tracks a waiting follow-up, when
 // the repository wants one and the follow-up has none. It returns the
@@ -89,8 +100,19 @@ func (s *Server) openFollowUpIssue(ctx context.Context, t *store.RepositoryTarge
 	if err != nil {
 		return giveUp(issueProblem(err), err)
 	}
-	if err := s.store.SetFollowUpIssue(ctx, f.ID, int32(issue.Number), issue.HTMLURL, ""); err != nil {
-		log.Error("opened an issue for the follow-up but could not record it", "issue", issue.Number, "error", err)
+	for try := 1; ; try++ {
+		err := s.store.SetFollowUpIssue(ctx, f.ID, int32(issue.Number), issue.HTMLURL, "")
+		if err == nil {
+			break
+		}
+		if try == recordTries || ctx.Err() != nil {
+			log.Error("opened an issue for the follow-up but could not record it; it is not tracked", "issue", issue.HTMLURL, "error", err)
+			return 0
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(recordPause):
+		}
 	}
 	log.Info("opened an issue for the follow-up", "issue", issue.Number)
 	return int32(issue.Number)
@@ -165,6 +187,13 @@ func (s *Server) closeFollowUpIssue(ctx context.Context, t *store.RepositoryTarg
 		return
 	}
 	api, err := s.repoAPI(ctx, t, issuePermissions)
+	if err == nil {
+		// Closed already, by "Fixes" or by a person: nothing to add.
+		var issue *gh.Issue
+		if issue, err = api.GetIssue(ctx, f.Repository, int(f.IssueNumber)); err == nil && issue.State == "closed" {
+			return
+		}
+	}
 	if err == nil && text != "" {
 		_, err = api.CreateComment(ctx, f.Repository, int(f.IssueNumber), replyBody(text))
 	}
@@ -174,6 +203,45 @@ func (s *Server) closeFollowUpIssue(ctx context.Context, t *store.RepositoryTarg
 	if err != nil {
 		s.log.Warn("could not close the follow-up's issue", "follow_up", f.ID, "issue", f.IssueNumber, "error", err)
 	}
+}
+
+// followUpEndedOnIssue says on a follow-up's issue how the run doing it
+// ended. A pull request opened leaves the issue open until that pull
+// request is merged or closed (see ownedEndedOnIssue). An answer without
+// one closes it. A failure leaves it open, since retrying the run takes the
+// follow-up up again, and says so.
+func (s *Server) followUpEndedOnIssue(ctx context.Context, t *store.RepositoryTarget, f *store.FollowUp, state, detail string, opened *store.OwnedPullRequest, replyURL string) {
+	if f == nil || f.IssueNumber == 0 {
+		return
+	}
+	switch {
+	case opened != nil:
+		s.commentOnFollowUpIssue(ctx, t, f, fmt.Sprintf("Opened #%d for this. This issue is closed when it is merged.", opened.Number))
+	case state == store.FollowUpFailed:
+		s.commentOnFollowUpIssue(ctx, t, f, fmt.Sprintf("The follow-up did not finish: %s. This issue stays open; retrying the run takes it up again.", strings.TrimRight(detail, ".")))
+	case state == store.FollowUpDone:
+		text := "Done without a pull request: nothing was left to change."
+		if replyURL != "" {
+			text = "Done without a pull request; the answer is at " + replyURL + "."
+		}
+		s.closeFollowUpIssue(ctx, t, f.ID, "completed", text)
+	}
+}
+
+// ownedEndedOnIssue closes the issue of the follow-up whose pull request o
+// is, now that o is merged or closed. "Fixes" in o's description closes it
+// on a merge into the default branch only; this covers any branch, and a
+// pull request closed without being merged.
+func (s *Server) ownedEndedOnIssue(ctx context.Context, t *store.RepositoryTarget, o *store.OwnedPullRequest, merged bool) {
+	f, err := s.store.FollowUpByOwnedPR(ctx, o.ID)
+	if err != nil || f.IssueNumber == 0 {
+		return
+	}
+	if merged {
+		s.closeFollowUpIssue(ctx, t, f.ID, "completed", fmt.Sprintf("#%d was merged.", o.Number))
+		return
+	}
+	s.closeFollowUpIssue(ctx, t, f.ID, "not_planned", fmt.Sprintf("#%d was closed without being merged, so the follow-up is not done.", o.Number))
 }
 
 // syncFollowUpIssue reads the issue of a waiting follow-up. Closed by a
@@ -220,7 +288,7 @@ func (s *Server) syncFollowUpIssue(ctx context.Context, t *store.RepositoryTarge
 		log.Warn("could not read the comments on the follow-up's issue", "error", err)
 		return f, false
 	}
-	task, seen := addedOnIssue(f, comments, t.Connection.Slug, func(login string) bool {
+	task, seen, skipped := addedOnIssue(f, comments, t.Connection.Slug, func(login string) bool {
 		ok, _, err := s.mayAsk(ctx, t, api, login)
 		if err != nil {
 			log.Warn("could not tell whether a commenter may ask", "login", login, "error", err)
@@ -231,6 +299,15 @@ func (s *Server) syncFollowUpIssue(ctx context.Context, t *store.RepositoryTarge
 			log.Warn("could not react to a comment", "error", err)
 		}
 	})
+	if len(skipped) > 0 {
+		// Said once: the comments are read past and not looked at again.
+		var who []string
+		for _, c := range skipped {
+			who = append(who, "@"+c.User.Login)
+		}
+		s.commentOnFollowUpIssue(ctx, t, f, fmt.Sprintf("%s: I could not add that to what is to be done, which is at its limit of %d characters. Ask on #%d instead, or drop this follow-up and ask again.",
+			strings.Join(who, ", "), maxTask, f.PRNumber))
+	}
 	if seen == f.IssueSeenComment {
 		return f, false
 	}
@@ -250,7 +327,8 @@ func (s *Server) syncFollowUpIssue(ctx context.Context, t *store.RepositoryTarge
 // since the last comment read, and the last comment read now. A comment
 // counts when it mentions the reviewer and its author may ask; the reviewer's
 // own and other bots' are skipped. took is called for each one that counts.
-func addedOnIssue(f *store.FollowUp, comments []gh.Comment, reviewer string, may func(login string) bool, took func(gh.Comment)) (task string, seen int64) {
+// tooLong are those that count but did not fit in maxTask.
+func addedOnIssue(f *store.FollowUp, comments []gh.Comment, reviewer string, may func(login string) bool, took func(gh.Comment)) (task string, seen int64, tooLong []gh.Comment) {
 	task, seen = f.Task, f.IssueSeenComment
 	for _, c := range comments {
 		if c.ID <= f.IssueSeenComment {
@@ -267,10 +345,11 @@ func addedOnIssue(f *store.FollowUp, comments []gh.Comment, reviewer string, may
 		}
 		added := fmt.Sprintf("\n\nAdded later by @%s on #%d, the issue that tracks this:\n\n%s", c.User.Login, f.IssueNumber, boundMessage(c.Body))
 		if len(task)+len(added) > maxTask {
+			tooLong = append(tooLong, c)
 			continue
 		}
 		task += added
 		took(c)
 	}
-	return task, seen
+	return task, seen, tooLong
 }

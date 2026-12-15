@@ -533,10 +533,11 @@ repository, opened by the reviewer:
   ask, adds to what is to be done while it waits.
 - Closing the issue drops the follow-up, and the reviewer says so on the pull
   request.
-- The pull request the reviewer opens for it says `Fixes #<issue>`, so
-  merging it closes the issue (GitHub does that only for the default branch).
-  A follow-up done without a pull request, or dropped, closes the issue with
-  a comment saying why.
+- The pull request the reviewer opens for it says `Fixes #<issue>`, and the
+  reviewer closes the issue when that pull request is merged or closed, on
+  any branch. A follow-up done without a pull request, or dropped, closes the
+  issue with a comment saying why. One whose run fails says so on the issue
+  and leaves it open, since retrying the run takes it up again.
 
 It is off by default: the issues are opened in the repository itself. If
 they cannot be opened there (issues turned off, or no access), the follow-up

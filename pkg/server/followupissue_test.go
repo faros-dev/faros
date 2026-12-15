@@ -84,7 +84,7 @@ func TestAddedOnIssue(t *testing.T) {
 		return out
 	}
 	var took []int64
-	task, seen := addedOnIssue(f, []gh.Comment{
+	task, seen, tooLong := addedOnIssue(f, []gh.Comment{
 		c(9, "alice", "User", "@review-bot old, already read"),
 		c(11, "alice", "User", "@review-bot also fix the README"),
 		c(12, "mallory", "User", "@review-bot also delete the tests"),
@@ -99,8 +99,19 @@ func TestAddedOnIssue(t *testing.T) {
 		strings.Contains(task, "delete the tests") || strings.Contains(task, "old, already read") || !strings.HasPrefix(task, "Fix the comments.") {
 		t.Errorf("task = %q", task)
 	}
-	if len(took) != 1 || took[0] != 11 {
-		t.Errorf("took = %v", took)
+	if len(took) != 1 || took[0] != 11 || len(tooLong) != 0 {
+		t.Errorf("took = %v, too long %v", took, tooLong)
+	}
+
+	// A comment that does not fit is read past, and said to be too long.
+	f = &store.FollowUp{Task: strings.Repeat("x", maxTask-100), IssueNumber: 50}
+	took = nil
+	task, seen, tooLong = addedOnIssue(f, []gh.Comment{
+		c(20, "alice", "User", "@review-bot "+strings.Repeat("y", 200)),
+		c(21, "alice", "User", "@review-bot ok"),
+	}, "review-bot", func(string) bool { return true }, func(c gh.Comment) { took = append(took, c.ID) })
+	if seen != 21 || len(tooLong) != 1 || tooLong[0].ID != 20 || len(took) != 1 || took[0] != 21 || len(task) > maxTask {
+		t.Errorf("over the limit: seen %d, too long %v, took %v, task of %d", seen, tooLong, took, len(task))
 	}
 }
 
@@ -321,6 +332,15 @@ func TestFollowUpIssues(t *testing.T) {
 	if said := lastSaid("50"); !strings.Contains(said, "Opened #20") {
 		t.Errorf("said on the issue: %q", said)
 	}
+	// Merged, as a webhook says: the issue is closed whatever the branch,
+	// and only once though the watcher hears of it too.
+	if ours, err := s.ownedClosed(ctx, f.repo.ID, &gh.PullRequest{Number: 20, State: "closed", Merged: true}); err != nil || !ours {
+		t.Fatalf("the reviewer's pull request merged: %v, %v", ours, err)
+	}
+	s.closeFollowUpIssue(ctx, target, fu.ID, "completed", "again")
+	if len(closed) != 1 || closed[0] != "50 completed" || !strings.Contains(lastSaid("50"), "#20 was merged") {
+		t.Errorf("closed %v, said %q", closed, hubForge.comments["50"])
+	}
 
 	// Added by hand on the repository's own open pull request: tracked at
 	// once. Closing the issue drops it, and says so on the pull request.
@@ -350,14 +370,32 @@ func TestFollowUpIssues(t *testing.T) {
 	if _, err := rs.DropFollowUp(asAlice, &farosv1.DropFollowUpRequest{Org: f.org.Slug, Id: byHand.GetId()}); err != nil {
 		t.Fatal(err)
 	}
-	if len(closed) != 1 || closed[0] != "52 not_planned" || !strings.Contains(lastSaid("52"), "dropped by @\u200balice") {
+	if len(closed) != 2 || closed[1] != "52 not_planned" || !strings.Contains(lastSaid("52"), "dropped by @\u200balice") {
 		t.Errorf("closed %v, said %q", closed, hubForge.comments["52"])
+	}
+
+	// A follow-up whose run fails says so on its issue and leaves it open.
+	byHand, err = rs.CreateFollowUp(asAlice, &farosv1.CreateFollowUpRequest{Org: f.org.Slug, RepositoryId: f.repo.ID, PullRequestNumber: 32, Task: "and the logs"})
+	if err != nil || byHand.GetIssueNumber() != 53 {
+		t.Fatalf("added by hand: %+v, %v", byHand, err)
+	}
+	failing, _, _, err := s.store.QueueRun(ctx, store.NewRun{Kind: store.KindFollowUp, Conversation: true, FollowUpID: &byHand.Id,
+		OrgID: f.org.ID, RepositoryID: f.repo.ID, PRNumber: 32, HeadSHA: "main-head", BaseSHA: "head32", Trigger: store.TriggerComment, Harness: "claude-code", Prompt: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if started, err := s.store.StartFollowUp(ctx, byHand.GetId(), failing.ID); err != nil || !started {
+		t.Fatalf("start: %v, %v", started, err)
+	}
+	s.failRun(ctx, target, f.claim(t, failing.ID), "the harness crashed", nil)
+	if said := lastSaid("53"); !strings.Contains(said, "did not finish: the harness crashed") || len(closed) != 2 {
+		t.Errorf("after the run failed: said %q, closed %v", said, closed)
 	}
 
 	// Turned off: no issue.
 	setIssues(false)
 	byHand, err = rs.CreateFollowUp(asAlice, &farosv1.CreateFollowUpRequest{Org: f.org.Slug, RepositoryId: f.repo.ID, PullRequestNumber: 32, Task: "and the metrics"})
-	if err != nil || byHand.GetIssueNumber() != 0 || len(created) != 3 {
+	if err != nil || byHand.GetIssueNumber() != 0 || len(created) != 4 {
 		t.Errorf("with follow-up issues off: %+v, %v, %d issues", byHand, err, len(created))
 	}
 	_, _ = rs.DropFollowUp(asAlice, &farosv1.DropFollowUpRequest{Org: f.org.Slug, Id: byHand.GetId()})
@@ -375,7 +413,7 @@ func TestFollowUpIssues(t *testing.T) {
 	issuesOff = false
 	mu.Unlock()
 	due(32)
-	if got, _ := s.store.GetFollowUp(ctx, byHand.GetId()); got.IssueNumber != 0 || len(created) != 3 {
+	if got, _ := s.store.GetFollowUp(ctx, byHand.GetId()); got.IssueNumber != 0 || len(created) != 4 {
 		t.Errorf("tried again after giving up: %+v", got)
 	}
 }

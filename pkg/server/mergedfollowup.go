@@ -106,6 +106,8 @@ func (s *Server) checkFollowUp(ctx context.Context, f *store.FollowUp) {
 						detail = fmt.Sprintf("opened #%d", o.Number)
 						if _, err := s.store.FinishFollowUpRun(ctx, run.ID, state, detail, &o.ID); err != nil {
 							log.Error("could not record how the follow-up ended", "error", err)
+						} else if t, err := s.store.RepositoryTarget(ctx, f.OrgID, f.RepositoryID); err == nil {
+							s.followUpEndedOnIssue(ctx, t, f, state, detail, o, "")
 						}
 						return
 					}
@@ -117,8 +119,12 @@ func (s *Server) checkFollowUp(ctx context.Context, f *store.FollowUp) {
 				}
 			}
 		}
-		if _, err := s.store.MoveFollowUp(ctx, f.ID, store.FollowUpWorking, state, detail); err != nil {
+		if moved, err := s.store.MoveFollowUp(ctx, f.ID, store.FollowUpWorking, state, detail); err != nil {
 			log.Error("could not record how the follow-up ended", "error", err)
+		} else if moved {
+			if t, err := s.store.RepositoryTarget(ctx, f.OrgID, f.RepositoryID); err == nil {
+				s.followUpEndedOnIssue(ctx, t, f, state, detail, nil, "")
+			}
 		}
 		return
 	}
@@ -461,20 +467,6 @@ func (s *Server) doneDoing(ctx context.Context, t *store.RepositoryTarget, run *
 	if doing == nil {
 		return
 	}
-	defer func() {
-		// The issue that tracks it, if any: the pull request opened closes it
-		// when merged ("Fixes"); an answer without one closes it now.
-		switch {
-		case opened != nil:
-			s.commentOnFollowUpIssue(ctx, t, doing, fmt.Sprintf("Opened #%d for this. Merging it closes this issue.", opened.Number))
-		case openProblem == "" && reply != "":
-			text := "Done without a pull request: nothing was left to change."
-			if replyURL != "" {
-				text = "Done without a pull request; the answer is at " + replyURL + "."
-			}
-			s.closeFollowUpIssue(ctx, t, doing.ID, "completed", text)
-		}
-	}()
 	state, detail := store.FollowUpDone, "answered without opening a pull request"
 	var ownedID *string
 	switch {
@@ -488,6 +480,7 @@ func (s *Server) doneDoing(ctx context.Context, t *store.RepositoryTarget, run *
 	if _, err := s.store.FinishFollowUpRun(ctx, run.ID, state, detail, ownedID); err != nil {
 		s.log.Error("could not record how a follow-up ended", "run", run.ID, "error", err)
 	}
+	s.followUpEndedOnIssue(ctx, t, doing, state, detail, opened, replyURL)
 }
 
 // ---- RunService: follow-ups that wait for a merge ----

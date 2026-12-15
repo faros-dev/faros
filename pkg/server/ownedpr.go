@@ -468,6 +468,7 @@ func (s *Server) checkOwned(ctx context.Context, o *store.OwnedPullRequest) {
 			log.Error("could not record that the pull request is "+state, "error", err)
 		}
 		log.Info("the reviewer's pull request is " + state)
+		s.ownedEndedOnIssue(ctx, t, o, pr.Merged)
 		return
 	case pr.Head.SHA != o.HeadSHA:
 		// Someone else pushed to the branch. Their commit is checked like
@@ -1031,6 +1032,9 @@ func (s *Server) ownedClosed(ctx context.Context, repositoryID string, pr *gh.Pu
 	}
 	if err := s.store.SetOwnedState(ctx, o.ID, state); err != nil {
 		return true, err
+	}
+	if t, err := s.store.RepositoryTarget(ctx, o.OrgID, o.RepositoryID); err == nil {
+		s.ownedEndedOnIssue(ctx, t, o, pr.Merged)
 	}
 	// A run still working on it has nothing left to push to.
 	if o.LastRunID != nil {

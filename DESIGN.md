@@ -750,15 +750,23 @@ fix.
   settled: when the run that recorded it answers, or when it is added from
   the UI. One recorded from the wording alone is not tracked until its run
   answers, which may find nothing asked for. A claim on `issue_note`
-  (`opening`) keeps two servers from opening two. Every look at a waiting
+  (`opening`, with `issue_claimed_at`) keeps two servers from opening two;
+  it expires after ten minutes, so a server that died while opening one does
+  not block it for good, and the issue opened is written down with retries,
+  since one not written down is never synced or closed. Every look at a waiting
   follow-up reads its issue first: closed by a person, the follow-up is
   dropped and that is said on the pull request; comments that mention the
-  reviewer, from people who may ask, are added to the task. The pull
+  reviewer, from people who may ask, are added to the task; one that would
+  take the task past its limit is answered on the issue instead. The pull
   request the follow-up's run opens says `Fixes #<issue>`, and a comment
-  on the issue links to it; a follow-up done without one, or dropped from
-  the UI, by the pull request's closing, or because the answer asked for
-  nothing, closes the issue with a comment saying why (completed, or not
-  planned). An issue that cannot be opened, as when issues are off in the
+  on the issue links to it. GitHub acts on `Fixes` only for a merge into
+  the default branch, so the watcher of the reviewer's pull requests (and
+  the `closed` webhook) closes the issue itself when that pull request is
+  merged or closed, after checking it is not closed already. A follow-up
+  done without one, or dropped from the UI, by the pull request's closing,
+  or because the answer asked for nothing, closes the issue with a comment
+  saying why (completed, or not planned). One that fails, wherever that is
+  recorded, says so on the issue and leaves it open for a retry. An issue that cannot be opened, as when issues are off in the
   repository, is not tried again: the follow-up goes on without one. The
   app's `issues: write` already covers all of it.
 
