@@ -21,9 +21,14 @@ type Issue struct {
 	Title   string `json:"title"`
 	HTMLURL string `json:"html_url"`
 	State   string `json:"state"`
-	Body    string `json:"body"`
-	Draft   bool   `json:"draft"`
-	User    Actor  `json:"user"`
+	// StateReason is why a closed issue was closed: "completed",
+	// "not_planned" or "duplicate".
+	StateReason string `json:"state_reason"`
+	// ClosedBy is who closed it. Only reading one issue says.
+	ClosedBy *Actor `json:"closed_by"`
+	Body     string `json:"body"`
+	Draft    bool   `json:"draft"`
+	User     Actor  `json:"user"`
 	// PullRequest is set when the issue is a pull request.
 	PullRequest *struct{} `json:"pull_request"`
 	Assignees   []Actor   `json:"assignees"`
@@ -166,6 +171,22 @@ func (c *API) GetIssue(ctx context.Context, repo string, number int) (*Issue, er
 		return nil, err
 	}
 	return &i, nil
+}
+
+// CreateIssue opens an issue in a repository.
+func (c *API) CreateIssue(ctx context.Context, repo, title, body string) (*Issue, error) {
+	var i Issue
+	req := map[string]string{"title": title, "body": body}
+	if err := c.call(ctx, http.MethodPost, "/repos/"+repoPath(repo)+"/issues", req, &i); err != nil {
+		return nil, err
+	}
+	return &i, nil
+}
+
+// CloseIssue closes an issue, with reason "completed" or "not_planned".
+func (c *API) CloseIssue(ctx context.Context, repo string, number int, reason string) error {
+	req := map[string]string{"state": "closed", "state_reason": reason}
+	return c.call(ctx, http.MethodPatch, fmt.Sprintf("/repos/%s/issues/%d", repoPath(repo), number), req, nil)
 }
 
 // Number returns the number of the issue or pull request a comment is on, or

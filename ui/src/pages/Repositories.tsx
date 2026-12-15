@@ -141,6 +141,7 @@ export function Repositories() {
   // Toggles applied locally before the server confirms them, by repository ID.
   const [pending, setPending] = useState<Record<string, boolean>>({});
   const [pendingAuto, setPendingAuto] = useState<Record<string, boolean>>({});
+  const [pendingIssues, setPendingIssues] = useState<Record<string, boolean>>({});
 
   const all = useMemo(
     () => [...(repos.data ?? [])].sort((a, b) => (a.fullName ?? "").localeCompare(b.fullName ?? "")),
@@ -150,6 +151,8 @@ export function Repositories() {
   const isOn = (r: Repository) => (r.id && r.id in pending ? pending[r.id] : !!r.enabled);
   // Reviewed without being asked: only an app hears about pull requests.
   const isAuto = (r: Repository) => isOn(r) && !r.manual && (r.id && r.id in pendingAuto ? pendingAuto[r.id] : !!r.autoReview);
+  // Follow-ups that wait for a merge are tracked as issues in the repository.
+  const hasIssues = (r: Repository) => (r.id && r.id in pendingIssues ? pendingIssues[r.id] : !!r.followUpIssues);
   const filter = useTableFilter(all, {
     noun: "repositories",
     text: (r) => [r.fullName, r.defaultBranch, reviewerOf(connectionOf(r))?.name, r.pollError],
@@ -168,6 +171,14 @@ export function Repositories() {
         options: [
           { value: "on", label: "On", test: isAuto },
           { value: "off", label: "Off", test: (r) => !isAuto(r) },
+        ],
+      },
+      {
+        key: "issues",
+        label: "Follow-up issues",
+        options: [
+          { value: "on", label: "On", test: hasIssues },
+          { value: "off", label: "Off", test: (r) => !hasIssues(r) },
         ],
       },
       {
@@ -223,6 +234,24 @@ export function Repositories() {
       setActionError(`Could not turn automatic reviews ${autoReview ? "on" : "off"} for ${repo.fullName}: ${errorMessage(err)}`);
     } finally {
       setPendingAuto((p) => {
+        const { [id]: _done, ...rest } = p;
+        return rest;
+      });
+    }
+  }
+
+  async function toggleIssues(repo: Repository, followUpIssues: boolean) {
+    const id = repo.id;
+    if (!id) return;
+    setActionError(undefined);
+    setPendingIssues((p) => ({ ...p, [id]: followUpIssues }));
+    try {
+      await api.updateRepository(org.slug, id, { followUpIssues });
+      await repos.reload();
+    } catch (err) {
+      setActionError(`Could not turn follow-up issues ${followUpIssues ? "on" : "off"} for ${repo.fullName}: ${errorMessage(err)}`);
+    } finally {
+      setPendingIssues((p) => {
         const { [id]: _done, ...rest } = p;
         return rest;
       });
@@ -286,7 +315,9 @@ export function Repositories() {
       />
       <p className="muted">
         Repositories you pick one by one on GitHub start with reviews on. With access to all repositories, they start
-        off. With auto review off, a pull request is reviewed only when someone comments <code>/review</code>.
+        off. With auto review off, a pull request is reviewed only when someone comments <code>/review</code>. With
+        follow-up issues on, a follow-up that waits for a pull request to be merged is tracked as an issue in the
+        repository: closing it drops the follow-up, and the pull request the reviewer opens for it closes it.
       </p>
 
       {added && (
@@ -346,6 +377,7 @@ export function Repositories() {
                     <th scope="col">Default branch</th>
                     <th scope="col">Reviews</th>
                     <th scope="col">Auto review</th>
+                    <th scope="col">Follow-up issues</th>
                     <th scope="col">Reviewed by</th>
                   </tr>
                 </thead>
@@ -400,6 +432,18 @@ export function Repositories() {
                             aria-label={`Review pull requests in ${r.fullName} without being asked`}
                             title={autoWhy}
                             onChange={(e) => void toggleAuto(r, e.target.checked)}
+                          />
+                        </td>
+                        <td>
+                          <input
+                            type="checkbox"
+                            role="switch"
+                            className="switch"
+                            checked={hasIssues(r)}
+                            disabled={!canManage || id in pendingIssues}
+                            aria-label={`Track follow-ups in ${r.fullName} as issues there`}
+                            title={canManage ? undefined : "Admins only"}
+                            onChange={(e) => void toggleIssues(r, e.target.checked)}
                           />
                         </td>
                         <td className="wrap">

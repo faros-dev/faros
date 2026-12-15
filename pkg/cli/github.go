@@ -241,13 +241,13 @@ func waitForRepositories(ctx context.Context, cp farosv1.CodeProviderServiceClie
 
 func printRepositories(repos []*farosv1.Repository) {
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "REPOSITORY\tREVIEWS\tAUTO REVIEW\tSOURCE")
+	fmt.Fprintln(w, "REPOSITORY\tREVIEWS\tAUTO REVIEW\tFOLLOW-UP ISSUES\tSOURCE")
 	for _, r := range repos {
 		source := "app"
 		if r.GetManual() {
 			source = "added by hand"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", r.GetFullName(), onOff(r.GetEnabled()), onOff(r.GetAutoReview()), source)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", r.GetFullName(), onOff(r.GetEnabled()), onOff(r.GetAutoReview()), onOff(r.GetFollowUpIssues()), source)
 	}
 	w.Flush()
 }

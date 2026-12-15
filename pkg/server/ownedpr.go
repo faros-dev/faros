@@ -218,7 +218,12 @@ func (s *Server) openPullRequest(ctx context.Context, t *store.RepositoryTarget,
 	if asker == "" {
 		asker = "someone"
 	}
-	body := defang(strings.TrimSpace(change.GetPullRequestBody())) + fmt.Sprintf("\n\n---\n"+
+	body := defang(strings.TrimSpace(change.GetPullRequestBody()))
+	if f, err := s.store.FollowUpByRun(ctx, run.ID); err == nil && f.IssueNumber != 0 {
+		// The issue that tracked the follow-up closes when this is merged.
+		body += fmt.Sprintf("\n\nFixes #%d", f.IssueNumber)
+	}
+	body += fmt.Sprintf("\n\n---\n"+
 		"Opened by the reviewer, asked for by %s on #%d. It keeps working on this pull request until its checks pass and "+
 		"its own review finds nothing to fix. Comment on a line, or on the conversation starting with a mention of it, to ask for changes.",
 		defang(asker), run.PRNumber)

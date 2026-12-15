@@ -429,6 +429,11 @@ message Repository {
   // review started by hand. Always false for a repository added by hand, which
   // has no webhooks to hear about pull requests.
   bool auto_review = 13;
+  // Whether a follow-up asked for on a pull request, and waiting for its
+  // merge, is tracked as an issue in this repository: opened by the reviewer
+  // when the follow-up is recorded, closed when it is done or dropped. Off by
+  // default.
+  bool follow_up_issues = 14;
 }
 
 message ListRepositoriesRequest {
@@ -445,6 +450,7 @@ message UpdateRepositoryRequest {
   optional bool enabled = 3;
   // Cannot be turned on for a repository added by hand.
   optional bool auto_review = 4;
+  optional bool follow_up_issues = 5;
 }
 
 message ImportRepositoryRequest {

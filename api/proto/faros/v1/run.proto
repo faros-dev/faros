@@ -169,6 +169,12 @@ message FollowUp {
   string owned_pull_request_id = 13;
   google.protobuf.Timestamp created_at = 14;
   google.protobuf.Timestamp updated_at = 15;
+  // The issue that tracks it in the repository, when the repository has
+  // follow_up_issues on; 0 while there is none.
+  int32 issue_number = 16;
+  string issue_url = 17;
+  // Why there is no issue, when one was wanted and could not be opened.
+  string issue_note = 18;
 }
 message ListFollowUpsRequest {
   string org = 1;

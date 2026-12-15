@@ -616,8 +616,16 @@ fix.
 - **Where it goes.** The branch is `faros/pr-<number>-<run>`. The pull
   request targets the branch of the pull request it was asked on, so it
   shows only the change and GitHub retargets it when that one merges. When
-  that branch is in a fork, or its pull request is no longer open, it targets
-  the base branch.
+  its pull request is no longer open, it targets the base branch. When that
+  branch is in a fork and its pull request is open, there is nowhere to put
+  it: a pull request from the fork's head into the base branch would carry
+  all of the fork's commits with the change, a second copy of the pull
+  request to review and merge. The change waits for the merge instead,
+  however it was asked for (`changeMustWait`): the prompt says so, the server
+  records the request from wording that may ask for a change (`follow-up`,
+  `pull request`, `PR`, `fix`, `patch`), and a change the harness makes
+  anyway is not opened but recorded for after the merge, its title and
+  description as what is to be done.
 - **State** is a row in `owned_pull_requests`: state (open, merged, closed,
   released), phase (working, checking, ready, stopped), head commit, attempts.
   The Follow-ups page of the UI lists the open ones.
@@ -732,6 +740,27 @@ fix.
   cancelled. The Follow-ups page lists waiting, working and failed
   follow-ups next to the open pull requests; Drop tells the reviewer not to
   do one.
+- **Tracked as an issue.** With `repositories.follow_up_issues` on (off by
+  default; the Repositories page and `UpdateRepository`), a waiting
+  follow-up is mirrored as an issue in the repository, so its people see
+  what the reviewer still owes without opening faros. `follow_ups` keeps
+  the issue (`issue_number`, `issue_url`), why there is none
+  (`issue_note`), and the last of its comments read
+  (`issue_seen_comment`). The issue is opened when the follow-up is
+  settled: when the run that recorded it answers, or when it is added from
+  the UI. One recorded from the wording alone is not tracked until its run
+  answers, which may find nothing asked for. A claim on `issue_note`
+  (`opening`) keeps two servers from opening two. Every look at a waiting
+  follow-up reads its issue first: closed by a person, the follow-up is
+  dropped and that is said on the pull request; comments that mention the
+  reviewer, from people who may ask, are added to the task. The pull
+  request the follow-up's run opens says `Fixes #<issue>`, and a comment
+  on the issue links to it; a follow-up done without one, or dropped from
+  the UI, by the pull request's closing, or because the answer asked for
+  nothing, closes the issue with a comment saying why (completed, or not
+  planned). An issue that cannot be opened, as when issues are off in the
+  repository, is not tried again: the follow-up goes on without one. The
+  app's `issues: write` already covers all of it.
 
 ## Digests
 

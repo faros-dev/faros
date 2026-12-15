@@ -2192,9 +2192,14 @@ type Repository struct {
 	// updated. Off means only when asked: a review command in a comment, or a
 	// review started by hand. Always false for a repository added by hand, which
 	// has no webhooks to hear about pull requests.
-	AutoReview    bool `protobuf:"varint,13,opt,name=auto_review,json=autoReview,proto3" json:"auto_review,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	AutoReview bool `protobuf:"varint,13,opt,name=auto_review,json=autoReview,proto3" json:"auto_review,omitempty"`
+	// Whether a follow-up asked for on a pull request, and waiting for its
+	// merge, is tracked as an issue in this repository: opened by the reviewer
+	// when the follow-up is recorded, closed when it is done or dropped. Off by
+	// default.
+	FollowUpIssues bool `protobuf:"varint,14,opt,name=follow_up_issues,json=followUpIssues,proto3" json:"follow_up_issues,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Repository) Reset() {
@@ -2318,6 +2323,13 @@ func (x *Repository) GetAutoReview() bool {
 	return false
 }
 
+func (x *Repository) GetFollowUpIssues() bool {
+	if x != nil {
+		return x.FollowUpIssues
+	}
+	return false
+}
+
 type ListRepositoriesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Org           string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
@@ -2413,9 +2425,10 @@ type UpdateRepositoryRequest struct {
 	Id      string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
 	Enabled *bool                  `protobuf:"varint,3,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
 	// Cannot be turned on for a repository added by hand.
-	AutoReview    *bool `protobuf:"varint,4,opt,name=auto_review,json=autoReview,proto3,oneof" json:"auto_review,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	AutoReview     *bool `protobuf:"varint,4,opt,name=auto_review,json=autoReview,proto3,oneof" json:"auto_review,omitempty"`
+	FollowUpIssues *bool `protobuf:"varint,5,opt,name=follow_up_issues,json=followUpIssues,proto3,oneof" json:"follow_up_issues,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *UpdateRepositoryRequest) Reset() {
@@ -2472,6 +2485,13 @@ func (x *UpdateRepositoryRequest) GetEnabled() bool {
 func (x *UpdateRepositoryRequest) GetAutoReview() bool {
 	if x != nil && x.AutoReview != nil {
 		return *x.AutoReview
+	}
+	return false
+}
+
+func (x *UpdateRepositoryRequest) GetFollowUpIssues() bool {
+	if x != nil && x.FollowUpIssues != nil {
+		return *x.FollowUpIssues
 	}
 	return false
 }
@@ -2990,7 +3010,7 @@ const file_faros_v1_code_provider_proto_rawDesc = "" +
 	"\x19DeleteInstallationRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"\x1c\n" +
-	"\x1aDeleteInstallationResponse\"\xba\x03\n" +
+	"\x1aDeleteInstallationResponse\"\xe4\x03\n" +
 	"\n" +
 	"Repository\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12'\n" +
@@ -3009,20 +3029,23 @@ const file_faros_v1_code_provider_proto_rawDesc = "" +
 	"\n" +
 	"poll_error\x18\f \x01(\tR\tpollError\x12\x1f\n" +
 	"\vauto_review\x18\r \x01(\bR\n" +
-	"autoReview\"+\n" +
+	"autoReview\x12(\n" +
+	"\x10follow_up_issues\x18\x0e \x01(\bR\x0efollowUpIssues\"+\n" +
 	"\x17ListRepositoriesRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\"T\n" +
 	"\x18ListRepositoriesResponse\x128\n" +
-	"\frepositories\x18\x01 \x03(\v2\x14.faros.v1.RepositoryR\frepositories\"\x9c\x01\n" +
+	"\frepositories\x18\x01 \x03(\v2\x14.faros.v1.RepositoryR\frepositories\"\xe0\x01\n" +
 	"\x17UpdateRepositoryRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x1d\n" +
 	"\aenabled\x18\x03 \x01(\bH\x00R\aenabled\x88\x01\x01\x12$\n" +
 	"\vauto_review\x18\x04 \x01(\bH\x01R\n" +
-	"autoReview\x88\x01\x01B\n" +
+	"autoReview\x88\x01\x01\x12-\n" +
+	"\x10follow_up_issues\x18\x05 \x01(\bH\x02R\x0efollowUpIssues\x88\x01\x01B\n" +
 	"\n" +
 	"\b_enabledB\x0e\n" +
-	"\f_auto_review\"p\n" +
+	"\f_auto_reviewB\x13\n" +
+	"\x11_follow_up_issues\"p\n" +
 	"\x17ImportRepositoryRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12#\n" +
 	"\rconnection_id\x18\x02 \x01(\tR\fconnectionId\x12\x1e\n" +

@@ -135,6 +135,7 @@ type forge struct {
 	commits  []string // "parent message"
 	refs     []string
 	opened   []string // "title head base"
+	bodies   []string // the bodies of the pull requests opened
 	comments map[string][]string
 }
 
@@ -258,6 +259,7 @@ func (f *forge) routes(mux *http.ServeMux) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.opened = append(f.opened, in.Title+" "+in.Head+" "+in.Base)
+		f.bodies = append(f.bodies, in.Body)
 		f.state = "open"
 		w.WriteHeader(http.StatusCreated)
 		fmt.Fprint(w, pull())
@@ -320,6 +322,10 @@ func TestOwnedPullRequest(t *testing.T) {
 	hubForge := &forge{t: t}
 	f := newPolledRepository(t, hubForge.routes)
 	s, hub := f.s, f.gh
+	// Pull request 9 comes from a fork. Open, a change asked for there
+	// waits for its merge (see TestFollowUpIssues); merged, it is made on
+	// main at once.
+	hub.merged9 = true
 	ctx := store.AsSystem(context.Background())
 	start := time.Now().Add(-time.Hour).Truncate(time.Second)
 	target, err := s.store.RepositoryTarget(ctx, f.org.ID, f.repo.ID)
@@ -371,16 +377,15 @@ func TestOwnedPullRequest(t *testing.T) {
 		},
 	}}, logLine)
 	branch := "faros/pr-9-" + short(run.ID)
-	if hubForge.blobs != 1 || len(hubForge.trees) != 1 || len(hubForge.commits) != 1 || hubForge.commits[0] != "head9 Handle nil in load()" {
+	if hubForge.blobs != 1 || len(hubForge.trees) != 1 || len(hubForge.commits) != 1 || hubForge.commits[0] != "main-head Handle nil in load()" {
 		t.Fatalf("written: %d blobs, trees %v, commits %v", hubForge.blobs, hubForge.trees, hubForge.commits)
 	}
-	if tree := hubForge.trees[0]; !strings.Contains(tree, `"base_tree":"tree-of-head9"`) ||
+	if tree := hubForge.trees[0]; !strings.Contains(tree, `"base_tree":"tree-of-main-head"`) ||
 		!strings.Contains(tree, `{"path":"load.go","mode":"100644","type":"blob","sha":"blob1"}`) ||
 		!strings.Contains(tree, `{"path":"old.go","mode":"100644","type":"blob","sha":null}`) {
 		t.Errorf("tree = %s", tree)
 	}
-	// Pull request 9 comes from a fork, whose branch cannot take a pull
-	// request, so this one goes to the base branch.
+	// Pull request 9 is merged, so this one goes to the base branch.
 	if len(hubForge.refs) != 1 || hubForge.refs[0] != "create refs/heads/"+branch+" commit1" ||
 		len(hubForge.opened) != 1 || hubForge.opened[0] != "Handle nil in load() "+branch+" main" {
 		t.Errorf("refs %v, opened %v", hubForge.refs, hubForge.opened)
@@ -659,6 +664,7 @@ func TestOwnedPullRequestFromAFork(t *testing.T) {
 	hubForge := &forge{t: t, fork: true, forkEmpty: 2}
 	f := newPolledRepository(t, hubForge.routes)
 	s, hub := f.s, f.gh
+	hub.merged9 = true
 	ctx := store.AsSystem(context.Background())
 	start := time.Now().Add(-time.Hour).Truncate(time.Second)
 	target, err := s.store.RepositoryTarget(ctx, f.org.ID, f.repo.ID)
@@ -748,6 +754,7 @@ func TestOwnedPullRequestForkProblems(t *testing.T) {
 			tc.forge.t = t
 			f := newPolledRepository(t, tc.forge.routes)
 			s, hub := f.s, f.gh
+			hub.merged9 = true
 			ctx := store.AsSystem(context.Background())
 			start := time.Now().Add(-time.Hour).Truncate(time.Second)
 			target, err := s.store.RepositoryTarget(ctx, f.org.ID, f.repo.ID)
