@@ -84,6 +84,9 @@ type fakeGitHub struct {
 	thread       string            // JSON array for the comments of pull request 9
 	fetched      []string          // IDs of the single comments asked for
 	replies      map[string]string // posted replies, by the comment replied to
+	// merged9 serves pull request 9 as merged into main, as merge9. It is
+	// open otherwise, from a fork.
+	merged9 bool
 	// extend adds routes for what a test needs beyond this.
 	extend func(mux *http.ServeMux)
 }
@@ -118,7 +121,16 @@ func (f *fakeGitHub) handler(t *testing.T) http.Handler {
 			"state":%q,"head":{"sha":"head%d","ref":"feature","repo":{"id":2}},"base":{"sha":"base%d","ref":"main","repo":{"id":1}}}`,
 			number, number, state, number, number)
 	}
-	mux.HandleFunc("GET /repos/upstream/project/pulls/9", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, pull(9, "open")) })
+	mux.HandleFunc("GET /repos/upstream/project/pulls/9", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		merged := f.merged9
+		f.mu.Unlock()
+		if merged {
+			fmt.Fprint(w, strings.Replace(pull(9, "closed"), `"state":"closed"`, `"state":"closed","merged":true,"merge_commit_sha":"merge9"`, 1))
+			return
+		}
+		fmt.Fprint(w, pull(9, "open"))
+	})
 	mux.HandleFunc("GET /repos/upstream/project/pulls/10", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, pull(10, "closed")) })
 	mux.HandleFunc("GET /repos/upstream/project/pulls/comments", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()

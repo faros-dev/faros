@@ -3234,6 +3234,9 @@
         "autoReview": {
           "type": "boolean",
           "description": "Cannot be turned on for a repository added by hand."
+        },
+        "followUpIssues": {
+          "type": "boolean"
         }
       },
       "description": "A field that is not set is left as it is."
@@ -4557,6 +4560,18 @@
         "updatedAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "issueNumber": {
+          "type": "integer",
+          "format": "int32",
+          "description": "The issue that tracks it in the repository, when the repository has\nfollow_up_issues on; 0 while there is none."
+        },
+        "issueUrl": {
+          "type": "string"
+        },
+        "issueNote": {
+          "type": "string",
+          "description": "Why there is no issue, when one was wanted and could not be opened."
         }
       },
       "description": "Something the reviewer was asked to do once a pull request is merged\n(\"once this merges, open a follow-up PR that ...\"). When the merge happens\nthe reviewer makes the change on the base branch and opens a pull request\nfrom it, which becomes an OwnedPullRequest."
@@ -5457,6 +5472,10 @@
         "autoReview": {
           "type": "boolean",
           "description": "Whether a pull request is reviewed on its own when it is opened or\nupdated. Off means only when asked: a review command in a comment, or a\nreview started by hand. Always false for a repository added by hand, which\nhas no webhooks to hear about pull requests."
+        },
+        "followUpIssues": {
+          "type": "boolean",
+          "description": "Whether a follow-up asked for on a pull request, and waiting for its\nmerge, is tracked as an issue in this repository: opened by the reviewer\nwhen the follow-up is recorded, closed when it is done or dropped. Off by\ndefault."
         }
       }
     },

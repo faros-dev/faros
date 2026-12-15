@@ -363,6 +363,9 @@ type Repository struct {
 	// AutoReview says pull requests are reviewed when opened or updated,
 	// without being asked. It is false for a repository added by hand.
 	AutoReview bool
+	// FollowUpIssues says a follow-up that waits for a merge is tracked as an
+	// issue in the repository.
+	FollowUpIssues bool
 	// PolledAt and PollError describe the last poll of a repository added by
 	// hand. PolledAt is nil before the first one and for an app's repository.
 	PolledAt  *time.Time
@@ -374,7 +377,7 @@ type Repository struct {
 func (r *Repository) Manual() bool { return r.Kind == KindGitHubUser }
 
 const repositoryCols = `r.id, r.org_id, r.installation_id, c.kind, r.external_id, r.full_name, r.default_branch,
-	r.private, r.html_url, r.enabled, r.polled_at, r.poll_error, r.auto_review AND c.kind <> 'github_user'`
+	r.private, r.html_url, r.enabled, r.polled_at, r.poll_error, r.auto_review AND c.kind <> 'github_user', r.follow_up_issues`
 
 const repositoryFrom = ` FROM repositories r JOIN installations i ON i.id=r.installation_id
 	JOIN code_provider_connections c ON c.id=i.connection_id `
@@ -382,7 +385,7 @@ const repositoryFrom = ` FROM repositories r JOIN installations i ON i.id=r.inst
 func scanRepository(row pgx.Row) (*Repository, error) {
 	var r Repository
 	if err := row.Scan(&r.ID, &r.OrgID, &r.InstallationID, &r.Kind, &r.ExternalID, &r.FullName, &r.DefaultBranch,
-		&r.Private, &r.HTMLURL, &r.Enabled, &r.PolledAt, &r.PollError, &r.AutoReview); err != nil {
+		&r.Private, &r.HTMLURL, &r.Enabled, &r.PolledAt, &r.PollError, &r.AutoReview, &r.FollowUpIssues); err != nil {
 		return nil, mapErr(err)
 	}
 	return &r, nil
@@ -456,6 +459,19 @@ func (s *Store) GetRepository(ctx context.Context, orgID, id string) (*Repositor
 // reviewed without being asked.
 func (s *Store) SetRepositoryAutoReview(ctx context.Context, orgID, id string, auto bool) (*Repository, error) {
 	tag, err := s.pool.Exec(ctx, `UPDATE repositories SET auto_review=$3 WHERE org_id=$1 AND id=$2`, orgID, id, auto)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetRepository(ctx, orgID, id)
+}
+
+// SetRepositoryFollowUpIssues says whether a follow-up that waits for a
+// merge is tracked as an issue in the repository.
+func (s *Store) SetRepositoryFollowUpIssues(ctx context.Context, orgID, id string, on bool) (*Repository, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE repositories SET follow_up_issues=$3 WHERE org_id=$1 AND id=$2`, orgID, id, on)
 	if err != nil {
 		return nil, mapErr(err)
 	}

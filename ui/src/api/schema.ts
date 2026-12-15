@@ -307,6 +307,7 @@ export interface CodeProviderServiceUpdateRepositoryBody {
   enabled?: boolean;
   /** Cannot be turned on for a repository added by hand. */
   autoReview?: boolean;
+  followUpIssues?: boolean;
 }
 
 export interface ConfigServiceCreatePromptBody {
@@ -1023,6 +1024,15 @@ export interface V1FollowUp {
   createdAt?: string;
   /** @format date-time */
   updatedAt?: string;
+  /**
+   * The issue that tracks it in the repository, when the repository has
+   * follow_up_issues on; 0 while there is none.
+   * @format int32
+   */
+  issueNumber?: number;
+  issueUrl?: string;
+  /** Why there is no issue, when one was wanted and could not be opened. */
+  issueNote?: string;
 }
 
 export interface V1GitHubApp {
@@ -1529,6 +1539,13 @@ export interface V1Repository {
    * has no webhooks to hear about pull requests.
    */
   autoReview?: boolean;
+  /**
+   * Whether a follow-up asked for on a pull request, and waiting for its
+   * merge, is tracked as an issue in this repository: opened by the reviewer
+   * when the follow-up is recorded, closed when it is done or dropped. Off by
+   * default.
+   */
+  followUpIssues?: boolean;
 }
 
 export interface V1Rule {

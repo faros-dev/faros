@@ -454,9 +454,13 @@ Ask in either place, in your own words:
 The reviewer makes the change and opens a pull request with it, then says so
 where it was asked. The new pull request is stacked on the one it was asked
 on: it targets that pull request's branch and shows only the fix, and GitHub
-moves it to the base branch when the first one merges. When the first one
-comes from a fork, or is already merged or closed, the new one targets the base
-branch.
+moves it to the base branch when the first one merges. When the first one is
+already merged or closed, the new one targets the base branch.
+
+When the first one is open and comes from a fork, its branch cannot take a
+pull request, and one opened from its head into the base branch would carry
+all of its commits. So the change waits for the merge, however it was asked
+for, as in [Ask for it after the merge](#ask-for-it-after-the-merge).
 
 The pull request is the reviewer's own, and it looks after it until someone
 merges or closes it. The **Follow-ups** page lists them while they are
@@ -515,6 +519,30 @@ in a comment on a pull request that is merged or closed: it answers on the
 base branch as it is now, so a follow-up pull request it opens holds only the
 new change. When the run that does a follow-up fails, the
 page says so; retry the run from the Runs page to have it taken up again.
+
+#### Track follow-ups as issues
+
+Turn **Follow-up issues** on for a repository on the Repositories page, and
+each follow-up that waits for a merge there is also an issue in that
+repository, opened by the reviewer:
+
+- It is opened once the reviewer has written down what is to be done, or when
+  the follow-up is added on the page. The reply on the pull request links to
+  it.
+- A comment on the issue that mentions the reviewer, from someone who may
+  ask, adds to what is to be done while it waits.
+- Closing the issue drops the follow-up, and the reviewer says so on the pull
+  request.
+- The pull request the reviewer opens for it says `Fixes #<issue>`, and the
+  reviewer closes the issue when that pull request is merged or closed, on
+  any branch. A follow-up done without a pull request, or dropped, closes the
+  issue with a comment saying why. One whose run fails says so on the issue
+  and leaves it open, since retrying the run takes it up again.
+
+It is off by default: the issues are opened in the repository itself. If
+they cannot be opened there (issues turned off, or no access), the follow-up
+goes on without one and the Follow-ups page says why. The GitHub App already
+has **issues: write**.
 
 What to know before relying on it:
 

@@ -257,7 +257,7 @@ export const api = {
   listRepositories: async (org: string): Promise<V1Repository[]> =>
     (await request<V1ListRepositoriesResponse>("GET", `/api/v1/orgs/${seg(org)}/repositories`)).repositories ?? [],
   /** Only the settings given are changed. */
-  updateRepository: (org: string, id: string, change: { enabled?: boolean; autoReview?: boolean }) =>
+  updateRepository: (org: string, id: string, change: { enabled?: boolean; autoReview?: boolean; followUpIssues?: boolean }) =>
     request<V1Repository>("PATCH", `/api/v1/orgs/${seg(org)}/repositories/${seg(id)}`, change),
 
   /** Adds a repository by hand to a GitHub account connection. `repository` is owner/name or a GitHub URL. */

@@ -262,8 +262,21 @@ export function FollowUps() {
                           </a>
                         </th>
                         <td className="wrap">
-                          <span className="status-detail" title={f.task}>
-                            {f.task}
+                          <span className="status-cell">
+                            <span className="status-detail" title={f.task}>
+                              {f.task}
+                            </span>
+                            {f.issueNumber ? (
+                              <a className="status-detail" href={f.issueUrl} target="_blank" rel="noreferrer">
+                                Tracked in #{f.issueNumber}
+                              </a>
+                            ) : (
+                              f.issueNote && (
+                                <span className="status-detail" title="The repository has follow-up issues on">
+                                  No issue: {f.issueNote}
+                                </span>
+                              )
+                            )}
                           </span>
                         </td>
                         <td>{f.askedBy || <span className="muted">—</span>}</td>

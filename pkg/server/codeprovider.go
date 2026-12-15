@@ -242,6 +242,7 @@ func repositoryPB(r *store.Repository) *farosv1.Repository {
 		HtmlUrl:        r.HTMLURL,
 		Enabled:        r.Enabled,
 		AutoReview:     r.AutoReview,
+		FollowUpIssues: r.FollowUpIssues,
 		Manual:         r.Manual(),
 		PolledAt:       tsPtr(r.PolledAt),
 		PollError:      r.PollError,
@@ -486,6 +487,11 @@ func (c *codeProviderService) UpdateRepository(ctx context.Context, req *farosv1
 	}
 	if req.AutoReview != nil && !repo.Manual() {
 		if repo, err = c.s.store.SetRepositoryAutoReview(ctx, org.ID, repo.ID, req.GetAutoReview()); err != nil {
+			return nil, err
+		}
+	}
+	if req.FollowUpIssues != nil {
+		if repo, err = c.s.store.SetRepositoryFollowUpIssues(ctx, org.ID, repo.ID, req.GetFollowUpIssues()); err != nil {
 			return nil, err
 		}
 	}

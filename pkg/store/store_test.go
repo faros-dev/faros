@@ -1282,3 +1282,50 @@ func TestDeleteRun(t *testing.T) {
 		t.Errorf("removed twice: %v", err)
 	}
 }
+
+func TestFollowUpIssueClaim(t *testing.T) {
+	s := testStore(t)
+	f := newFixture(t, s, "alice")
+	ctx := AsSystem(context.Background())
+	fu, err := s.InsertFollowUp(ctx, &FollowUp{OrgID: f.org.ID, RepositoryID: f.repo.ID, PRNumber: 9, Task: "rename it"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim := func() bool {
+		t.Helper()
+		ok, err := s.ClaimFollowUpIssue(ctx, fu.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	// Claimed once; a second caller does not get it while the claim holds.
+	if !claim() || claim() {
+		t.Error("the issue is not claimed exactly once")
+	}
+	// A claim whose server died expires.
+	if _, err := s.pool.Exec(ctx, `UPDATE follow_ups SET issue_claimed_at = now() - $2::interval WHERE id=$1`, fu.ID, IssueClaimExpiry+time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if !claim() {
+		t.Error("an expired claim is not taken over")
+	}
+	// Opened: not claimed again, however old the claim.
+	if err := s.SetFollowUpIssue(ctx, fu.ID, 50, "https://github.invalid/issues/50", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE follow_ups SET issue_claimed_at = now() - interval '1 day' WHERE id=$1`, fu.ID); err != nil {
+		t.Fatal(err)
+	}
+	if claim() {
+		t.Error("a follow-up with an issue was claimed")
+	}
+	// Given up on: not claimed again either.
+	other, _ := s.InsertFollowUp(ctx, &FollowUp{OrgID: f.org.ID, RepositoryID: f.repo.ID, PRNumber: 9, Task: "and the docs"})
+	if err := s.SetFollowUpIssue(ctx, other.ID, 0, "", "issues are turned off in the repository"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := s.ClaimFollowUpIssue(ctx, other.ID); ok {
+		t.Error("a follow-up that was given up on was claimed")
+	}
+}

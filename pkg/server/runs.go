@@ -552,8 +552,12 @@ func (s *Server) failRun(ctx context.Context, t *store.RepositoryTarget, run *st
 	if run.Kind == store.KindFollowUp {
 		// The follow-up for after a merge this run was doing, if it was one,
 		// is left for a person to retry.
-		if _, err := s.store.FinishFollowUpRun(ctx, run.ID, store.FollowUpFailed, detail, nil); err != nil {
+		if failed, err := s.store.FinishFollowUpRun(ctx, run.ID, store.FollowUpFailed, detail, nil); err != nil {
 			s.log.Error("could not record how a follow-up ended", "run", run.ID, "error", err)
+		} else if failed && t != nil {
+			if f, err := s.store.FollowUpByRun(ctx, run.ID); err == nil {
+				s.followUpEndedOnIssue(ctx, t, f, store.FollowUpFailed, detail, nil, "")
+			}
 		}
 	}
 	if t != nil || run.Kind == store.KindDigest {

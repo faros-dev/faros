@@ -57,14 +57,22 @@ type FollowUp struct {
 	AskedRunID *string
 	RunID      *string
 	OwnedPRID  *string
-	CheckedAt  *time.Time
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	// IssueNumber is the issue that tracks it in the repository, 0 while
+	// there is none; see FollowUpIssues on Repository. IssueNote says why
+	// there is none, or is IssueOpening while one is being opened.
+	// IssueSeenComment is the last comment on the issue that was read.
+	IssueNumber      int32
+	IssueURL         string
+	IssueNote        string
+	IssueSeenComment int64
+	CheckedAt        *time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 const followUpCols = `f.id, f.org_id, f.repository_id, p.full_name, f.pr_number, f.pr_title, f.pr_url, f.asked_by, f.task,
-	f.thread_comment_id, f.conversation, f.unmerged, f.state, f.state_detail, f.asked_run_id, f.run_id, f.owned_pr_id, f.checked_at,
-	f.created_at, f.updated_at`
+	f.thread_comment_id, f.conversation, f.unmerged, f.state, f.state_detail, f.asked_run_id, f.run_id, f.owned_pr_id, f.issue_number,
+	f.issue_url, f.issue_note, f.issue_seen_comment, f.checked_at, f.created_at, f.updated_at`
 
 const followUpFrom = ` FROM follow_ups f JOIN repositories p ON p.id=f.repository_id `
 
@@ -72,7 +80,7 @@ func scanFollowUp(row pgx.Row) (*FollowUp, error) {
 	var f FollowUp
 	if err := row.Scan(&f.ID, &f.OrgID, &f.RepositoryID, &f.Repository, &f.PRNumber, &f.PRTitle, &f.PRURL, &f.AskedBy,
 		&f.Task, &f.ThreadCommentID, &f.Conversation, &f.Unmerged, &f.State, &f.StateDetail, &f.AskedRunID, &f.RunID, &f.OwnedPRID,
-		&f.CheckedAt, &f.CreatedAt, &f.UpdatedAt); err != nil {
+		&f.IssueNumber, &f.IssueURL, &f.IssueNote, &f.IssueSeenComment, &f.CheckedAt, &f.CreatedAt, &f.UpdatedAt); err != nil {
 		return nil, mapErr(err)
 	}
 	return &f, nil
@@ -248,4 +256,43 @@ func (s *Store) DropFollowUp(ctx context.Context, orgID, id, detail string) erro
 		return ErrNotFound
 	}
 	return nil
+}
+
+// IssueOpening is the IssueNote of a follow-up whose issue is being opened.
+const IssueOpening = "opening"
+
+// IssueClaimExpiry is how long a claim to open a follow-up's issue holds. A
+// claim older than that belongs to a server that died while opening it.
+const IssueClaimExpiry = 10 * time.Minute
+
+// ClaimFollowUpIssue marks a follow-up as having its issue opened, and
+// reports whether it was this caller's to open: one that has an issue, or
+// that was given up on (IssueNote), or that another caller claimed within
+// IssueClaimExpiry, is not.
+func (s *Store) ClaimFollowUpIssue(ctx context.Context, id string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE follow_ups SET issue_note=$2, issue_claimed_at=now()
+		WHERE id=$1 AND issue_number=0
+		  AND (issue_note='' OR (issue_note=$2 AND issue_claimed_at < now() - $3::interval))`, id, IssueOpening, IssueClaimExpiry)
+	if err != nil {
+		return false, mapErr(err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// SetFollowUpIssue records the issue opened for a follow-up, or, with number
+// 0, why none was: note. An empty note with number 0 lets it be tried again.
+func (s *Store) SetFollowUpIssue(ctx context.Context, id string, number int32, url, note string) error {
+	return s.updateFollowUp(ctx, id, `issue_number=$2, issue_url=$3, issue_note=$4`, number, url, note)
+}
+
+// FollowUpByOwnedPR finds the follow-up whose run opened a pull request of
+// the reviewer's own, if one did.
+func (s *Store) FollowUpByOwnedPR(ctx context.Context, ownedPRID string) (*FollowUp, error) {
+	return scanFollowUp(s.pool.QueryRow(ctx, `SELECT `+followUpCols+followUpFrom+`WHERE f.owned_pr_id=$1 ORDER BY f.created_at DESC LIMIT 1`, ownedPRID))
+}
+
+// SetFollowUpIssueSeen records the last comment on a follow-up's issue that
+// was read, and the task as it stands after it.
+func (s *Store) SetFollowUpIssueSeen(ctx context.Context, id string, commentID int64, task string) error {
+	return s.updateFollowUp(ctx, id, `issue_seen_comment=$2, task=$3`, commentID, task)
 }

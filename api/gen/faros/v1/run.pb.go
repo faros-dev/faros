@@ -736,8 +736,14 @@ type FollowUp struct {
 	OwnedPullRequestId string                 `protobuf:"bytes,13,opt,name=owned_pull_request_id,json=ownedPullRequestId,proto3" json:"owned_pull_request_id,omitempty"`
 	CreatedAt          *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	UpdatedAt          *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The issue that tracks it in the repository, when the repository has
+	// follow_up_issues on; 0 while there is none.
+	IssueNumber int32  `protobuf:"varint,16,opt,name=issue_number,json=issueNumber,proto3" json:"issue_number,omitempty"`
+	IssueUrl    string `protobuf:"bytes,17,opt,name=issue_url,json=issueUrl,proto3" json:"issue_url,omitempty"`
+	// Why there is no issue, when one was wanted and could not be opened.
+	IssueNote     string `protobuf:"bytes,18,opt,name=issue_note,json=issueNote,proto3" json:"issue_note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *FollowUp) Reset() {
@@ -873,6 +879,27 @@ func (x *FollowUp) GetUpdatedAt() *timestamppb.Timestamp {
 		return x.UpdatedAt
 	}
 	return nil
+}
+
+func (x *FollowUp) GetIssueNumber() int32 {
+	if x != nil {
+		return x.IssueNumber
+	}
+	return 0
+}
+
+func (x *FollowUp) GetIssueUrl() string {
+	if x != nil {
+		return x.IssueUrl
+	}
+	return ""
+}
+
+func (x *FollowUp) GetIssueNote() string {
+	if x != nil {
+		return x.IssueNote
+	}
+	return ""
 }
 
 type ListFollowUpsRequest struct {
@@ -2342,7 +2369,7 @@ const file_faros_v1_run_proto_rawDesc = "" +
 	"\x1eReleaseOwnedPullRequestRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"!\n" +
-	"\x1fReleaseOwnedPullRequestResponse\"\xc6\x05\n" +
+	"\x1fReleaseOwnedPullRequestResponse\"\xa5\x06\n" +
 	"\bFollowUp\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1e\n" +
@@ -2364,7 +2391,11 @@ const file_faros_v1_run_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
-	"updated_at\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"y\n" +
+	"updated_at\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12!\n" +
+	"\fissue_number\x18\x10 \x01(\x05R\vissueNumber\x12\x1b\n" +
+	"\tissue_url\x18\x11 \x01(\tR\bissueUrl\x12\x1d\n" +
+	"\n" +
+	"issue_note\x18\x12 \x01(\tR\tissueNote\"y\n" +
 	"\x05State\x12\x15\n" +
 	"\x11STATE_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rSTATE_WAITING\x10\x01\x12\x11\n" +

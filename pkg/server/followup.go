@@ -367,6 +367,7 @@ func (s *Server) queueSaid(ctx context.Context, t *store.RepositoryTarget, in sa
 		RepoInstructions: cfg.RepoInstructions,
 		Asker:            author,
 		ChangeTarget:     changeTarget(pr),
+		WaitsForMerge:    changeMustWait(pr),
 	}
 	// A pull request that is merged or closed is answered on its base branch
 	// as it is now, since a change asked for there goes into that branch:
@@ -459,10 +460,11 @@ func (s *Server) queueSaid(ctx context.Context, t *store.RepositoryTarget, in sa
 	}
 	_ = s.store.AppendRunLog(ctx, run.ID, "phase", "Asked by "+author+" in "+where)
 	detail = fmt.Sprintf("%s: follow-up queued for %s", label, author)
-	if asksAfterMerge(c.Body) {
-		// Asked for once the pull request is merged: in the queue now, in
-		// the person's words. The run's answer refines them, or opens a
-		// pull request right away, which drops this; see finishFollowUp.
+	if asksAfterMerge(c.Body) || (parts.WaitsForMerge && asksForChange(c.Body)) {
+		// Asked for once the pull request is merged, or for a change that
+		// can only be made then: in the queue now, in the person's words.
+		// The run's answer refines them, or opens a pull request right
+		// away, which drops this; see finishFollowUp.
 		if _, err = s.store.InsertFollowUp(ctx, &store.FollowUp{
 			OrgID: t.Repository.OrgID, RepositoryID: t.Repository.ID, PRNumber: int32(number), PRTitle: pr.Title, PRURL: pr.HTMLURL,
 			AskedBy: author, Task: boundMessage(c.Body), ThreadCommentID: n.ThreadCommentID, Conversation: n.Conversation, AskedRunID: &run.ID,
@@ -646,6 +648,31 @@ type followUpParts struct {
 	// then the head of its base branch, which is checked out, and BaseSHA
 	// the commit fetched next to it; see closedPR.
 	Closed *closedPR
+	// WaitsForMerge says a change asked for now cannot be opened as a pull
+	// request of its own: the pull request is open and its branch cannot
+	// take one (see changeMustWait). Any change asked for waits for the
+	// merge.
+	WaitsForMerge bool
+}
+
+// changeMustWait reports whether a change asked for on pr has to wait for
+// its merge. An open pull request whose branch is in the repository takes
+// the change as a pull request into that branch. One from a fork cannot: a
+// pull request from its head into the base branch would carry all of its
+// commits with the change, and be a second copy of it to review and merge.
+func changeMustWait(pr *gh.PullRequest) bool {
+	_, stacked := pullRequestBase(pr)
+	return pr.State == "open" && !stacked
+}
+
+// asksForChangeRE finds a request that may be for a change: a follow-up, a
+// pull request, a fix. Loose on purpose; see queueSaid.
+var asksForChangeRE = regexp.MustCompile(`(?i)\b(?:follow[- ]?up|pull request|PR|fix|patch)\b`)
+
+// asksForChange reports whether a comment may ask for a change. Quoted lines
+// and code are not read.
+func asksForChange(body string) bool {
+	return asksForChangeRE.MatchString(prose(body))
 }
 
 // closedPR is what a follow-up's prompt says about a pull request that is
@@ -861,20 +888,11 @@ Find out before you answer. Read the code in question, and whatever else settles
 - They ask you to make a change yourself: see the next section.
 - The last message is plainly people talking to each other and nothing in it is for you: leave "reply" empty. When in doubt, answer.
 
-## When you are asked to make the change
-
-If the last message asks you to do the work yourself (to fix something, to push a fix, to open a pull request or a follow-up pull request for it), do it: edit the files in the checkout with your file tools. Asking how something could be fixed is not asking you to fix it.
-
 %[2]s
-- A pull request is opened from that commit in your name, to be merged into %[3]s. Set "commit_message", "pull_request_title" and "pull_request_body". The body says what the change does and why, and what you verified and what you could not.
-- In "reply", say in a sentence or two what you changed. The link to the new pull request is added for you.
-- You look after that pull request from then on: you are called again when its checks fail, when a review of it finds something, and when people comment on it, until it can be merged.
-
-If nobody asked for a change, change nothing and leave those three fields empty.
 
 ## When the change is to wait for the merge
 
-If the last message asks for the change once this pull request is merged ("once this merges", "after this lands", "as a follow-up when it is in"), do not make it now:
+%[3]s
 
 - Put what is to be done in "after_merge", in full: the files and functions concerned, what to change and why, and what to verify. You will be given that text again, on the merged code, with nothing else from this thread, so it has to stand on its own.
 - In "reply", say in a sentence that you will open a pull request for it once this one is merged.
@@ -892,8 +910,36 @@ Leave "after_merge" empty in every other case.
 
 Answer with a JSON object and nothing else:
 {"reply": "<your answer in GitHub Markdown, or empty>", "commit_message": "<empty unless you made a change>", "pull_request_title": "<the same>", "pull_request_body": "<the same>", "after_merge": "<empty unless the change is to wait for the merge>"}`,
-		p.Asker, changeRules, p.ChangeTarget)
+		p.Asker, changeSection(p), waitWhen(p))
 	return b.String()
+}
+
+// changeSection is what a follow-up's prompt says about being asked to make
+// a change now.
+func changeSection(p followUpParts) string {
+	if p.WaitsForMerge {
+		return `## When you are asked to make a change
+
+This pull request is open and comes from a fork. Its branch cannot take a change of yours, and a pull request made from its head would carry all of its commits along with yours. So a change you are asked to make, to fix something or to open a pull request or a follow-up pull request, waits until this pull request is merged, whatever the wording: follow the next section, and do not edit the checkout. Asking how something could be fixed is not asking you to fix it.`
+	}
+	return fmt.Sprintf(`## When you are asked to make the change
+
+If the last message asks you to do the work yourself (to fix something, to push a fix, to open a pull request or a follow-up pull request for it), do it: edit the files in the checkout with your file tools. Asking how something could be fixed is not asking you to fix it.
+
+%[1]s
+- A pull request is opened from that commit in your name, to be merged into %[2]s. Set "commit_message", "pull_request_title" and "pull_request_body". The body says what the change does and why, and what you verified and what you could not.
+- In "reply", say in a sentence or two what you changed. The link to the new pull request is added for you.
+- You look after that pull request from then on: you are called again when its checks fail, when a review of it finds something, and when people comment on it, until it can be merged.
+
+If nobody asked for a change, change nothing and leave those three fields empty.`, changeRules, p.ChangeTarget)
+}
+
+// waitWhen says when a change asked for waits for the merge.
+func waitWhen(p followUpParts) string {
+	if p.WaitsForMerge {
+		return `If the last message asks you to make a change, whenever it asks for it, do not make it now:`
+	}
+	return `If the last message asks for the change once this pull request is merged ("once this merges", "after this lands", "as a follow-up when it is in"), do not make it now:`
 }
 
 // writeClosedCheckout says, for a pull request that is merged or closed,
@@ -968,7 +1014,17 @@ func (s *Server) finishFollowUp(ctx context.Context, t *store.RepositoryTarget, 
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		s.log.Warn("could not look up the follow-up a run recorded", "run", run.ID, "error", err)
 	}
-	switch after := strings.TrimSpace(result.GetAfterMerge()); {
+	after := strings.TrimSpace(result.GetAfterMerge())
+	if after == "" && doing == nil && len(change.GetFiles()) > 0 && strings.TrimSpace(change.GetPullRequestTitle()) != "" {
+		// A change made now that cannot be opened on its own (see
+		// changeMustWait) waits for the merge, whatever the harness made of
+		// the request: what it wrote for the pull request says what to do.
+		if s.runChangeMustWait(ctx, t, run) {
+			after = strings.TrimSpace(change.GetPullRequestTitle() + "\n\n" + change.GetPullRequestBody())
+			logLine("phase", "The pull request is open and from a fork, so the change waits for its merge")
+		}
+	}
+	switch {
 	case after != "" && doing == nil:
 		// The change is for after the merge. Whatever was edited now is
 		// scratch work, as the prompt says.
@@ -1005,6 +1061,11 @@ func (s *Server) finishFollowUp(ctx context.Context, t *store.RepositoryTarget, 
 			s.log.Info("follow-up recorded for after the merge", "run", run.ID, "follow_up", f.ID)
 			logLine("phase", fmt.Sprintf("Recorded a follow-up to do once #%d is merged", run.PRNumber))
 			reply += fmt.Sprintf("\n\nI will open a pull request for this once #%d is merged.", run.PRNumber)
+			f.Task = after
+			if issue := s.openFollowUpIssue(ctx, t, f); issue != 0 {
+				logLine("phase", fmt.Sprintf("Tracking it in issue #%d", issue))
+				reply += fmt.Sprintf(" It is tracked in #%d.", issue)
+			}
 			s.wakeOwnedWatcher()
 		}
 	case len(change.GetFiles()) > 0 && strings.TrimSpace(change.GetPullRequestTitle()) != "":
@@ -1022,8 +1083,10 @@ func (s *Server) finishFollowUp(ctx context.Context, t *store.RepositoryTarget, 
 			if recorded != nil && recorded.State == store.FollowUpWaiting {
 				// The wording sounded like a request for later; the harness
 				// read it otherwise and the change is made.
-				if _, err := s.store.MoveFollowUp(ctx, recorded.ID, store.FollowUpWaiting, store.FollowUpDropped, fmt.Sprintf("#%d was opened right away", opened.Number)); err != nil {
+				if moved, err := s.store.MoveFollowUp(ctx, recorded.ID, store.FollowUpWaiting, store.FollowUpDropped, fmt.Sprintf("#%d was opened right away", opened.Number)); err != nil {
 					s.log.Warn("could not drop the follow-up a run recorded", "run", run.ID, "error", err)
+				} else if moved {
+					s.closeFollowUpIssue(ctx, t, recorded.ID, "completed", fmt.Sprintf("Opened #%d for this right away.", opened.Number))
 				}
 			}
 		}
@@ -1035,8 +1098,8 @@ func (s *Server) finishFollowUp(ctx context.Context, t *store.RepositoryTarget, 
 			s.log.Error("could not record the finished run", "run", run.ID, "error", err)
 		} else if finished {
 			logLine("phase", "Nothing needed an answer; no reply posted")
-			s.doneDoing(ctx, run, doing, opened, openProblem, "")
-			s.withdrawRecorded(ctx, run, recorded, result, logLine)
+			s.doneDoing(ctx, t, run, doing, opened, openProblem, "", "")
+			s.withdrawRecorded(ctx, t, run, recorded, after, logLine)
 		}
 		return
 	}
@@ -1054,8 +1117,8 @@ func (s *Server) finishFollowUp(ctx context.Context, t *store.RepositoryTarget, 
 	if finished {
 		logLine("phase", "Reply posted")
 		s.log.Info("follow-up finished", "run", run.ID)
-		s.doneDoing(ctx, run, doing, opened, openProblem, reply)
-		s.withdrawRecorded(ctx, run, recorded, result, logLine)
+		s.doneDoing(ctx, t, run, doing, opened, openProblem, reply, url)
+		s.withdrawRecorded(ctx, t, run, recorded, after, logLine)
 	}
 }
 
@@ -1064,8 +1127,8 @@ func (s *Server) finishFollowUp(ctx context.Context, t *store.RepositoryTarget, 
 // the merge: the wording is loose ("after this merges, will the old entries
 // still be read?"), and the harness, which read the whole message, found
 // no request for later in it. A run that fails keeps it; see failRun.
-func (s *Server) withdrawRecorded(ctx context.Context, run *store.Run, recorded *store.FollowUp, result *farosv1.RunResult, logLine func(kind, text string)) {
-	if recorded == nil || recorded.State != store.FollowUpWaiting || strings.TrimSpace(result.GetAfterMerge()) != "" {
+func (s *Server) withdrawRecorded(ctx context.Context, t *store.RepositoryTarget, run *store.Run, recorded *store.FollowUp, after string, logLine func(kind, text string)) {
+	if recorded == nil || recorded.State != store.FollowUpWaiting || after != "" {
 		return
 	}
 	detail := "the answer asked for nothing after the merge"
@@ -1073,7 +1136,26 @@ func (s *Server) withdrawRecorded(ctx context.Context, run *store.Run, recorded 
 		s.log.Warn("could not withdraw the follow-up a run recorded", "run", run.ID, "error", err)
 	} else if moved {
 		logLine("phase", "The wording sounded like a request for after the merge; the answer found none, so it is withdrawn")
+		// An issue is only opened once a run answers, so there is rarely one.
+		s.closeFollowUpIssue(ctx, t, recorded.ID, "not_planned", "On a closer reading nothing was asked for after the merge.")
 	}
+}
+
+// runChangeMustWait reports whether the change a follow-up run made has to
+// wait for the merge of the pull request it was asked on; see
+// changeMustWait. When the pull request cannot be read it says no, and the
+// pull request is opened as before.
+func (s *Server) runChangeMustWait(ctx context.Context, t *store.RepositoryTarget, run *store.Run) bool {
+	api, err := s.repoAPI(ctx, t, readPRPermissions)
+	if err != nil {
+		return false
+	}
+	pr, err := api.GetPullRequest(ctx, t.Repository.FullName, int(run.PRNumber))
+	if err != nil {
+		s.log.Warn("could not read the pull request a change was asked on", "run", run.ID, "error", err)
+		return false
+	}
+	return changeMustWait(pr)
 }
 
 // tellNotAnswered says on the pull request that a follow-up or an iteration

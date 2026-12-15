@@ -106,6 +106,8 @@ func (s *Server) checkFollowUp(ctx context.Context, f *store.FollowUp) {
 						detail = fmt.Sprintf("opened #%d", o.Number)
 						if _, err := s.store.FinishFollowUpRun(ctx, run.ID, state, detail, &o.ID); err != nil {
 							log.Error("could not record how the follow-up ended", "error", err)
+						} else if t, err := s.store.RepositoryTarget(ctx, f.OrgID, f.RepositoryID); err == nil {
+							s.followUpEndedOnIssue(ctx, t, f, state, detail, o, "")
 						}
 						return
 					}
@@ -117,8 +119,12 @@ func (s *Server) checkFollowUp(ctx context.Context, f *store.FollowUp) {
 				}
 			}
 		}
-		if _, err := s.store.MoveFollowUp(ctx, f.ID, store.FollowUpWorking, state, detail); err != nil {
+		if moved, err := s.store.MoveFollowUp(ctx, f.ID, store.FollowUpWorking, state, detail); err != nil {
 			log.Error("could not record how the follow-up ended", "error", err)
+		} else if moved {
+			if t, err := s.store.RepositoryTarget(ctx, f.OrgID, f.RepositoryID); err == nil {
+				s.followUpEndedOnIssue(ctx, t, f, state, detail, nil, "")
+			}
 		}
 		return
 	}
@@ -136,12 +142,21 @@ func (s *Server) checkFollowUp(ctx context.Context, f *store.FollowUp) {
 		log.Warn("could not read the pull request", "error", err)
 		return
 	}
+	// The issue that tracks it, if any, is read first: closing the issue
+	// drops the follow-up, and what was added there is part of the task.
+	var dropped bool
+	if f, dropped = s.syncFollowUpIssue(ctx, t, f); dropped {
+		return
+	}
 	switch {
 	case pr.Merged:
 	case f.Unmerged:
 		// Added on a pull request closed without a merge: done now, on the
 		// base branch, even when the pull request was reopened meanwhile.
 	case pr.State == "open":
+		if f.IssueNumber == 0 && t.Repository.FollowUpIssues && s.answeredFor(ctx, f) {
+			s.openFollowUpIssue(ctx, t, f)
+		}
 		return
 	default:
 		detail := "the pull request was closed without being merged"
@@ -157,9 +172,23 @@ func (s *Server) checkFollowUp(ctx context.Context, f *store.FollowUp) {
 			"This pull request was closed without being merged, so I will not open the follow-up pull request that was asked for."); err != nil {
 			log.Warn("could not say that the follow-up was dropped", "error", err)
 		}
+		s.closeFollowUpIssue(ctx, t, f.ID, "not_planned", fmt.Sprintf("#%d was closed without being merged, so there is nothing to follow up on.", f.PRNumber))
 		return
 	}
 	s.startFollowUp(ctx, t, api, f, pr)
+}
+
+// answeredFor reports whether a follow-up's request is settled enough to be
+// tracked as an issue: added by hand, or recorded by a run that answered.
+// One recorded from the wording while its run works, or after it failed, may
+// turn out to ask for nothing; the run, or its retry, opens the issue when it
+// answers.
+func (s *Server) answeredFor(ctx context.Context, f *store.FollowUp) bool {
+	if f.AskedRunID == nil {
+		return true
+	}
+	run, err := s.store.GetRun(ctx, f.OrgID, *f.AskedRunID)
+	return err == nil && run.Status == store.RunSucceeded
 }
 
 // startFollowUp queues the run that does a follow-up, now that the pull
@@ -434,7 +463,7 @@ Answer with a JSON object and nothing else:
 
 // doneDoing records how the run doing a follow-up ended, once the run itself
 // is recorded. It does nothing for a run that does none.
-func (s *Server) doneDoing(ctx context.Context, run *store.Run, doing *store.FollowUp, opened *store.OwnedPullRequest, openProblem, reply string) {
+func (s *Server) doneDoing(ctx context.Context, t *store.RepositoryTarget, run *store.Run, doing *store.FollowUp, opened *store.OwnedPullRequest, openProblem, reply, replyURL string) {
 	if doing == nil {
 		return
 	}
@@ -451,6 +480,7 @@ func (s *Server) doneDoing(ctx context.Context, run *store.Run, doing *store.Fol
 	if _, err := s.store.FinishFollowUpRun(ctx, run.ID, state, detail, ownedID); err != nil {
 		s.log.Error("could not record how a follow-up ended", "run", run.ID, "error", err)
 	}
+	s.followUpEndedOnIssue(ctx, t, doing, state, detail, opened, replyURL)
 }
 
 // ---- RunService: follow-ups that wait for a merge ----
@@ -469,6 +499,7 @@ func followUpPB(f *store.FollowUp) *farosv1.FollowUp {
 		PullRequestTitle: f.PRTitle, PullRequestUrl: f.PRURL, AskedBy: f.AskedBy, Task: f.Task,
 		State: followUpStatePB[f.State], StateDetail: f.StateDetail, AskedRunId: deref(f.AskedRunID), RunId: deref(f.RunID),
 		OwnedPullRequestId: deref(f.OwnedPRID), CreatedAt: ts(f.CreatedAt), UpdatedAt: ts(f.UpdatedAt),
+		IssueNumber: f.IssueNumber, IssueUrl: f.IssueURL, IssueNote: issueNote(f),
 	}
 }
 
@@ -517,6 +548,12 @@ func (r *runService) CreateFollowUp(ctx context.Context, req *farosv1.CreateFoll
 	if err != nil {
 		return nil, err
 	}
+	if pr.State == "open" && t.Repository.FollowUpIssues {
+		r.s.openFollowUpIssue(ctx, t, f)
+		if again, err := r.s.store.GetFollowUp(ctx, f.ID); err == nil {
+			f = again
+		}
+	}
 	// A pull request that is merged already, or closed without being
 	// merged, is taken up at once.
 	r.s.wakeOwnedWatcher()
@@ -545,6 +582,11 @@ func (r *runService) DropFollowUp(ctx context.Context, req *farosv1.DropFollowUp
 	if f.State == store.FollowUpWorking && f.RunID != nil {
 		if run, err := r.s.store.CancelRun(ctx, org.ID, *f.RunID); err == nil {
 			r.s.runs.stop(run.ID)
+		}
+	}
+	if f.IssueNumber != 0 {
+		if t, err := r.s.store.RepositoryTarget(ctx, org.ID, f.RepositoryID); err == nil {
+			r.s.closeFollowUpIssue(ctx, t, f.ID, "not_planned", "The follow-up was "+detail+", so I will not open a pull request for it.")
 		}
 	}
 	return &farosv1.DropFollowUpResponse{}, nil
