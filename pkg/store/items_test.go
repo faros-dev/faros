@@ -153,3 +153,49 @@ func TestSavedViews(t *testing.T) {
 		t.Errorf("views left: %d", len(views))
 	}
 }
+
+// TestItemsUntrackDuringUpsert interleaves turning tracking off with a sync
+// storing items in another transaction: whichever goes first, nothing of the
+// sync's is left once tracking is off.
+func TestItemsUntrackDuringUpsert(t *testing.T) {
+	s := testStore(t)
+	ctx := AsSystem(context.Background())
+	f := newFixture(t, s, "alice")
+	now := time.Now().UTC()
+	items := []*Item{{Kind: ItemIssue, Number: 1, Title: "bug", State: ItemOpen, CreatedAt: now, UpdatedAt: now}}
+
+	// Tracking goes off in a transaction that has deleted the items but not
+	// yet committed, the way SetRepositoryItemsTracked does it.
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if _, err := tx.Exec(ctx, `UPDATE repositories SET items_tracked=false WHERE id=$1`, f.repo.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM repository_items WHERE repository_id=$1`, f.repo.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- s.UpsertItems(ctx, f.org.ID, f.repo.ID, items) }()
+	select {
+	case err := <-done:
+		t.Fatalf("the upsert did not wait for tracking to be turned off (err %v)", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	var stored int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM repository_items WHERE repository_id=$1`, f.repo.ID).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored != 0 {
+		t.Errorf("%d items of an untracked repository were left behind", stored)
+	}
+}

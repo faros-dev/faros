@@ -81,6 +81,11 @@ func (it *Item) HasLabel(name string) bool {
 // UpsertItems stores what was read about items of one repository. Nothing
 // is stored once the repository is no longer tracked: a sync that was
 // running when tracking was turned off must not bring back what that removed.
+//
+// The check locks the repository's row (FOR SHARE) for the batch. While
+// tracking is being turned off, the batch waits for that to commit and then
+// sees it off; once the batch holds the lock, turning tracking off waits for
+// the batch, and its DELETE then removes what the batch stored.
 func (s *Store) UpsertItems(ctx context.Context, orgID, repositoryID string, items []*Item) error {
 	if len(items) == 0 {
 		return nil
@@ -107,7 +112,7 @@ func (s *Store) UpsertItems(ctx context.Context, orgID, repositoryID string, ite
 				requested_reviewers, requested_teams, reviews, review_decision, review_state, checks, mergeable,
 				additions, deletions, head_ref, base_ref, synced_at)
 			SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,now()
-			WHERE EXISTS (SELECT 1 FROM repositories WHERE id=$2 AND items_tracked)
+			WHERE EXISTS (SELECT 1 FROM repositories WHERE id=$2 AND items_tracked FOR SHARE)
 			ON CONFLICT (repository_id, kind, number) DO UPDATE SET
 				title=EXCLUDED.title, html_url=EXCLUDED.html_url, state=EXCLUDED.state, state_reason=EXCLUDED.state_reason,
 				draft=EXCLUDED.draft, author=EXCLUDED.author, assignees=EXCLUDED.assignees, labels=EXCLUDED.labels,
