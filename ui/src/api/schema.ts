@@ -21,6 +21,12 @@ export type V1WebhookDeliveryStatus =
   | "STATUS_IGNORED"
   | "STATUS_FAILED";
 
+/** @default "SAVED_VIEW_PAGE_UNSPECIFIED" */
+export type V1SavedViewPage =
+  | "SAVED_VIEW_PAGE_UNSPECIFIED"
+  | "SAVED_VIEW_PAGE_ISSUES"
+  | "SAVED_VIEW_PAGE_PULL_REQUESTS";
+
 /**
  *  - STATUS_PENDING: Created, not yet registered.
  *  - STATUS_ONLINE: Registered and connected.
@@ -79,6 +85,29 @@ export type V1Role =
   | "ROLE_ADMIN"
   | "ROLE_OWNER";
 
+/**
+ * Where an open pull request stands, from its reviews and its labels
+ * together. Repositories run by Prow say "approved" with the lgtm and approved
+ * labels rather than with GitHub reviews, so both count.
+ *
+ *  - REVIEW_STATE_DRAFT: A draft, or labelled do-not-merge/work-in-progress.
+ *  - REVIEW_STATE_BLOCKED: Held: another do-not-merge/ label, or needs-rebase.
+ *  - REVIEW_STATE_CHANGES_REQUESTED: Someone's latest review asks for changes.
+ *  - REVIEW_STATE_NEEDS_REVIEW: Nobody approved yet.
+ *  - REVIEW_STATE_APPROVED: Approved by someone, but not yet everything merging takes.
+ *  - REVIEW_STATE_READY: Approved as merging requires (lgtm and approved, or GitHub's review
+ * decision), and no check is failing.
+ * @default "REVIEW_STATE_UNSPECIFIED"
+ */
+export type V1ReviewState =
+  | "REVIEW_STATE_UNSPECIFIED"
+  | "REVIEW_STATE_DRAFT"
+  | "REVIEW_STATE_BLOCKED"
+  | "REVIEW_STATE_CHANGES_REQUESTED"
+  | "REVIEW_STATE_NEEDS_REVIEW"
+  | "REVIEW_STATE_APPROVED"
+  | "REVIEW_STATE_READY";
+
 /** @default "STATUS_UNSPECIFIED" */
 export type V1PollCLILoginResponseStatus =
   | "STATUS_UNSPECIFIED"
@@ -91,6 +120,22 @@ export type V1PollCLILoginResponseStatus =
  * @default "KIND_UNSPECIFIED"
  */
 export type V1ModelCredentialKind = "KIND_UNSPECIFIED" | "KIND_ANTHROPIC";
+
+/**
+ *  - ITEM_STATE_MERGED: Pull requests only.
+ * @default "ITEM_STATE_UNSPECIFIED"
+ */
+export type V1ItemState =
+  | "ITEM_STATE_UNSPECIFIED"
+  | "ITEM_STATE_OPEN"
+  | "ITEM_STATE_CLOSED"
+  | "ITEM_STATE_MERGED";
+
+/** @default "ITEM_KIND_UNSPECIFIED" */
+export type V1ItemKind =
+  | "ITEM_KIND_UNSPECIFIED"
+  | "ITEM_KIND_ISSUE"
+  | "ITEM_KIND_PULL_REQUEST";
 
 /**
  * How the message is sent to the webhook.
@@ -308,6 +353,8 @@ export interface CodeProviderServiceUpdateRepositoryBody {
   /** Cannot be turned on for a repository added by hand. */
   autoReview?: boolean;
   followUpIssues?: boolean;
+  /** Turning it off forgets the copied issues and pull requests. */
+  itemsTracked?: boolean;
 }
 
 export interface ConfigServiceCreatePromptBody {
@@ -487,6 +534,25 @@ export type RunServiceDropFollowUpBody = object;
 export type RunServiceReleaseOwnedPullRequestBody = object;
 
 export type RunServiceRetryRunBody = object;
+
+export interface TrackerServiceCreateSavedViewBody {
+  page?: V1SavedViewPage;
+  name?: string;
+  query?: string;
+  pinned?: boolean;
+}
+
+export interface TrackerServiceSyncItemsBody {
+  /** None means every tracked repository. */
+  repositoryIds?: string[];
+}
+
+/** A field that is not set is left as it is. */
+export interface TrackerServiceUpdateSavedViewBody {
+  name?: string;
+  query?: string;
+  pinned?: boolean;
+}
 
 export interface GoogleRpcStatus {
   /** @format int32 */
@@ -783,6 +849,8 @@ export type V1DeleteRuleResponse = object;
 export type V1DeleteRunResponse = object;
 
 export type V1DeleteRunnerResponse = object;
+
+export type V1DeleteSavedViewResponse = object;
 
 export type V1DeleteSkillResponse = object;
 
@@ -1170,6 +1238,89 @@ export interface V1InstallationCheck {
   htmlUrl?: string;
 }
 
+/**
+ * An issue or a pull request. Fields from requested_reviewers on are for pull
+ * requests only.
+ */
+export interface V1Item {
+  id?: string;
+  repositoryId?: string;
+  /** owner/name */
+  repository?: string;
+  kind?: V1ItemKind;
+  /** @format int32 */
+  number?: number;
+  title?: string;
+  htmlUrl?: string;
+  /**  - ITEM_STATE_MERGED: Pull requests only. */
+  state?: V1ItemState;
+  /** Why an issue closed: COMPLETED or NOT_PLANNED. */
+  stateReason?: string;
+  draft?: boolean;
+  author?: string;
+  assignees?: string[];
+  labels?: V1ItemLabel[];
+  milestone?: string;
+  /** @format int32 */
+  comments?: number;
+  /** @format date-time */
+  createdAt?: string;
+  /** @format date-time */
+  updatedAt?: string;
+  /** @format date-time */
+  closedAt?: string;
+  /** @format date-time */
+  mergedAt?: string;
+  requestedReviewers?: string[];
+  /** Team slugs. */
+  requestedTeams?: string[];
+  /** The latest review of each person. */
+  reviews?: V1ItemReview[];
+  /**
+   * GitHub's own summary under branch protection: APPROVED,
+   * CHANGES_REQUESTED, REVIEW_REQUIRED, or empty.
+   */
+  reviewDecision?: string;
+  /**
+   * Where an open pull request stands, from its reviews and its labels
+   * together. Repositories run by Prow say "approved" with the lgtm and approved
+   * labels rather than with GitHub reviews, so both count.
+   *
+   *  - REVIEW_STATE_DRAFT: A draft, or labelled do-not-merge/work-in-progress.
+   *  - REVIEW_STATE_BLOCKED: Held: another do-not-merge/ label, or needs-rebase.
+   *  - REVIEW_STATE_CHANGES_REQUESTED: Someone's latest review asks for changes.
+   *  - REVIEW_STATE_NEEDS_REVIEW: Nobody approved yet.
+   *  - REVIEW_STATE_APPROVED: Approved by someone, but not yet everything merging takes.
+   *  - REVIEW_STATE_READY: Approved as merging requires (lgtm and approved, or GitHub's review
+   * decision), and no check is failing.
+   */
+  reviewState?: V1ReviewState;
+  /** The head commit's checks: SUCCESS, FAILURE, ERROR, PENDING, EXPECTED, or empty. */
+  checks?: string;
+  /** MERGEABLE, CONFLICTING or UNKNOWN. */
+  mergeable?: string;
+  /** @format int32 */
+  additions?: number;
+  /** @format int32 */
+  deletions?: number;
+  headRef?: string;
+  baseRef?: string;
+}
+
+export interface V1ItemLabel {
+  name?: string;
+  /** Hex without "#", as GitHub has it. */
+  color?: string;
+}
+
+export interface V1ItemReview {
+  login?: string;
+  /** APPROVED, CHANGES_REQUESTED or COMMENTED. */
+  state?: string;
+  /** @format date-time */
+  submittedAt?: string;
+}
+
 export interface V1ListAPITokensResponse {
   tokens?: V1APIToken[];
 }
@@ -1223,6 +1374,19 @@ export interface V1ListInstallationsResponse {
   installations?: V1Installation[];
 }
 
+export interface V1ListItemsResponse {
+  /** Most recently updated first. */
+  items?: V1Item[];
+  /**
+   * True when there were more than the server hands over at once; the least
+   * recently updated ones were left out.
+   */
+  truncated?: boolean;
+  repositories?: V1TrackedRepository[];
+  /** The caller's logins at the code provider, for filters that say "me". */
+  viewerLogins?: string[];
+}
+
 export interface V1ListMembersResponse {
   members?: V1Member[];
 }
@@ -1274,6 +1438,10 @@ export interface V1ListRunnersResponse {
 
 export interface V1ListRunsResponse {
   runs?: V1Run[];
+}
+
+export interface V1ListSavedViewsResponse {
+  views?: V1SavedView[];
 }
 
 export interface V1ListSkillsResponse {
@@ -1546,6 +1714,26 @@ export interface V1Repository {
    * default.
    */
   followUpIssues?: boolean;
+  /**
+   * Whether the repository's issues and pull requests are copied, to be
+   * filtered on the Issues and Pull requests pages (TrackerService). On by
+   * default for a repository that is reviewed.
+   */
+  itemsTracked?: boolean;
+  /**
+   * When the copy was last read. Unset before the first time.
+   * @format date-time
+   */
+  itemsSyncedAt?: string;
+  /** Why the last read failed. Empty when it worked. */
+  itemsSyncError?: string;
+  /**
+   * How many open issues and pull requests the copy holds.
+   * @format int32
+   */
+  openIssues?: number;
+  /** @format int32 */
+  openPullRequests?: number;
 }
 
 export interface V1Rule {
@@ -1785,6 +1973,18 @@ export interface V1Runner {
   activeRuns?: number;
 }
 
+export interface V1SavedView {
+  id?: string;
+  page?: V1SavedViewPage;
+  name?: string;
+  /** The page's URL query string, without "?". */
+  query?: string;
+  /** Shown in the navigation. */
+  pinned?: boolean;
+  /** @format date-time */
+  createdAt?: string;
+}
+
 /**
  * Reference material the harness can read during a review: coding standards,
  * architecture notes, checklists. The main file is SKILL.md.
@@ -1825,6 +2025,22 @@ export interface V1StartGitHubAppManifestResponse {
 export interface V1StartInstallationResponse {
   /** Send the browser here. */
   url?: string;
+}
+
+export type V1SyncItemsResponse = object;
+
+/** A tracked repository, and how fresh its copy is. */
+export interface V1TrackedRepository {
+  id?: string;
+  fullName?: string;
+  htmlUrl?: string;
+  /**
+   * When it was last read. Unset before the first time.
+   * @format date-time
+   */
+  syncedAt?: string;
+  /** Why the last read failed. Empty when it worked. */
+  syncError?: string;
 }
 
 export interface V1User {

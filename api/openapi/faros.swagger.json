@@ -47,6 +47,10 @@
     },
     {
       "name": "RunnerService"
+    },
+    {
+      "name": "TrackerService",
+      "description": "The issues and pull requests of an organization's tracked repositories, in\none place. The server keeps a copy of them, read from the code provider\nevery few minutes: every open one, and closed ones for 90 days after they\nclose. Which repositories are tracked is set on each repository\n(UpdateRepository.items_tracked).\n\nThe open items are handed over whole, and the UI filters them itself: an\norganization's open issues and pull requests number in the hundreds, and\nfiltering in place is what makes the page quick."
     }
   ],
   "schemes": [
@@ -1535,6 +1539,115 @@
         ]
       }
     },
+    "/api/v1/orgs/{org}/items": {
+      "get": {
+        "operationId": "TrackerService_ListItems",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListItemsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "enum": [
+              "ITEM_KIND_UNSPECIFIED",
+              "ITEM_KIND_ISSUE",
+              "ITEM_KIND_PULL_REQUEST"
+            ],
+            "default": "ITEM_KIND_UNSPECIFIED"
+          },
+          {
+            "name": "states",
+            "description": "Which states to list. None means open only. Closed and merged items are\nkept for 90 days after they close.\n\n - ITEM_STATE_MERGED: Pull requests only.",
+            "in": "query",
+            "required": false,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "ITEM_STATE_UNSPECIFIED",
+                "ITEM_STATE_OPEN",
+                "ITEM_STATE_CLOSED",
+                "ITEM_STATE_MERGED"
+              ]
+            },
+            "collectionFormat": "multi"
+          },
+          {
+            "name": "repositoryIds",
+            "description": "None means every tracked repository.",
+            "in": "query",
+            "required": false,
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "collectionFormat": "multi"
+          }
+        ],
+        "tags": [
+          "TrackerService"
+        ]
+      }
+    },
+    "/api/v1/orgs/{org}/items:sync": {
+      "post": {
+        "summary": "Asks for tracked repositories to be read again now, rather than at their\nnext turn. It returns at once; the copy follows within seconds.",
+        "operationId": "TrackerService_SyncItems",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1SyncItemsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/TrackerServiceSyncItemsBody"
+            }
+          }
+        ],
+        "tags": [
+          "TrackerService"
+        ]
+      }
+    },
     "/api/v1/orgs/{org}/members": {
       "get": {
         "operationId": "OrgService_ListMembers",
@@ -2909,6 +3022,151 @@
         ]
       }
     },
+    "/api/v1/orgs/{org}/saved-views": {
+      "get": {
+        "summary": "Views are the caller's own: nobody else in the organization sees them.",
+        "operationId": "TrackerService_ListSavedViews",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListSavedViewsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "TrackerService"
+        ]
+      },
+      "post": {
+        "operationId": "TrackerService_CreateSavedView",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1SavedView"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/TrackerServiceCreateSavedViewBody"
+            }
+          }
+        ],
+        "tags": [
+          "TrackerService"
+        ]
+      }
+    },
+    "/api/v1/orgs/{org}/saved-views/{id}": {
+      "delete": {
+        "operationId": "TrackerService_DeleteSavedView",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1DeleteSavedViewResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "TrackerService"
+        ]
+      },
+      "patch": {
+        "operationId": "TrackerService_UpdateSavedView",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1SavedView"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/TrackerServiceUpdateSavedViewBody"
+            }
+          }
+        ],
+        "tags": [
+          "TrackerService"
+        ]
+      }
+    },
     "/api/v1/orgs/{org}/skills": {
       "get": {
         "summary": "Skills without their file contents.",
@@ -3237,6 +3495,10 @@
         },
         "followUpIssues": {
           "type": "boolean"
+        },
+        "itemsTracked": {
+          "type": "boolean",
+          "description": "Turning it off forgets the copied issues and pull requests."
         }
       },
       "description": "A field that is not set is left as it is."
@@ -3614,6 +3876,50 @@
       ],
       "default": "TRIGGER_UNSPECIFIED",
       "description": " - TRIGGER_WEBHOOK: A pull request was opened or updated.\n - TRIGGER_MANUAL: Started by a person.\n - TRIGGER_COMMENT: Asked for in a comment on the pull request: \"/review\", or for a\nfollow-up a comment that mentions the reviewer.\n - TRIGGER_SCHEDULE: A digest's schedule came round."
+    },
+    "TrackerServiceCreateSavedViewBody": {
+      "type": "object",
+      "properties": {
+        "page": {
+          "$ref": "#/definitions/v1SavedViewPage"
+        },
+        "name": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string"
+        },
+        "pinned": {
+          "type": "boolean"
+        }
+      }
+    },
+    "TrackerServiceSyncItemsBody": {
+      "type": "object",
+      "properties": {
+        "repositoryIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "None means every tracked repository."
+        }
+      }
+    },
+    "TrackerServiceUpdateSavedViewBody": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string"
+        },
+        "pinned": {
+          "type": "boolean"
+        }
+      },
+      "description": "A field that is not set is left as it is."
     },
     "googleRpcStatus": {
       "type": "object",
@@ -4184,6 +4490,9 @@
       "type": "object"
     },
     "v1DeleteRunnerResponse": {
+      "type": "object"
+    },
+    "v1DeleteSavedViewResponse": {
       "type": "object"
     },
     "v1DeleteSkillResponse": {
@@ -4779,6 +5088,182 @@
       },
       "description": "An installation can lag behind its app: when an app asks for more, each\naccount has to accept before the installation gets it."
     },
+    "v1Item": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "repositoryId": {
+          "type": "string"
+        },
+        "repository": {
+          "type": "string",
+          "title": "owner/name"
+        },
+        "kind": {
+          "$ref": "#/definitions/v1ItemKind"
+        },
+        "number": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "title": {
+          "type": "string"
+        },
+        "htmlUrl": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/definitions/v1ItemState"
+        },
+        "stateReason": {
+          "type": "string",
+          "description": "Why an issue closed: COMPLETED or NOT_PLANNED."
+        },
+        "draft": {
+          "type": "boolean"
+        },
+        "author": {
+          "type": "string"
+        },
+        "assignees": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1ItemLabel"
+          }
+        },
+        "milestone": {
+          "type": "string"
+        },
+        "comments": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "closedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "mergedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "requestedReviewers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "requestedTeams": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Team slugs."
+        },
+        "reviews": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1ItemReview"
+          },
+          "description": "The latest review of each person."
+        },
+        "reviewDecision": {
+          "type": "string",
+          "description": "GitHub's own summary under branch protection: APPROVED,\nCHANGES_REQUESTED, REVIEW_REQUIRED, or empty."
+        },
+        "reviewState": {
+          "$ref": "#/definitions/v1ReviewState"
+        },
+        "checks": {
+          "type": "string",
+          "description": "The head commit's checks: SUCCESS, FAILURE, ERROR, PENDING, EXPECTED, or empty."
+        },
+        "mergeable": {
+          "type": "string",
+          "description": "MERGEABLE, CONFLICTING or UNKNOWN."
+        },
+        "additions": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "deletions": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "headRef": {
+          "type": "string"
+        },
+        "baseRef": {
+          "type": "string"
+        }
+      },
+      "description": "An issue or a pull request. Fields from requested_reviewers on are for pull\nrequests only."
+    },
+    "v1ItemKind": {
+      "type": "string",
+      "enum": [
+        "ITEM_KIND_UNSPECIFIED",
+        "ITEM_KIND_ISSUE",
+        "ITEM_KIND_PULL_REQUEST"
+      ],
+      "default": "ITEM_KIND_UNSPECIFIED"
+    },
+    "v1ItemLabel": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "color": {
+          "type": "string",
+          "description": "Hex without \"#\", as GitHub has it."
+        }
+      }
+    },
+    "v1ItemReview": {
+      "type": "object",
+      "properties": {
+        "login": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "description": "APPROVED, CHANGES_REQUESTED or COMMENTED."
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "v1ItemState": {
+      "type": "string",
+      "enum": [
+        "ITEM_STATE_UNSPECIFIED",
+        "ITEM_STATE_OPEN",
+        "ITEM_STATE_CLOSED",
+        "ITEM_STATE_MERGED"
+      ],
+      "default": "ITEM_STATE_UNSPECIFIED",
+      "description": " - ITEM_STATE_MERGED: Pull requests only."
+    },
     "v1ListAPITokensResponse": {
       "type": "object",
       "properties": {
@@ -4921,6 +5406,37 @@
         }
       }
     },
+    "v1ListItemsResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Item"
+          },
+          "description": "Most recently updated first."
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "True when there were more than the server hands over at once; the least\nrecently updated ones were left out."
+        },
+        "repositories": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1TrackedRepository"
+          }
+        },
+        "viewerLogins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The caller's logins at the code provider, for filters that say \"me\"."
+        }
+      }
+    },
     "v1ListMembersResponse": {
       "type": "object",
       "properties": {
@@ -5049,6 +5565,18 @@
           "items": {
             "type": "object",
             "$ref": "#/definitions/v1Run"
+          }
+        }
+      }
+    },
+    "v1ListSavedViewsResponse": {
+      "type": "object",
+      "properties": {
+        "views": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1SavedView"
           }
         }
       }
@@ -5476,8 +6004,44 @@
         "followUpIssues": {
           "type": "boolean",
           "description": "Whether a follow-up asked for on a pull request, and waiting for its\nmerge, is tracked as an issue in this repository: opened by the reviewer\nwhen the follow-up is recorded, closed when it is done or dropped. Off by\ndefault."
+        },
+        "itemsTracked": {
+          "type": "boolean",
+          "description": "Whether the repository's issues and pull requests are copied, to be\nfiltered on the Issues and Pull requests pages (TrackerService). On by\ndefault for a repository that is reviewed."
+        },
+        "itemsSyncedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the copy was last read. Unset before the first time."
+        },
+        "itemsSyncError": {
+          "type": "string",
+          "description": "Why the last read failed. Empty when it worked."
+        },
+        "openIssues": {
+          "type": "integer",
+          "format": "int32",
+          "description": "How many open issues and pull requests the copy holds."
+        },
+        "openPullRequests": {
+          "type": "integer",
+          "format": "int32"
         }
       }
+    },
+    "v1ReviewState": {
+      "type": "string",
+      "enum": [
+        "REVIEW_STATE_UNSPECIFIED",
+        "REVIEW_STATE_DRAFT",
+        "REVIEW_STATE_BLOCKED",
+        "REVIEW_STATE_CHANGES_REQUESTED",
+        "REVIEW_STATE_NEEDS_REVIEW",
+        "REVIEW_STATE_APPROVED",
+        "REVIEW_STATE_READY"
+      ],
+      "default": "REVIEW_STATE_UNSPECIFIED",
+      "description": "Where an open pull request stands, from its reviews and its labels\ntogether. Repositories run by Prow say \"approved\" with the lgtm and approved\nlabels rather than with GitHub reviews, so both count.\n\n - REVIEW_STATE_DRAFT: A draft, or labelled do-not-merge/work-in-progress.\n - REVIEW_STATE_BLOCKED: Held: another do-not-merge/ label, or needs-rebase.\n - REVIEW_STATE_CHANGES_REQUESTED: Someone's latest review asks for changes.\n - REVIEW_STATE_NEEDS_REVIEW: Nobody approved yet.\n - REVIEW_STATE_APPROVED: Approved by someone, but not yet everything merging takes.\n - REVIEW_STATE_READY: Approved as merging requires (lgtm and approved, or GitHub's review\ndecision), and no check is failing."
     },
     "v1Role": {
       "type": "string",
@@ -5886,6 +6450,41 @@
       "default": "STATUS_UNSPECIFIED",
       "description": " - STATUS_PENDING: Created, not yet registered.\n - STATUS_ONLINE: Registered and connected.\n - STATUS_OFFLINE: Registered, not connected."
     },
+    "v1SavedView": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "page": {
+          "$ref": "#/definitions/v1SavedViewPage"
+        },
+        "name": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string",
+          "description": "The page's URL query string, without \"?\"."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Shown in the navigation."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "v1SavedViewPage": {
+      "type": "string",
+      "enum": [
+        "SAVED_VIEW_PAGE_UNSPECIFIED",
+        "SAVED_VIEW_PAGE_ISSUES",
+        "SAVED_VIEW_PAGE_PULL_REQUESTS"
+      ],
+      "default": "SAVED_VIEW_PAGE_UNSPECIFIED"
+    },
     "v1Skill": {
       "type": "object",
       "properties": {
@@ -5964,6 +6563,33 @@
           "description": "Send the browser here."
         }
       }
+    },
+    "v1SyncItemsResponse": {
+      "type": "object"
+    },
+    "v1TrackedRepository": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "fullName": {
+          "type": "string"
+        },
+        "htmlUrl": {
+          "type": "string"
+        },
+        "syncedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When it was last read. Unset before the first time."
+        },
+        "syncError": {
+          "type": "string",
+          "description": "Why the last read failed. Empty when it worked."
+        }
+      },
+      "description": "A tracked repository, and how fresh its copy is."
     },
     "v1User": {
       "type": "object",

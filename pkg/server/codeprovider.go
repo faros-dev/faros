@@ -246,6 +246,9 @@ func repositoryPB(r *store.Repository) *farosv1.Repository {
 		Manual:         r.Manual(),
 		PolledAt:       tsPtr(r.PolledAt),
 		PollError:      r.PollError,
+		ItemsTracked:   r.ItemsTracked,
+		ItemsSyncedAt:  tsPtr(r.ItemsSyncedAt),
+		ItemsSyncError: r.ItemsSyncError,
 	}
 }
 
@@ -459,9 +462,16 @@ func (c *codeProviderService) ListRepositories(ctx context.Context, req *farosv1
 	if err != nil {
 		return nil, err
 	}
+	counts, err := c.s.store.OpenItemCounts(ctx, org.ID)
+	if err != nil {
+		return nil, err
+	}
 	resp := &farosv1.ListRepositoriesResponse{}
 	for _, r := range repos {
-		resp.Repositories = append(resp.Repositories, repositoryPB(r))
+		pb := repositoryPB(r)
+		pb.OpenIssues = int32(counts[r.ID][store.ItemIssue])
+		pb.OpenPullRequests = int32(counts[r.ID][store.ItemPull])
+		resp.Repositories = append(resp.Repositories, pb)
 	}
 	return resp, nil
 }
@@ -492,6 +502,11 @@ func (c *codeProviderService) UpdateRepository(ctx context.Context, req *farosv1
 	}
 	if req.FollowUpIssues != nil {
 		if repo, err = c.s.store.SetRepositoryFollowUpIssues(ctx, org.ID, repo.ID, req.GetFollowUpIssues()); err != nil {
+			return nil, err
+		}
+	}
+	if req.ItemsTracked != nil {
+		if repo, err = c.s.store.SetRepositoryItemsTracked(ctx, org.ID, repo.ID, req.GetItemsTracked()); err != nil {
 			return nil, err
 		}
 	}

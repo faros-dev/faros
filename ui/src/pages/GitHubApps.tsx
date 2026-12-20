@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   api,
@@ -14,10 +14,10 @@ import {
 } from "../api";
 import { errorMessage } from "../api/client";
 import { Avatar, ConfirmButton, CopyBlock, ErrorBanner, Loading, PageHeader } from "../components/ui";
-import { useTableFilter } from "../components/filter";
+import { searchMatcher, useTableFilter } from "../components/filter";
 import { formatDateTime, timeAgo } from "../lib/time";
 import { useFlash } from "../lib/useFlash";
-import { useLoad } from "../lib/useLoad";
+import { useLoad, type Loaded } from "../lib/useLoad";
 import { useOrg } from "../lib/useOrg";
 
 const FLASH_KEYS = ["created", "error"] as const;
@@ -316,10 +316,7 @@ function Emphasized({ text }: { text: string }) {
 }
 
 /** What GitHub says the app may do, against what reviews need. */
-function PermissionCheckPanel({ org, connection, version }: { org: string; connection: Connection; version: number }) {
-  const id = connection.id ?? "";
-  // The version changes when credentials are saved or installations change, which reruns the check.
-  const check = useLoad<ConnectionCheck>(`check:${org}:${id}:${version}`, () => api.checkConnection(org, id));
+function PermissionCheckPanel({ check }: { check: Loaded<ConnectionCheck> }) {
   const [rechecking, setRechecking] = useState(false);
 
   async function recheck() {
@@ -578,11 +575,117 @@ function InstallationRow({
   );
 }
 
-function ConnectionCard({
+/** A row's status: a lantern and a word, with a quieter line under it that says why. */
+interface RowStatus {
+  label: string;
+  className: string;
+  detail?: string;
+}
+
+function StatusCell({ status }: { status: RowStatus }) {
+  return (
+    <div className="status-cell">
+      <span className={`badge ${status.className}`}>{status.label}</span>
+      {status.detail && <span className="status-detail">{status.detail}</span>}
+    </div>
+  );
+}
+
+/** The first of a list as a chip, and how many more there are. */
+function OverflowChips({ items }: { items: string[] }) {
+  if (items.length === 0) return null;
+  return (
+    <span className="chips">
+      <span className="chip">{items[0]}</span>
+      {items.length > 1 && (
+        <span className="chip chip-more" title={items.slice(1).join(", ")}>
+          +{items.length - 1}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/**
+ * One connection in the list: a row that opens in place to show what can be
+ * done with it. The row is a group of its own, so the open part stays with it.
+ */
+function ListRow({
+  label,
+  open,
+  onToggle,
+  cells,
+  children,
+}: {
+  label: string;
+  open: boolean;
+  onToggle: () => void;
+  cells: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <tbody className={open ? "list-group list-group-open" : "list-group"}>
+      <tr className="list-row" onClick={onToggle}>
+        {cells}
+        <td className="list-toggle">
+          <button
+            type="button"
+            className="row-toggle"
+            aria-expanded={open}
+            aria-label={`${open ? "Hide" : "Show"} ${label}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggle();
+            }}
+          >
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+              <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        </td>
+      </tr>
+      {open && (
+        <tr className="list-detail">
+          <td colSpan={4}>
+            <div className="row-detail">{children}</div>
+          </td>
+        </tr>
+      )}
+    </tbody>
+  );
+}
+
+function appStatus(connection: Connection, installations: Installation[], check: Loaded<ConnectionCheck>): RowStatus {
+  if (check.loading) return { label: "Checking", className: "badge-offline", detail: "Asking GitHub" };
+  const problems = check.data?.problems ?? [];
+  if (problems.length > 0) {
+    return { label: "Needs fixes", className: "badge-warn", detail: `${plural(problems.length, "change", "changes")} on GitHub` };
+  }
+  if (!connection.webhooksActive) {
+    return { label: "Webhooks off", className: "badge-warn", detail: "Pull requests do not start reviews" };
+  }
+  if (installations.length === 0) return { label: "Not installed", className: "badge-pending", detail: "Install it on an account" };
+  const suspended = installations.filter((i) => i.suspended).map((i) => i.accountName || "an account");
+  if (suspended.length === installations.length) return { label: "Suspended", className: "badge-warn", detail: "On every account" };
+  if (!check.data) return { label: "Unchecked", className: "badge-pending", detail: "Permissions could not be checked" };
+  return {
+    label: "Ready",
+    className: "badge-online",
+    detail: suspended.length > 0 ? `Suspended on ${suspended.join(", ")}` : "Permissions complete",
+  };
+}
+
+function ConnectionRow({
   org,
   connection,
   installations,
   canInstall,
+  open,
+  onToggle,
   onChanged,
   onError,
 }: {
@@ -590,6 +693,8 @@ function ConnectionCard({
   connection: Connection;
   installations: Installation[];
   canInstall: boolean;
+  open: boolean;
+  onToggle: () => void;
   onChanged: () => Promise<void>;
   onError: (message: string | undefined) => void;
 }) {
@@ -598,6 +703,12 @@ function ConnectionCard({
   const [checkVersion, setCheckVersion] = useState(0);
   const id = connection.id ?? "";
   const name = connection.name || connection.github?.slug || "GitHub App";
+  // The version changes when credentials are saved or installations change, which reruns the check.
+  const version = checkVersion + installations.length;
+  const check = useLoad<ConnectionCheck>(`check:${org}:${id}:${version}`, () => api.checkConnection(org, id));
+  const status = appStatus(connection, installations, check);
+  const repositories = installations.reduce((n, i) => n + (i.repositoryCount ?? 0), 0);
+  const owner = connection.scope === "CONNECTION_SCOPE_INSTANCE" ? "shared by this instance" : "owned by this organization";
 
   async function install() {
     setInstalling(true);
@@ -623,30 +734,63 @@ function ConnectionCard({
   }
 
   return (
-    <section className="panel" aria-label={name}>
-      <div className="card-head">
-        <div>
-          <div className="card-title">
-            <h2>
-              {connection.github?.htmlUrl ? (
-                <a href={connection.github.htmlUrl} target="_blank" rel="noreferrer">
-                  {name}
-                </a>
-              ) : (
-                name
-              )}
-            </h2>
-            <span className="badge badge-plain badge-offline">
-              {connection.scope === "CONNECTION_SCOPE_INSTANCE" ? "Shared by this instance" : "Owned by this organization"}
-            </span>
+    <ListRow
+      label={name}
+      open={open}
+      onToggle={onToggle}
+      cells={
+        <>
+          <th scope="row">
+            <div className="cell-stack">
+              <span className="cell-title">{name}</span>
+              <span className="cell-sub">GitHub App, {owner}</span>
+            </div>
+          </th>
+          <td>
+            <StatusCell status={status} />
+          </td>
+          <td>
+            {installations.length === 0 ? (
+              <span className="muted">Nowhere yet</span>
+            ) : (
+              <div className="cell-stack">
+                <span>
+                  {plural(installations.length, "account", "accounts")} · {plural(repositories, "repository", "repositories")}
+                </span>
+                <OverflowChips items={installations.map((i) => i.accountName || "unknown")} />
+              </div>
+            )}
+          </td>
+        </>
+      }
+    >
+      <div className="row-detail-head">
+        <dl className="facts facts-compact">
+          <div>
+            <dt>Owner on GitHub</dt>
+            <dd>{connection.github?.ownerLogin || "—"}</dd>
           </div>
-          {connection.github?.ownerLogin && <p className="muted">Owned by {connection.github.ownerLogin} on GitHub</p>}
-        </div>
+          <div>
+            <dt>Who can use it</dt>
+            <dd>{connection.scope === "CONNECTION_SCOPE_INSTANCE" ? "Everyone on this instance" : `Only ${org}`}</dd>
+          </div>
+          {connection.webhookUrl && (
+            <div>
+              <dt>Webhook URL</dt>
+              <dd className="mono-small">{connection.webhookUrl}</dd>
+            </div>
+          )}
+        </dl>
         <div className="card-actions">
           {canInstall && (
             <button type="button" className="btn btn-primary btn-small" disabled={installing} onClick={() => void install()}>
               {installing ? "Opening GitHub…" : "Install on GitHub"}
             </button>
+          )}
+          {connection.github?.htmlUrl && (
+            <a className="btn btn-small" href={connection.github.htmlUrl} target="_blank" rel="noreferrer">
+              Open on GitHub
+            </a>
           )}
           {connection.canManage && !editing && (
             <button type="button" className="btn btn-small" onClick={() => setEditing(true)}>
@@ -665,12 +809,6 @@ function ConnectionCard({
           server.
         </p>
       )}
-      {connection.webhookUrl && (
-        <p className="mono-small">
-          <span className="visually-hidden">Webhook URL: </span>
-          {connection.webhookUrl}
-        </p>
-      )}
 
       {editing && (
         <EditCredentialsForm
@@ -685,21 +823,24 @@ function ConnectionCard({
         />
       )}
 
-      <PermissionCheckPanel org={org} connection={connection} version={checkVersion + installations.length} />
+      <PermissionCheckPanel check={check} />
 
-      {installations.length === 0 ? (
-        <p className="muted">
-          Not installed on any account yet.
-          {canInstall ? "" : " Ask an admin to install it."}
-        </p>
-      ) : (
-        <ul className="install-list">
-          {installations.map((i) => (
-            <InstallationRow key={i.id} org={org} installation={i} canManage={canInstall} onChanged={onChanged} onError={onError} />
-          ))}
-        </ul>
-      )}
-    </section>
+      <div className="stack-small">
+        <h3 className="detail-title">Installations</h3>
+        {installations.length === 0 ? (
+          <p className="muted">
+            Not installed on any account yet.
+            {canInstall ? "" : " Ask an admin to install it."}
+          </p>
+        ) : (
+          <ul className="install-list">
+            {installations.map((i) => (
+              <InstallationRow key={i.id} org={org} installation={i} canManage={canInstall} onChanged={onChanged} onError={onError} />
+            ))}
+          </ul>
+        )}
+      </div>
+    </ListRow>
   );
 }
 
@@ -859,16 +1000,20 @@ function ConnectAccountForm({
 }
 
 /** A GitHub account that reviews through a personal access token, on repositories added by hand. */
-function AccountCard({
+function AccountRow({
   org,
   connection,
-  repositoryCount,
+  repositories,
+  open,
+  onToggle,
   onChanged,
   onError,
 }: {
   org: string;
   connection: Connection;
-  repositoryCount: number;
+  repositories: string[];
+  open: boolean;
+  onToggle: () => void;
   onChanged: () => Promise<void>;
   onError: (message: string | undefined) => void;
 }) {
@@ -879,12 +1024,21 @@ function AccountCard({
   const inForce = connection.githubUser?.effectivePollIntervalSeconds || chosen;
   const limitedAt = connection.githubUser?.rateLimitedAt;
   const pausedUntil = connection.githubUser?.pollingPausedUntil;
+  const paused = !!pausedUntil && new Date(pausedUntil).getTime() > Date.now();
   const [editing, setEditing] = useState(false);
   const [token, setToken] = useState("");
   const [logins, setLogins] = useState("");
   const [interval, setIntervalText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+
+  const status: RowStatus = paused
+    ? { label: "Paused", className: "badge-warn", detail: `Rate limited, until ${formatDateTime(pausedUntil)}` }
+    : limitedAt
+      ? { label: "Rate limited", className: "badge-warn", detail: `${timeAgo(limitedAt)}, checks every ${formatInterval(inForce)}` }
+      : repositories.length === 0
+        ? { label: "No repositories", className: "badge-pending", detail: "Add them by hand" }
+        : { label: "Watching", className: "badge-online", detail: `Checks every ${formatInterval(inForce)}` };
 
   function startEditing() {
     setToken("");
@@ -939,30 +1093,54 @@ function AccountCard({
   }
 
   return (
-    <section className="panel" aria-label={login}>
-      <div className="card-head">
-        <div>
-          <div className="card-title">
-            <h2>
-              {connection.githubUser?.htmlUrl ? (
-                <a href={connection.githubUser.htmlUrl} target="_blank" rel="noreferrer">
-                  {login}
-                </a>
-              ) : (
-                login
-              )}
-            </h2>
-            <span className="badge badge-plain badge-offline">GitHub account</span>
+    <ListRow
+      label={login}
+      open={open}
+      onToggle={onToggle}
+      cells={
+        <>
+          <th scope="row">
+            <div className="cell-stack">
+              <span className="cell-title">{login}</span>
+              <span className="cell-sub">GitHub account, reviews posted as {login}</span>
+            </div>
+          </th>
+          <td>
+            <StatusCell status={status} />
+          </td>
+          <td>
+            {repositories.length === 0 ? (
+              <span className="muted">No repositories</span>
+            ) : (
+              <div className="cell-stack">
+                <span>{plural(repositories.length, "repository", "repositories")} added by hand</span>
+                <OverflowChips items={repositories} />
+              </div>
+            )}
+          </td>
+        </>
+      }
+    >
+      <div className="row-detail-head">
+        <dl className="facts facts-compact">
+          <div>
+            <dt>Who may ask for reviews</dt>
+            <dd>{[login, ...others].join(", ")}</dd>
           </div>
-          <p className="muted">
-            Reviews are posted as {login}, on {repositoryCount} {repositoryCount === 1 ? "repository" : "repositories"}{" "}
-            added by hand.
-          </p>
-        </div>
+          <div>
+            <dt>Checks comments</dt>
+            <dd>Every {formatInterval(inForce)}</dd>
+          </div>
+        </dl>
         <div className="card-actions">
           <Link className="btn btn-primary btn-small" to={`/orgs/${encodeURIComponent(org)}/repositories`}>
             Add repositories
           </Link>
+          {connection.githubUser?.htmlUrl && (
+            <a className="btn btn-small" href={connection.githubUser.htmlUrl} target="_blank" rel="noreferrer">
+              Open on GitHub
+            </a>
+          )}
           {connection.canManage && !editing && (
             <button type="button" className="btn btn-small" onClick={startEditing}>
               Edit
@@ -1023,14 +1201,12 @@ function AccountCard({
           </div>
         </form>
       ) : (
-        <>
-          <p>
-            Reviews start when {[login, ...others].join(" or ")} comments <code>/review</code> or{" "}
-            <code>@{login} review</code>. Comments are checked every {formatInterval(inForce)}.
-          </p>
-        </>
+        <p>
+          Reviews start when {[login, ...others].join(" or ")} comments <code>/review</code> or{" "}
+          <code>@{login} review</code>.
+        </p>
       )}
-    </section>
+    </ListRow>
   );
 }
 
@@ -1073,8 +1249,8 @@ function Deliveries({ org }: { org: string }) {
           {filter.rows.length === 0 ? (
             filter.none
           ) : (
-            <div className="table-wrap">
-              <table>
+            <div className="table-wrap list-wrap">
+              <table className="list-table">
                 <thead>
                   <tr>
                     <th scope="col">Received</th>
@@ -1110,6 +1286,8 @@ function Deliveries({ org }: { org: string }) {
   );
 }
 
+type ConnectionKind = "all" | "apps" | "accounts";
+
 export function GitHubApps() {
   const org = useOrg();
   const canInstall = org.role === "ROLE_OWNER" || org.role === "ROLE_ADMIN";
@@ -1125,6 +1303,10 @@ export function GitHubApps() {
   const [addingAccount, setAddingAccount] = useState<string>();
   const [connected, setConnected] = useState<"app" | "account">();
   const [actionError, setActionError] = useState<string>();
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState<ConnectionKind>("all");
+  // Rows the user opened or closed; the rest follow the default.
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
 
   const list = connections.data?.connections ?? [];
   const scopes: ConnectionScope[] = [];
@@ -1148,11 +1330,42 @@ export function GitHubApps() {
     setAddingAccount(form === "account" ? org.slug : undefined);
   }
 
-  /** How many repositories were added by hand to an account, found through its stand-in installation. */
-  function repositoryCount(connectionId: string | undefined): number {
-    const ids = new Set((installations.data ?? []).filter((i) => i.connectionId === connectionId).map((i) => i.id));
-    return (repositories.data ?? []).filter((r) => ids.has(r.installationId)).length;
+  function installationsOf(connectionId: string | undefined): Installation[] {
+    return (installations.data ?? []).filter((i) => i.connectionId === connectionId);
   }
+
+  /** The repositories added by hand to an account, found through its stand-in installation. */
+  function repositoriesOf(connectionId: string | undefined): string[] {
+    const ids = new Set(installationsOf(connectionId).map((i) => i.id));
+    return (repositories.data ?? []).filter((r) => ids.has(r.installationId)).map((r) => r.fullName || "unknown");
+  }
+
+  const apps = list.filter((c) => !c.githubUser);
+  const accounts = list.filter((c) => c.githubUser);
+  const matches = searchMatcher(query);
+  const shown = list.filter(
+    (c) =>
+      (kind === "all" || (kind === "accounts") === !!c.githubUser) &&
+      matches([
+        c.name,
+        c.github?.slug,
+        c.github?.ownerLogin,
+        c.githubUser?.login,
+        ...installationsOf(c.id).map((i) => i.accountName),
+      ]),
+  );
+  // A single connection is open from the start: there is nothing else to choose.
+  const isOpen = (id: string | undefined) => toggled[id ?? ""] ?? list.length === 1;
+  const toggle = (id: string | undefined) => setToggled((t) => ({ ...t, [id ?? ""]: !isOpen(id) }));
+
+  const summary = [
+    apps.length > 0 && plural(apps.length, "app", "apps"),
+    accounts.length > 0 && plural(accounts.length, "account", "accounts"),
+    plural((installations.data ?? []).filter((i) => apps.some((a) => a.id === i.connectionId)).length, "installation", "installations"),
+    plural((repositories.data ?? []).length, "repository", "repositories"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   const createButton = !formOpen && (scopes.length > 0 || canAddAccount) && (
     <>
@@ -1181,7 +1394,9 @@ export function GitHubApps() {
     <>
       <PageHeader
         title="GitHub Apps"
-        description="How faros reaches GitHub: an app, or an account where no app can be installed."
+        description={
+          list.length > 0 ? summary : "How faros reaches GitHub: an app, or an account where no app can be installed."
+        }
         actions={list.length > 0 ? createButton : undefined}
       />
 
@@ -1253,30 +1468,79 @@ export function GitHubApps() {
           </div>
         )
       ) : (
-        <div className="stack">
-          {list.map((c) =>
-            c.githubUser ? (
-              <AccountCard
-                key={c.id}
-                org={org.slug}
-                connection={c}
-                repositoryCount={repositoryCount(c.id)}
-                onChanged={reloadAll}
-                onError={setActionError}
-              />
-            ) : (
-              <ConnectionCard
-                key={c.id}
-                org={org.slug}
-                connection={c}
-                installations={(installations.data ?? []).filter((i) => i.connectionId === c.id)}
-                canInstall={canInstall}
-                onChanged={reloadAll}
-                onError={setActionError}
-              />
-            ),
+        <section aria-label="Connections" className="list-section">
+          {list.length > 1 && (
+            <div className="list-toolbar" role="search" aria-label="Filter connections">
+              <label className="search-field">
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+                  <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                  <path d="M10.5 10.5 14 14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                </svg>
+                <span className="visually-hidden">Search connections</span>
+                <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" spellCheck={false} />
+              </label>
+              {apps.length > 0 && accounts.length > 0 && (
+                <div className="segmented" role="group" aria-label="Kind">
+                  {(
+                    [
+                      ["all", "All", list.length],
+                      ["apps", "Apps", apps.length],
+                      ["accounts", "Accounts", accounts.length],
+                    ] as const
+                  ).map(([value, label, count]) => (
+                    <button key={value} type="button" aria-pressed={kind === value} onClick={() => setKind(value)}>
+                      {label} <span className="segmented-count">{count}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
-        </div>
+          {shown.length === 0 ? (
+            <p className="empty-inline">No connections match.</p>
+          ) : (
+            <div className="table-wrap list-wrap">
+              <table className="list-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Connection</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Installed on</th>
+                    <th scope="col">
+                      <span className="visually-hidden">Details</span>
+                    </th>
+                  </tr>
+                </thead>
+                {shown.map((c) =>
+                  c.githubUser ? (
+                    <AccountRow
+                      key={c.id}
+                      org={org.slug}
+                      connection={c}
+                      repositories={repositoriesOf(c.id)}
+                      open={isOpen(c.id)}
+                      onToggle={() => toggle(c.id)}
+                      onChanged={reloadAll}
+                      onError={setActionError}
+                    />
+                  ) : (
+                    <ConnectionRow
+                      key={c.id}
+                      org={org.slug}
+                      connection={c}
+                      installations={installationsOf(c.id)}
+                      canInstall={canInstall}
+                      open={isOpen(c.id)}
+                      onToggle={() => toggle(c.id)}
+                      onChanged={reloadAll}
+                      onError={setActionError}
+                    />
+                  ),
+                )}
+              </table>
+            </div>
+          )}
+        </section>
       )}
 
       <Deliveries org={org.slug} />

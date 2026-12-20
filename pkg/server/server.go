@@ -225,6 +225,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 	farosv1.RegisterRunServiceServer(grpcSrv, &runService{s: s})
 	farosv1.RegisterConfigServiceServer(grpcSrv, &configService{s: s})
 	farosv1.RegisterDigestServiceServer(grpcSrv, &digestService{s: s})
+	farosv1.RegisterTrackerServiceServer(grpcSrv, &trackerService{s: s})
 	farosv1.RegisterAdminServiceServer(grpcSrv, &adminService{s: s})
 	farosv1.RegisterRunnerRegistrationServiceServer(grpcSrv, &registrationService{s: s})
 
@@ -264,6 +265,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 		farosv1.RegisterRunServiceHandler,
 		farosv1.RegisterConfigServiceHandler,
 		farosv1.RegisterDigestServiceHandler,
+		farosv1.RegisterTrackerServiceHandler,
 		farosv1.RegisterAdminServiceHandler,
 	} {
 		if err := register(ctx, gw, gwConn); err != nil {
@@ -331,6 +333,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 	go s.runRepositoryPoller(ctx)
 	go s.runOwnedWatcher(ctx)
 	go s.runDigestScheduler(ctx)
+	go s.runItemSync(ctx)
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- httpSrv.ListenAndServe() }()
