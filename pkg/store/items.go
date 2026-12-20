@@ -78,7 +78,9 @@ func (it *Item) HasLabel(name string) bool {
 	return false
 }
 
-// UpsertItems stores what was read about items of one repository.
+// UpsertItems stores what was read about items of one repository. Nothing
+// is stored once the repository is no longer tracked: a sync that was
+// running when tracking was turned off must not bring back what that removed.
 func (s *Store) UpsertItems(ctx context.Context, orgID, repositoryID string, items []*Item) error {
 	if len(items) == 0 {
 		return nil
@@ -104,7 +106,8 @@ func (s *Store) UpsertItems(ctx context.Context, orgID, repositoryID string, ite
 				draft, author, assignees, labels, milestone, comments, created_at, updated_at, closed_at, merged_at,
 				requested_reviewers, requested_teams, reviews, review_decision, review_state, checks, mergeable,
 				additions, deletions, head_ref, base_ref, synced_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,now())
+			SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,now()
+			WHERE EXISTS (SELECT 1 FROM repositories WHERE id=$2 AND items_tracked)
 			ON CONFLICT (repository_id, kind, number) DO UPDATE SET
 				title=EXCLUDED.title, html_url=EXCLUDED.html_url, state=EXCLUDED.state, state_reason=EXCLUDED.state_reason,
 				draft=EXCLUDED.draft, author=EXCLUDED.author, assignees=EXCLUDED.assignees, labels=EXCLUDED.labels,
@@ -206,8 +209,10 @@ func (s *Store) ListItems(ctx context.Context, orgID string, q ItemQuery) ([]*It
 // OpenItemCounts counts the open items of each tracked repository of an org,
 // by repository ID and then kind.
 func (s *Store) OpenItemCounts(ctx context.Context, orgID string) (map[string]map[string]int, error) {
-	rows, err := s.pool.Query(ctx, `SELECT repository_id, kind, count(*) FROM repository_items
-		WHERE org_id=$1 AND state='open' GROUP BY repository_id, kind`, orgID)
+	rows, err := s.pool.Query(ctx, `SELECT it.repository_id, it.kind, count(*) FROM repository_items it
+		JOIN repositories r ON r.id=it.repository_id
+		WHERE it.org_id=$1 AND it.state='open' AND r.items_tracked
+		GROUP BY it.repository_id, it.kind`, orgID)
 	if err != nil {
 		return nil, err
 	}
@@ -304,12 +309,13 @@ type ItemSyncResult struct {
 	Error   string
 }
 
-// SetRepositorySync records the outcome of a sync.
+// SetRepositorySync records the outcome of a sync. A repository that stopped
+// being tracked while it ran keeps the cleared state tracking it off left.
 func (s *Store) SetRepositorySync(ctx context.Context, id string, r ItemSyncResult) error {
 	_, err := s.pool.Exec(ctx, `UPDATE repositories SET items_synced_at=now(),
 			items_cursor=coalesce($2, items_cursor), items_full_at=coalesce($3, items_full_at),
 			items_retry_at=$4, items_sync_error=$5
-		WHERE id=$1`, id, r.Cursor, r.FullAt, r.RetryAt, r.Error)
+		WHERE id=$1 AND items_tracked`, id, r.Cursor, r.FullAt, r.RetryAt, r.Error)
 	return mapErr(err)
 }
 

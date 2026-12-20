@@ -2,8 +2,10 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -134,6 +136,13 @@ func (s *Server) syncItems(ctx context.Context, t *store.RepositoryTarget, d sto
 		record(store.ItemSyncResult{Error: itemSyncProblem(err, t)})
 		return false
 	}
+	// failSaving records that what was read could not be stored. That is the
+	// server's problem, not GitHub's, and the log has the cause.
+	failSaving := func(err error) bool {
+		log.Error("could not store issues and pull requests", "error", err)
+		record(store.ItemSyncResult{Error: "the server could not store what it read from GitHub"})
+		return false
+	}
 
 	api, err := s.repoAPI(ctx, t, itemPermissions)
 	if err != nil {
@@ -164,7 +173,7 @@ func (s *Server) syncItems(ctx context.Context, t *store.RepositoryTarget, d sto
 				return fail(err)
 			}
 			if err := s.store.UpsertItems(ctx, t.Repository.OrgID, t.Repository.ID, storeItems(list.Items)); err != nil {
-				return fail(err)
+				return failSaving(err)
 			}
 			if list.Truncated {
 				notes = append(notes, fmt.Sprintf("only the %d most recently updated open %s were read", len(list.Items), kindNoun(pull)))
@@ -174,7 +183,7 @@ func (s *Server) syncItems(ctx context.Context, t *store.RepositoryTarget, d sto
 					numbers = append(numbers, it.Number)
 				}
 				if err := s.store.ForgetOpenItemsExcept(ctx, t.Repository.ID, kind, numbers); err != nil {
-					return fail(err)
+					return failSaving(err)
 				}
 			}
 		}
@@ -183,14 +192,14 @@ func (s *Server) syncItems(ctx context.Context, t *store.RepositoryTarget, d sto
 			return fail(err)
 		}
 		if err := s.store.UpsertItems(ctx, t.Repository.OrgID, t.Repository.ID, storeItems(list.Items)); err != nil {
-			return fail(err)
+			return failSaving(err)
 		}
 		if list.Truncated {
 			notes = append(notes, "some "+kindNoun(pull)+" updated a while ago were not read")
 		}
 	}
 	if err := s.store.ForgetClosedItemsBefore(ctx, t.Repository.ID, start.Add(-itemHistory)); err != nil {
-		return fail(err)
+		return failSaving(err)
 	}
 	r := store.ItemSyncResult{Cursor: &start, Error: strings.Join(notes, "; ")}
 	if full {
@@ -212,7 +221,18 @@ func kindNoun(pull bool) string {
 func itemSyncProblem(err error, t *store.RepositoryTarget) string {
 	var apiErr *gh.APIError
 	if !errors.As(err, &apiErr) {
-		return "GitHub could not be reached"
+		var netErr net.Error
+		var syntaxErr *json.SyntaxError
+		var typeErr *json.UnmarshalTypeError
+		switch {
+		case errors.Is(err, context.DeadlineExceeded):
+			return "reading from GitHub took too long"
+		case errors.As(err, &netErr):
+			return "GitHub could not be reached"
+		case errors.As(err, &syntaxErr), errors.As(err, &typeErr):
+			return "GitHub's answer could not be read"
+		}
+		return "the server could not read from GitHub"
 	}
 	switch apiErr.Status {
 	case http.StatusUnauthorized:

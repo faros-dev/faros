@@ -103,6 +103,25 @@ func TestItems(t *testing.T) {
 	if left, _ := s.ListItems(ctx, f.org.ID, ItemQuery{Kind: ItemPull}); len(left) != 0 {
 		t.Errorf("pulls left after untracking: %d", len(left))
 	}
+
+	// A sync that was running when tracking went off finishes afterwards:
+	// what it read is not stored, counted or recorded as a sync.
+	if err := s.UpsertItems(ctx, f.org.ID, f.repo.ID, items); err != nil {
+		t.Fatal(err)
+	}
+	var stored int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM repository_items WHERE repository_id=$1`, f.repo.ID).Scan(&stored); err != nil || stored != 0 {
+		t.Errorf("a late sync stored %d items (%v)", stored, err)
+	}
+	if counts, _ := s.OpenItemCounts(ctx, f.org.ID); len(counts[f.repo.ID]) != 0 {
+		t.Errorf("an untracked repository is counted: %v", counts[f.repo.ID])
+	}
+	if err := s.SetRepositorySync(ctx, f.repo.ID, ItemSyncResult{Cursor: &now}); err != nil {
+		t.Fatal(err)
+	}
+	if repo, _ = s.GetRepository(ctx, f.org.ID, f.repo.ID); repo.ItemsSyncedAt != nil {
+		t.Errorf("a late sync marked an untracked repository synced: %v", repo.ItemsSyncedAt)
+	}
 }
 
 func TestSavedViews(t *testing.T) {
