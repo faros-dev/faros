@@ -1,8 +1,16 @@
 package server
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
 	"testing"
 
+	gh "github.com/faros-dev/faros/pkg/codeprovider/github"
 	"github.com/faros-dev/faros/pkg/store"
 )
 
@@ -44,6 +52,27 @@ func TestReviewState(t *testing.T) {
 	} {
 		if got := reviewState(tc.item); got != tc.want {
 			t.Errorf("%s: reviewState = %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+func TestItemSyncProblem(t *testing.T) {
+	target := &store.RepositoryTarget{Connection: &store.Connection{Slug: "faros-alice"}}
+	unreachable := &url.Error{Op: "Post", URL: "https://api.github.com/graphql", Err: &net.OpError{Op: "dial", Err: errors.New("refused")}}
+	var syntaxErr error = &json.SyntaxError{}
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"no connection":     {unreachable, "GitHub could not be reached"},
+		"timed out":         {fmt.Errorf("list: %w", context.DeadlineExceeded), "reading from GitHub took too long"},
+		"unreadable answer": {fmt.Errorf("decode: %w", syntaxErr), "GitHub's answer could not be read"},
+		"anything else":     {errors.New("something odd"), "the server could not read from GitHub"},
+		"unauthorized":      {&gh.APIError{Status: http.StatusUnauthorized}, "GitHub no longer accepts the credentials of faros-alice"},
+		"not found":         {&gh.APIError{Status: http.StatusNotFound}, "faros-alice can no longer see this repository"},
+	} {
+		if got := itemSyncProblem(tc.err, target); got != tc.want {
+			t.Errorf("%s: itemSyncProblem = %q, want %q", name, got, tc.want)
 		}
 	}
 }
