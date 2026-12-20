@@ -370,6 +370,11 @@ type Repository struct {
 	// hand. PolledAt is nil before the first one and for an app's repository.
 	PolledAt  *time.Time
 	PollError string
+	// ItemsTracked says the repository's issues and pull requests are copied
+	// (see items.go). ItemsSyncedAt and ItemsSyncError describe the last copy.
+	ItemsTracked   bool
+	ItemsSyncedAt  *time.Time
+	ItemsSyncError string
 }
 
 // Manual reports whether the repository was added by hand to a connection
@@ -377,7 +382,8 @@ type Repository struct {
 func (r *Repository) Manual() bool { return r.Kind == KindGitHubUser }
 
 const repositoryCols = `r.id, r.org_id, r.installation_id, c.kind, r.external_id, r.full_name, r.default_branch,
-	r.private, r.html_url, r.enabled, r.polled_at, r.poll_error, r.auto_review AND c.kind <> 'github_user', r.follow_up_issues`
+	r.private, r.html_url, r.enabled, r.polled_at, r.poll_error, r.auto_review AND c.kind <> 'github_user', r.follow_up_issues,
+	r.items_tracked, r.items_synced_at, r.items_sync_error`
 
 const repositoryFrom = ` FROM repositories r JOIN installations i ON i.id=r.installation_id
 	JOIN code_provider_connections c ON c.id=i.connection_id `
@@ -385,7 +391,8 @@ const repositoryFrom = ` FROM repositories r JOIN installations i ON i.id=r.inst
 func scanRepository(row pgx.Row) (*Repository, error) {
 	var r Repository
 	if err := row.Scan(&r.ID, &r.OrgID, &r.InstallationID, &r.Kind, &r.ExternalID, &r.FullName, &r.DefaultBranch,
-		&r.Private, &r.HTMLURL, &r.Enabled, &r.PolledAt, &r.PollError, &r.AutoReview, &r.FollowUpIssues); err != nil {
+		&r.Private, &r.HTMLURL, &r.Enabled, &r.PolledAt, &r.PollError, &r.AutoReview, &r.FollowUpIssues,
+		&r.ItemsTracked, &r.ItemsSyncedAt, &r.ItemsSyncError); err != nil {
 		return nil, mapErr(err)
 	}
 	return &r, nil
@@ -409,8 +416,8 @@ func (s *Store) SyncRepositories(ctx context.Context, inst *Installation, repos 
 		for _, r := range repos {
 			keep = append(keep, r.ExternalID)
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO repositories (org_id, installation_id, external_id, full_name, default_branch, private, html_url, enabled)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+				INSERT INTO repositories (org_id, installation_id, external_id, full_name, default_branch, private, html_url, enabled, items_tracked)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8)
 				ON CONFLICT (installation_id, external_id) DO UPDATE SET
 					full_name=EXCLUDED.full_name, default_branch=EXCLUDED.default_branch,
 					private=EXCLUDED.private, html_url=EXCLUDED.html_url`,
@@ -489,8 +496,8 @@ func (s *Store) ImportRepository(ctx context.Context, inst *Installation, d Repo
 	var id string
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO repositories (org_id, installation_id, external_id, full_name, default_branch, private, html_url,
-			enabled, poll_cursor)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,true,now())
+			enabled, poll_cursor, items_tracked)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,true,now(),true)
 		ON CONFLICT (installation_id, external_id) DO UPDATE SET
 			full_name=EXCLUDED.full_name, default_branch=EXCLUDED.default_branch,
 			private=EXCLUDED.private, html_url=EXCLUDED.html_url

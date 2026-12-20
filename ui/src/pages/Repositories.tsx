@@ -142,6 +142,7 @@ export function Repositories() {
   const [pending, setPending] = useState<Record<string, boolean>>({});
   const [pendingAuto, setPendingAuto] = useState<Record<string, boolean>>({});
   const [pendingIssues, setPendingIssues] = useState<Record<string, boolean>>({});
+  const [pendingTracked, setPendingTracked] = useState<Record<string, boolean>>({});
 
   const all = useMemo(
     () => [...(repos.data ?? [])].sort((a, b) => (a.fullName ?? "").localeCompare(b.fullName ?? "")),
@@ -153,6 +154,10 @@ export function Repositories() {
   const isAuto = (r: Repository) => isOn(r) && !r.manual && (r.id && r.id in pendingAuto ? pendingAuto[r.id] : !!r.autoReview);
   // Follow-ups that wait for a merge are tracked as issues in the repository.
   const hasIssues = (r: Repository) => (r.id && r.id in pendingIssues ? pendingIssues[r.id] : !!r.followUpIssues);
+  // Its issues and pull requests are copied for the Issues and Pull requests pages.
+  const isTracked = (r: Repository) => (r.id && r.id in pendingTracked ? pendingTracked[r.id] : !!r.itemsTracked);
+  const orgPath = `/orgs/${encodeURIComponent(org.slug)}`;
+  const repoQuery = (r: Repository) => `?${new URLSearchParams({ repo: r.fullName ?? "" })}`;
   const filter = useTableFilter(all, {
     noun: "repositories",
     text: (r) => [r.fullName, r.defaultBranch, reviewerOf(connectionOf(r))?.name, r.pollError],
@@ -234,6 +239,25 @@ export function Repositories() {
       setActionError(`Could not turn automatic reviews ${autoReview ? "on" : "off"} for ${repo.fullName}: ${errorMessage(err)}`);
     } finally {
       setPendingAuto((p) => {
+        const { [id]: _done, ...rest } = p;
+        return rest;
+      });
+    }
+  }
+
+  async function toggleTracked(repo: Repository, itemsTracked: boolean) {
+    const id = repo.id;
+    if (!id) return;
+    setActionError(undefined);
+    setPendingTracked((p) => ({ ...p, [id]: itemsTracked }));
+    try {
+      await api.updateRepository(org.slug, id, { itemsTracked });
+      if (itemsTracked) await api.syncItems(org.slug, [id]);
+      await repos.reload();
+    } catch (err) {
+      setActionError(`Could not turn tracking ${itemsTracked ? "on" : "off"} for ${repo.fullName}: ${errorMessage(err)}`);
+    } finally {
+      setPendingTracked((p) => {
         const { [id]: _done, ...rest } = p;
         return rest;
       });
@@ -373,6 +397,8 @@ export function Repositories() {
                 <thead>
                   <tr>
                     <th scope="col">Repository</th>
+                    <th scope="col">Open</th>
+                    <th scope="col">Tracking</th>
                     <th scope="col">Visibility</th>
                     <th scope="col">Default branch</th>
                     <th scope="col">Reviews</th>
@@ -398,14 +424,62 @@ export function Repositories() {
                     return (
                       <tr key={id}>
                         <th scope="row">
-                          {r.htmlUrl ? (
-                            <a href={r.htmlUrl} target="_blank" rel="noreferrer">
-                              {r.fullName}
-                            </a>
-                          ) : (
-                            r.fullName
-                          )}
+                          <span className="repo-name">
+                            {isTracked(r) ? (
+                              <Link to={`${orgPath}/pulls${repoQuery(r)}`} title="Its pull requests">
+                                {r.fullName}
+                              </Link>
+                            ) : (
+                              r.fullName
+                            )}
+                            {r.htmlUrl && (
+                              <a
+                                className="external-link"
+                                href={r.htmlUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                aria-label={`${r.fullName} on GitHub`}
+                                title="On GitHub"
+                              >
+                                <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                                  <path
+                                    d="M9 2.5h4.5V7M13.5 2.5 7 9M6 3.5H3.5v9h9V10"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="1.4"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                  />
+                                </svg>
+                              </a>
+                            )}
+                          </span>
                         </th>
+                        <td>
+                          {isTracked(r) && r.itemsSyncedAt ? (
+                            <span className="open-counts">
+                              <Link to={`${orgPath}/issues${repoQuery(r)}`}>{r.openIssues ?? 0} issues</Link>
+                              <Link to={`${orgPath}/pulls${repoQuery(r)}`}>{r.openPullRequests ?? 0} PRs</Link>
+                            </span>
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
+                          {isTracked(r) && r.itemsSyncError && (
+                            <span className="status-detail status-detail-failed">{r.itemsSyncError}</span>
+                          )}
+                        </td>
+                        <td>
+                          <input
+                            type="checkbox"
+                            role="switch"
+                            className="switch"
+                            checked={isTracked(r)}
+                            disabled={!canManage || id in pendingTracked}
+                            aria-label={`Track the issues and pull requests of ${r.fullName}`}
+                            title={canManage ? "Copy its issues and pull requests for the Issues and Pull requests pages" : "Admins only"}
+                            onChange={(e) => void toggleTracked(r, e.target.checked)}
+                          />
+                        </td>
                         <td>
                           <span className="chip">{r.private ? "private" : "public"}</span>
                         </td>

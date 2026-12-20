@@ -1,0 +1,219 @@
+syntax = "proto3";
+
+package faros.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/faros-dev/faros/api/gen/faros/v1;farosv1";
+
+// The issues and pull requests of an organization's tracked repositories, in
+// one place. The server keeps a copy of them, read from the code provider
+// every few minutes: every open one, and closed ones for 90 days after they
+// close. Which repositories are tracked is set on each repository
+// (UpdateRepository.items_tracked).
+//
+// The open items are handed over whole, and the UI filters them itself: an
+// organization's open issues and pull requests number in the hundreds, and
+// filtering in place is what makes the page quick.
+service TrackerService {
+  rpc ListItems(ListItemsRequest) returns (ListItemsResponse) {
+    option (google.api.http) = {get: "/api/v1/orgs/{org}/items"};
+  }
+  // Asks for tracked repositories to be read again now, rather than at their
+  // next turn. It returns at once; the copy follows within seconds.
+  rpc SyncItems(SyncItemsRequest) returns (SyncItemsResponse) {
+    option (google.api.http) = {post: "/api/v1/orgs/{org}/items:sync" body: "*"};
+  }
+
+  // Views are the caller's own: nobody else in the organization sees them.
+  rpc ListSavedViews(ListSavedViewsRequest) returns (ListSavedViewsResponse) {
+    option (google.api.http) = {get: "/api/v1/orgs/{org}/saved-views"};
+  }
+  rpc CreateSavedView(CreateSavedViewRequest) returns (SavedView) {
+    option (google.api.http) = {post: "/api/v1/orgs/{org}/saved-views" body: "*"};
+  }
+  rpc UpdateSavedView(UpdateSavedViewRequest) returns (SavedView) {
+    option (google.api.http) = {patch: "/api/v1/orgs/{org}/saved-views/{id}" body: "*"};
+  }
+  rpc DeleteSavedView(DeleteSavedViewRequest) returns (DeleteSavedViewResponse) {
+    option (google.api.http) = {delete: "/api/v1/orgs/{org}/saved-views/{id}"};
+  }
+}
+
+enum ItemKind {
+  ITEM_KIND_UNSPECIFIED = 0;
+  ITEM_KIND_ISSUE = 1;
+  ITEM_KIND_PULL_REQUEST = 2;
+}
+
+enum ItemState {
+  ITEM_STATE_UNSPECIFIED = 0;
+  ITEM_STATE_OPEN = 1;
+  ITEM_STATE_CLOSED = 2;
+  // Pull requests only.
+  ITEM_STATE_MERGED = 3;
+}
+
+// Where an open pull request stands, from its reviews and its labels
+// together. Repositories run by Prow say "approved" with the lgtm and approved
+// labels rather than with GitHub reviews, so both count.
+enum ReviewState {
+  REVIEW_STATE_UNSPECIFIED = 0;
+  // A draft, or labelled do-not-merge/work-in-progress.
+  REVIEW_STATE_DRAFT = 1;
+  // Held: another do-not-merge/ label, or needs-rebase.
+  REVIEW_STATE_BLOCKED = 2;
+  // Someone's latest review asks for changes.
+  REVIEW_STATE_CHANGES_REQUESTED = 3;
+  // Nobody approved yet.
+  REVIEW_STATE_NEEDS_REVIEW = 4;
+  // Approved by someone, but not yet everything merging takes.
+  REVIEW_STATE_APPROVED = 5;
+  // Approved as merging requires (lgtm and approved, or GitHub's review
+  // decision), and no check is failing.
+  REVIEW_STATE_READY = 6;
+}
+
+message ItemLabel {
+  string name = 1;
+  // Hex without "#", as GitHub has it.
+  string color = 2;
+}
+
+message ItemReview {
+  string login = 1;
+  // APPROVED, CHANGES_REQUESTED or COMMENTED.
+  string state = 2;
+  google.protobuf.Timestamp submitted_at = 3;
+}
+
+// An issue or a pull request. Fields from requested_reviewers on are for pull
+// requests only.
+message Item {
+  string id = 1;
+  string repository_id = 2;
+  // owner/name
+  string repository = 3;
+  ItemKind kind = 4;
+  int32 number = 5;
+  string title = 6;
+  string html_url = 7;
+  ItemState state = 8;
+  // Why an issue closed: COMPLETED or NOT_PLANNED.
+  string state_reason = 9;
+  bool draft = 10;
+  string author = 11;
+  repeated string assignees = 12;
+  repeated ItemLabel labels = 13;
+  string milestone = 14;
+  int32 comments = 15;
+  google.protobuf.Timestamp created_at = 16;
+  google.protobuf.Timestamp updated_at = 17;
+  google.protobuf.Timestamp closed_at = 18;
+  google.protobuf.Timestamp merged_at = 19;
+
+  repeated string requested_reviewers = 20;
+  // Team slugs.
+  repeated string requested_teams = 21;
+  // The latest review of each person.
+  repeated ItemReview reviews = 22;
+  // GitHub's own summary under branch protection: APPROVED,
+  // CHANGES_REQUESTED, REVIEW_REQUIRED, or empty.
+  string review_decision = 23;
+  ReviewState review_state = 24;
+  // The head commit's checks: SUCCESS, FAILURE, ERROR, PENDING, EXPECTED, or empty.
+  string checks = 25;
+  // MERGEABLE, CONFLICTING or UNKNOWN.
+  string mergeable = 26;
+  int32 additions = 27;
+  int32 deletions = 28;
+  string head_ref = 29;
+  string base_ref = 30;
+}
+
+message ListItemsRequest {
+  string org = 1;
+  ItemKind kind = 2;
+  // Which states to list. None means open only. Closed and merged items are
+  // kept for 90 days after they close.
+  repeated ItemState states = 3;
+  // None means every tracked repository.
+  repeated string repository_ids = 4;
+}
+
+// A tracked repository, and how fresh its copy is.
+message TrackedRepository {
+  string id = 1;
+  string full_name = 2;
+  string html_url = 3;
+  // When it was last read. Unset before the first time.
+  google.protobuf.Timestamp synced_at = 4;
+  // Why the last read failed. Empty when it worked.
+  string sync_error = 5;
+}
+
+message ListItemsResponse {
+  // Most recently updated first.
+  repeated Item items = 1;
+  // True when there were more than the server hands over at once; the least
+  // recently updated ones were left out.
+  bool truncated = 2;
+  repeated TrackedRepository repositories = 3;
+  // The caller's logins at the code provider, for filters that say "me".
+  repeated string viewer_logins = 4;
+}
+
+message SyncItemsRequest {
+  string org = 1;
+  // None means every tracked repository.
+  repeated string repository_ids = 2;
+}
+message SyncItemsResponse {}
+
+enum SavedViewPage {
+  SAVED_VIEW_PAGE_UNSPECIFIED = 0;
+  SAVED_VIEW_PAGE_ISSUES = 1;
+  SAVED_VIEW_PAGE_PULL_REQUESTS = 2;
+}
+
+message SavedView {
+  string id = 1;
+  SavedViewPage page = 2;
+  string name = 3;
+  // The page's URL query string, without "?".
+  string query = 4;
+  // Shown in the navigation.
+  bool pinned = 5;
+  google.protobuf.Timestamp created_at = 6;
+}
+
+message ListSavedViewsRequest {
+  string org = 1;
+}
+message ListSavedViewsResponse {
+  repeated SavedView views = 1;
+}
+
+message CreateSavedViewRequest {
+  string org = 1;
+  SavedViewPage page = 2;
+  string name = 3;
+  string query = 4;
+  bool pinned = 5;
+}
+
+// A field that is not set is left as it is.
+message UpdateSavedViewRequest {
+  string org = 1;
+  string id = 2;
+  optional string name = 3;
+  optional string query = 4;
+  optional bool pinned = 5;
+}
+
+message DeleteSavedViewRequest {
+  string org = 1;
+  string id = 2;
+}
+message DeleteSavedViewResponse {}

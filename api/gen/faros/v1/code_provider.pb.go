@@ -2198,8 +2198,19 @@ type Repository struct {
 	// when the follow-up is recorded, closed when it is done or dropped. Off by
 	// default.
 	FollowUpIssues bool `protobuf:"varint,14,opt,name=follow_up_issues,json=followUpIssues,proto3" json:"follow_up_issues,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Whether the repository's issues and pull requests are copied, to be
+	// filtered on the Issues and Pull requests pages (TrackerService). On by
+	// default for a repository that is reviewed.
+	ItemsTracked bool `protobuf:"varint,15,opt,name=items_tracked,json=itemsTracked,proto3" json:"items_tracked,omitempty"`
+	// When the copy was last read. Unset before the first time.
+	ItemsSyncedAt *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=items_synced_at,json=itemsSyncedAt,proto3" json:"items_synced_at,omitempty"`
+	// Why the last read failed. Empty when it worked.
+	ItemsSyncError string `protobuf:"bytes,17,opt,name=items_sync_error,json=itemsSyncError,proto3" json:"items_sync_error,omitempty"`
+	// How many open issues and pull requests the copy holds.
+	OpenIssues       int32 `protobuf:"varint,18,opt,name=open_issues,json=openIssues,proto3" json:"open_issues,omitempty"`
+	OpenPullRequests int32 `protobuf:"varint,19,opt,name=open_pull_requests,json=openPullRequests,proto3" json:"open_pull_requests,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Repository) Reset() {
@@ -2330,6 +2341,41 @@ func (x *Repository) GetFollowUpIssues() bool {
 	return false
 }
 
+func (x *Repository) GetItemsTracked() bool {
+	if x != nil {
+		return x.ItemsTracked
+	}
+	return false
+}
+
+func (x *Repository) GetItemsSyncedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ItemsSyncedAt
+	}
+	return nil
+}
+
+func (x *Repository) GetItemsSyncError() string {
+	if x != nil {
+		return x.ItemsSyncError
+	}
+	return ""
+}
+
+func (x *Repository) GetOpenIssues() int32 {
+	if x != nil {
+		return x.OpenIssues
+	}
+	return 0
+}
+
+func (x *Repository) GetOpenPullRequests() int32 {
+	if x != nil {
+		return x.OpenPullRequests
+	}
+	return 0
+}
+
 type ListRepositoriesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Org           string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
@@ -2427,8 +2473,10 @@ type UpdateRepositoryRequest struct {
 	// Cannot be turned on for a repository added by hand.
 	AutoReview     *bool `protobuf:"varint,4,opt,name=auto_review,json=autoReview,proto3,oneof" json:"auto_review,omitempty"`
 	FollowUpIssues *bool `protobuf:"varint,5,opt,name=follow_up_issues,json=followUpIssues,proto3,oneof" json:"follow_up_issues,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Turning it off forgets the copied issues and pull requests.
+	ItemsTracked  *bool `protobuf:"varint,6,opt,name=items_tracked,json=itemsTracked,proto3,oneof" json:"items_tracked,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdateRepositoryRequest) Reset() {
@@ -2492,6 +2540,13 @@ func (x *UpdateRepositoryRequest) GetAutoReview() bool {
 func (x *UpdateRepositoryRequest) GetFollowUpIssues() bool {
 	if x != nil && x.FollowUpIssues != nil {
 		return *x.FollowUpIssues
+	}
+	return false
+}
+
+func (x *UpdateRepositoryRequest) GetItemsTracked() bool {
+	if x != nil && x.ItemsTracked != nil {
+		return *x.ItemsTracked
 	}
 	return false
 }
@@ -3010,7 +3065,7 @@ const file_faros_v1_code_provider_proto_rawDesc = "" +
 	"\x19DeleteInstallationRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"\x1c\n" +
-	"\x1aDeleteInstallationResponse\"\xe4\x03\n" +
+	"\x1aDeleteInstallationResponse\"\xc6\x05\n" +
 	"\n" +
 	"Repository\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12'\n" +
@@ -3030,22 +3085,30 @@ const file_faros_v1_code_provider_proto_rawDesc = "" +
 	"poll_error\x18\f \x01(\tR\tpollError\x12\x1f\n" +
 	"\vauto_review\x18\r \x01(\bR\n" +
 	"autoReview\x12(\n" +
-	"\x10follow_up_issues\x18\x0e \x01(\bR\x0efollowUpIssues\"+\n" +
+	"\x10follow_up_issues\x18\x0e \x01(\bR\x0efollowUpIssues\x12#\n" +
+	"\ritems_tracked\x18\x0f \x01(\bR\fitemsTracked\x12B\n" +
+	"\x0fitems_synced_at\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampR\ritemsSyncedAt\x12(\n" +
+	"\x10items_sync_error\x18\x11 \x01(\tR\x0eitemsSyncError\x12\x1f\n" +
+	"\vopen_issues\x18\x12 \x01(\x05R\n" +
+	"openIssues\x12,\n" +
+	"\x12open_pull_requests\x18\x13 \x01(\x05R\x10openPullRequests\"+\n" +
 	"\x17ListRepositoriesRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\"T\n" +
 	"\x18ListRepositoriesResponse\x128\n" +
-	"\frepositories\x18\x01 \x03(\v2\x14.faros.v1.RepositoryR\frepositories\"\xe0\x01\n" +
+	"\frepositories\x18\x01 \x03(\v2\x14.faros.v1.RepositoryR\frepositories\"\x9c\x02\n" +
 	"\x17UpdateRepositoryRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x1d\n" +
 	"\aenabled\x18\x03 \x01(\bH\x00R\aenabled\x88\x01\x01\x12$\n" +
 	"\vauto_review\x18\x04 \x01(\bH\x01R\n" +
 	"autoReview\x88\x01\x01\x12-\n" +
-	"\x10follow_up_issues\x18\x05 \x01(\bH\x02R\x0efollowUpIssues\x88\x01\x01B\n" +
+	"\x10follow_up_issues\x18\x05 \x01(\bH\x02R\x0efollowUpIssues\x88\x01\x01\x12(\n" +
+	"\ritems_tracked\x18\x06 \x01(\bH\x03R\fitemsTracked\x88\x01\x01B\n" +
 	"\n" +
 	"\b_enabledB\x0e\n" +
 	"\f_auto_reviewB\x13\n" +
-	"\x11_follow_up_issues\"p\n" +
+	"\x11_follow_up_issuesB\x10\n" +
+	"\x0e_items_tracked\"p\n" +
 	"\x17ImportRepositoryRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12#\n" +
 	"\rconnection_id\x18\x02 \x01(\tR\fconnectionId\x12\x1e\n" +
@@ -3186,50 +3249,51 @@ var file_faros_v1_code_provider_proto_depIdxs = []int32{
 	22, // 19: faros.v1.ListInstallationsResponse.installations:type_name -> faros.v1.Installation
 	0,  // 20: faros.v1.Repository.kind:type_name -> faros.v1.CodeProviderKind
 	40, // 21: faros.v1.Repository.polled_at:type_name -> google.protobuf.Timestamp
-	30, // 22: faros.v1.ListRepositoriesResponse.repositories:type_name -> faros.v1.Repository
-	0,  // 23: faros.v1.WebhookDelivery.kind:type_name -> faros.v1.CodeProviderKind
-	2,  // 24: faros.v1.WebhookDelivery.status:type_name -> faros.v1.WebhookDelivery.Status
-	40, // 25: faros.v1.WebhookDelivery.received_at:type_name -> google.protobuf.Timestamp
-	37, // 26: faros.v1.ListWebhookDeliveriesResponse.deliveries:type_name -> faros.v1.WebhookDelivery
-	6,  // 27: faros.v1.CodeProviderService.ListConnections:input_type -> faros.v1.ListConnectionsRequest
-	9,  // 28: faros.v1.CodeProviderService.StartGitHubAppManifest:input_type -> faros.v1.StartGitHubAppManifestRequest
-	11, // 29: faros.v1.CodeProviderService.ConnectGitHubApp:input_type -> faros.v1.ConnectGitHubAppRequest
-	12, // 30: faros.v1.CodeProviderService.UpdateGitHubApp:input_type -> faros.v1.UpdateGitHubAppRequest
-	13, // 31: faros.v1.CodeProviderService.ConnectGitHubUser:input_type -> faros.v1.ConnectGitHubUserRequest
-	14, // 32: faros.v1.CodeProviderService.UpdateGitHubUser:input_type -> faros.v1.UpdateGitHubUserRequest
-	15, // 33: faros.v1.CodeProviderService.CheckConnection:input_type -> faros.v1.CheckConnectionRequest
-	20, // 34: faros.v1.CodeProviderService.DeleteConnection:input_type -> faros.v1.DeleteConnectionRequest
-	23, // 35: faros.v1.CodeProviderService.StartInstallation:input_type -> faros.v1.StartInstallationRequest
-	25, // 36: faros.v1.CodeProviderService.ListInstallations:input_type -> faros.v1.ListInstallationsRequest
-	27, // 37: faros.v1.CodeProviderService.SyncInstallation:input_type -> faros.v1.SyncInstallationRequest
-	28, // 38: faros.v1.CodeProviderService.DeleteInstallation:input_type -> faros.v1.DeleteInstallationRequest
-	31, // 39: faros.v1.CodeProviderService.ListRepositories:input_type -> faros.v1.ListRepositoriesRequest
-	33, // 40: faros.v1.CodeProviderService.UpdateRepository:input_type -> faros.v1.UpdateRepositoryRequest
-	34, // 41: faros.v1.CodeProviderService.ImportRepository:input_type -> faros.v1.ImportRepositoryRequest
-	35, // 42: faros.v1.CodeProviderService.DeleteRepository:input_type -> faros.v1.DeleteRepositoryRequest
-	38, // 43: faros.v1.CodeProviderService.ListWebhookDeliveries:input_type -> faros.v1.ListWebhookDeliveriesRequest
-	7,  // 44: faros.v1.CodeProviderService.ListConnections:output_type -> faros.v1.ListConnectionsResponse
-	10, // 45: faros.v1.CodeProviderService.StartGitHubAppManifest:output_type -> faros.v1.StartGitHubAppManifestResponse
-	3,  // 46: faros.v1.CodeProviderService.ConnectGitHubApp:output_type -> faros.v1.Connection
-	3,  // 47: faros.v1.CodeProviderService.UpdateGitHubApp:output_type -> faros.v1.Connection
-	3,  // 48: faros.v1.CodeProviderService.ConnectGitHubUser:output_type -> faros.v1.Connection
-	3,  // 49: faros.v1.CodeProviderService.UpdateGitHubUser:output_type -> faros.v1.Connection
-	19, // 50: faros.v1.CodeProviderService.CheckConnection:output_type -> faros.v1.ConnectionCheck
-	21, // 51: faros.v1.CodeProviderService.DeleteConnection:output_type -> faros.v1.DeleteConnectionResponse
-	24, // 52: faros.v1.CodeProviderService.StartInstallation:output_type -> faros.v1.StartInstallationResponse
-	26, // 53: faros.v1.CodeProviderService.ListInstallations:output_type -> faros.v1.ListInstallationsResponse
-	22, // 54: faros.v1.CodeProviderService.SyncInstallation:output_type -> faros.v1.Installation
-	29, // 55: faros.v1.CodeProviderService.DeleteInstallation:output_type -> faros.v1.DeleteInstallationResponse
-	32, // 56: faros.v1.CodeProviderService.ListRepositories:output_type -> faros.v1.ListRepositoriesResponse
-	30, // 57: faros.v1.CodeProviderService.UpdateRepository:output_type -> faros.v1.Repository
-	30, // 58: faros.v1.CodeProviderService.ImportRepository:output_type -> faros.v1.Repository
-	36, // 59: faros.v1.CodeProviderService.DeleteRepository:output_type -> faros.v1.DeleteRepositoryResponse
-	39, // 60: faros.v1.CodeProviderService.ListWebhookDeliveries:output_type -> faros.v1.ListWebhookDeliveriesResponse
-	44, // [44:61] is the sub-list for method output_type
-	27, // [27:44] is the sub-list for method input_type
-	27, // [27:27] is the sub-list for extension type_name
-	27, // [27:27] is the sub-list for extension extendee
-	0,  // [0:27] is the sub-list for field type_name
+	40, // 22: faros.v1.Repository.items_synced_at:type_name -> google.protobuf.Timestamp
+	30, // 23: faros.v1.ListRepositoriesResponse.repositories:type_name -> faros.v1.Repository
+	0,  // 24: faros.v1.WebhookDelivery.kind:type_name -> faros.v1.CodeProviderKind
+	2,  // 25: faros.v1.WebhookDelivery.status:type_name -> faros.v1.WebhookDelivery.Status
+	40, // 26: faros.v1.WebhookDelivery.received_at:type_name -> google.protobuf.Timestamp
+	37, // 27: faros.v1.ListWebhookDeliveriesResponse.deliveries:type_name -> faros.v1.WebhookDelivery
+	6,  // 28: faros.v1.CodeProviderService.ListConnections:input_type -> faros.v1.ListConnectionsRequest
+	9,  // 29: faros.v1.CodeProviderService.StartGitHubAppManifest:input_type -> faros.v1.StartGitHubAppManifestRequest
+	11, // 30: faros.v1.CodeProviderService.ConnectGitHubApp:input_type -> faros.v1.ConnectGitHubAppRequest
+	12, // 31: faros.v1.CodeProviderService.UpdateGitHubApp:input_type -> faros.v1.UpdateGitHubAppRequest
+	13, // 32: faros.v1.CodeProviderService.ConnectGitHubUser:input_type -> faros.v1.ConnectGitHubUserRequest
+	14, // 33: faros.v1.CodeProviderService.UpdateGitHubUser:input_type -> faros.v1.UpdateGitHubUserRequest
+	15, // 34: faros.v1.CodeProviderService.CheckConnection:input_type -> faros.v1.CheckConnectionRequest
+	20, // 35: faros.v1.CodeProviderService.DeleteConnection:input_type -> faros.v1.DeleteConnectionRequest
+	23, // 36: faros.v1.CodeProviderService.StartInstallation:input_type -> faros.v1.StartInstallationRequest
+	25, // 37: faros.v1.CodeProviderService.ListInstallations:input_type -> faros.v1.ListInstallationsRequest
+	27, // 38: faros.v1.CodeProviderService.SyncInstallation:input_type -> faros.v1.SyncInstallationRequest
+	28, // 39: faros.v1.CodeProviderService.DeleteInstallation:input_type -> faros.v1.DeleteInstallationRequest
+	31, // 40: faros.v1.CodeProviderService.ListRepositories:input_type -> faros.v1.ListRepositoriesRequest
+	33, // 41: faros.v1.CodeProviderService.UpdateRepository:input_type -> faros.v1.UpdateRepositoryRequest
+	34, // 42: faros.v1.CodeProviderService.ImportRepository:input_type -> faros.v1.ImportRepositoryRequest
+	35, // 43: faros.v1.CodeProviderService.DeleteRepository:input_type -> faros.v1.DeleteRepositoryRequest
+	38, // 44: faros.v1.CodeProviderService.ListWebhookDeliveries:input_type -> faros.v1.ListWebhookDeliveriesRequest
+	7,  // 45: faros.v1.CodeProviderService.ListConnections:output_type -> faros.v1.ListConnectionsResponse
+	10, // 46: faros.v1.CodeProviderService.StartGitHubAppManifest:output_type -> faros.v1.StartGitHubAppManifestResponse
+	3,  // 47: faros.v1.CodeProviderService.ConnectGitHubApp:output_type -> faros.v1.Connection
+	3,  // 48: faros.v1.CodeProviderService.UpdateGitHubApp:output_type -> faros.v1.Connection
+	3,  // 49: faros.v1.CodeProviderService.ConnectGitHubUser:output_type -> faros.v1.Connection
+	3,  // 50: faros.v1.CodeProviderService.UpdateGitHubUser:output_type -> faros.v1.Connection
+	19, // 51: faros.v1.CodeProviderService.CheckConnection:output_type -> faros.v1.ConnectionCheck
+	21, // 52: faros.v1.CodeProviderService.DeleteConnection:output_type -> faros.v1.DeleteConnectionResponse
+	24, // 53: faros.v1.CodeProviderService.StartInstallation:output_type -> faros.v1.StartInstallationResponse
+	26, // 54: faros.v1.CodeProviderService.ListInstallations:output_type -> faros.v1.ListInstallationsResponse
+	22, // 55: faros.v1.CodeProviderService.SyncInstallation:output_type -> faros.v1.Installation
+	29, // 56: faros.v1.CodeProviderService.DeleteInstallation:output_type -> faros.v1.DeleteInstallationResponse
+	32, // 57: faros.v1.CodeProviderService.ListRepositories:output_type -> faros.v1.ListRepositoriesResponse
+	30, // 58: faros.v1.CodeProviderService.UpdateRepository:output_type -> faros.v1.Repository
+	30, // 59: faros.v1.CodeProviderService.ImportRepository:output_type -> faros.v1.Repository
+	36, // 60: faros.v1.CodeProviderService.DeleteRepository:output_type -> faros.v1.DeleteRepositoryResponse
+	39, // 61: faros.v1.CodeProviderService.ListWebhookDeliveries:output_type -> faros.v1.ListWebhookDeliveriesResponse
+	45, // [45:62] is the sub-list for method output_type
+	28, // [28:45] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_faros_v1_code_provider_proto_init() }

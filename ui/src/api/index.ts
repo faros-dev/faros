@@ -59,9 +59,25 @@ import type {
   V1StartInstallationResponse,
   V1User,
   V1WebhookDelivery,
+  V1ItemKind,
+  V1ItemState,
+  V1ListItemsResponse,
+  V1ListSavedViewsResponse,
+  V1SavedView,
+  V1SavedViewPage,
 } from "./schema";
 
 export type {
+  V1Item as Item,
+  V1ItemKind as ItemKind,
+  V1ItemLabel as ItemLabel,
+  V1ItemReview as ItemReview,
+  V1ItemState as ItemState,
+  V1ListItemsResponse as ItemList,
+  V1ReviewState as ReviewState,
+  V1SavedView as SavedView,
+  V1SavedViewPage as SavedViewPage,
+  V1TrackedRepository as TrackedRepository,
   V1AdminDay as AdminDay,
   V1AdminOverview as AdminOverview,
   V1Digest as Digest,
@@ -257,8 +273,29 @@ export const api = {
   listRepositories: async (org: string): Promise<V1Repository[]> =>
     (await request<V1ListRepositoriesResponse>("GET", `/api/v1/orgs/${seg(org)}/repositories`)).repositories ?? [],
   /** Only the settings given are changed. */
-  updateRepository: (org: string, id: string, change: { enabled?: boolean; autoReview?: boolean; followUpIssues?: boolean }) =>
-    request<V1Repository>("PATCH", `/api/v1/orgs/${seg(org)}/repositories/${seg(id)}`, change),
+  updateRepository: (
+    org: string,
+    id: string,
+    change: { enabled?: boolean; autoReview?: boolean; followUpIssues?: boolean; itemsTracked?: boolean },
+  ) => request<V1Repository>("PATCH", `/api/v1/orgs/${seg(org)}/repositories/${seg(id)}`, change),
+
+  /** The copied issues or pull requests of every tracked repository. No states means open only. */
+  listItems: (org: string, kind: V1ItemKind, states: V1ItemState[] = []) => {
+    const q = new URLSearchParams({ kind });
+    for (const s of states) q.append("states", s);
+    return request<V1ListItemsResponse>("GET", `/api/v1/orgs/${seg(org)}/items?${q}`);
+  },
+  /** Asks for tracked repositories to be read again now. No IDs means all of them. */
+  syncItems: (org: string, repositoryIds: string[] = []) =>
+    request<object>("POST", `/api/v1/orgs/${seg(org)}/items:sync`, { repositoryIds }),
+  listSavedViews: async (org: string): Promise<V1SavedView[]> =>
+    (await request<V1ListSavedViewsResponse>("GET", `/api/v1/orgs/${seg(org)}/saved-views`)).views ?? [],
+  createSavedView: (org: string, view: { page: V1SavedViewPage; name: string; query: string; pinned?: boolean }) =>
+    request<V1SavedView>("POST", `/api/v1/orgs/${seg(org)}/saved-views`, view),
+  updateSavedView: (org: string, id: string, change: { name?: string; query?: string; pinned?: boolean }) =>
+    request<V1SavedView>("PATCH", `/api/v1/orgs/${seg(org)}/saved-views/${seg(id)}`, change),
+  deleteSavedView: (org: string, id: string) =>
+    request<object>("DELETE", `/api/v1/orgs/${seg(org)}/saved-views/${seg(id)}`),
 
   /** Adds a repository by hand to a GitHub account connection. `repository` is owner/name or a GitHub URL. */
   importRepository: (org: string, connectionId: string, repository: string) =>

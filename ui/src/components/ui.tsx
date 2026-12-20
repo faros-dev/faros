@@ -14,17 +14,24 @@ export function ErrorBanner({ message, onRetry }: { message: string; onRetry?: (
 }
 
 /**
- * The Faros mark: a lighthouse whose lantern is a status pad, lit, with its
- * beam. The tower takes the text colour; the lantern and beam are lamplight.
+ * The Faros mark: the lighthouse's lantern alone. A hexagonal housing in the
+ * text colour holds a lit lamp, and its beam goes out to the right with a
+ * bright core. The lamp and beam are lamplight.
  */
 export function FarosMark({ className }: { className?: string }) {
   return (
-    <svg className={className ?? "brand-mark"} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <polygon className="brand-beam" points="14.5,5.6 24,1.8 24,12.2 14.5,8.4" />
-      <path d="M8.8 4.3 12 1.3l3.2 3z" fill="currentColor" />
-      <rect className="brand-lamp" x="9.6" y="4.6" width="4.8" height="4.8" rx="1" />
-      <rect x="8.2" y="9.6" width="7.6" height="1.5" rx="0.4" fill="currentColor" />
-      <path d="M9.7 11.6h4.6l1.5 10.9H8.2z" fill="currentColor" />
+    // Cropped to the drawing, which is wider than it is tall.
+    <svg className={className ?? "brand-mark"} viewBox="2 5.6 22 12.8" aria-hidden="true" focusable="false">
+      <polygon className="brand-beam" points="12.6,10.4 23.6,6 23.6,18 12.6,13.6" />
+      <polygon className="brand-lamp" points="12.6,11.7 23.6,11.5 23.6,12.5 12.6,12.3" />
+      <polygon
+        points="7.8,6.6 12.5,9.3 12.5,14.7 7.8,17.4 3.1,14.7 3.1,9.3"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      <polygon className="brand-lamp" points="7.8,9.4 10.4,12 7.8,14.6 5.2,12" />
     </svg>
   );
 }

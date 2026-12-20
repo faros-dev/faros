@@ -434,6 +434,17 @@ message Repository {
   // when the follow-up is recorded, closed when it is done or dropped. Off by
   // default.
   bool follow_up_issues = 14;
+  // Whether the repository's issues and pull requests are copied, to be
+  // filtered on the Issues and Pull requests pages (TrackerService). On by
+  // default for a repository that is reviewed.
+  bool items_tracked = 15;
+  // When the copy was last read. Unset before the first time.
+  google.protobuf.Timestamp items_synced_at = 16;
+  // Why the last read failed. Empty when it worked.
+  string items_sync_error = 17;
+  // How many open issues and pull requests the copy holds.
+  int32 open_issues = 18;
+  int32 open_pull_requests = 19;
 }
 
 message ListRepositoriesRequest {
@@ -451,6 +462,8 @@ message UpdateRepositoryRequest {
   // Cannot be turned on for a repository added by hand.
   optional bool auto_review = 4;
   optional bool follow_up_issues = 5;
+  // Turning it off forgets the copied issues and pull requests.
+  optional bool items_tracked = 6;
 }
 
 message ImportRepositoryRequest {

@@ -127,13 +127,13 @@ class Svg:
         t = self.t
         g = f'<g transform="translate({x} {y}) scale({scale})">'
         if beam_len:
-            g += f'<polygon points="14.5,5.6 {24 + beam_len},-2 {24 + beam_len},16 14.5,8.4" fill="{t["beam"]}" opacity="0.13"/>'
+            g += f'<polygon points="12.6,10.4 {23.6 + beam_len},2 {23.6 + beam_len},22 12.6,13.6" fill="{t["beam"]}" opacity="0.13"/>'
         g += (
-            f'<polygon points="14.5,5.6 24,1.8 24,12.2 14.5,8.4" fill="{t["beam"]}" opacity="0.45"/>'
-            f'<path d="M8.8 4.3 12 1.3l3.2 3z" fill="{t["tower"]}"/>'
-            f'<rect x="9.6" y="4.6" width="4.8" height="4.8" rx="1" fill="{t["beam"]}"/>'
-            f'<rect x="8.2" y="9.6" width="7.6" height="1.5" rx="0.4" fill="{t["tower"]}"/>'
-            f'<path d="M9.7 11.6h4.6l1.5 10.9H8.2z" fill="{t["tower"]}"/>'
+            f'<polygon points="12.6,10.4 23.6,6 23.6,18 12.6,13.6" fill="{t["beam"]}" opacity="0.4"/>'
+            f'<polygon points="12.6,11.7 23.6,11.5 23.6,12.5 12.6,12.3" fill="{t["beam"]}"/>'
+            f'<polygon points="7.8,6.6 12.5,9.3 12.5,14.7 7.8,17.4 3.1,14.7 3.1,9.3" fill="none" '
+            f'stroke="{t["tower"]}" stroke-width="1.6" stroke-linejoin="round"/>'
+            f'<polygon points="7.8,9.4 10.4,12 7.8,14.6 5.2,12" fill="{t["beam"]}"/>'
             "</g>"
         )
         self.add(g)

@@ -3,10 +3,18 @@ import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from "reac
 import { api } from "../api";
 import { errorMessage } from "../api/client";
 import { preferredOrg, rememberOrg, SessionContext, sortOrgs } from "../lib/session";
+import { VIEWS_CHANGED } from "../lib/tracker";
 import { useLoad } from "../lib/useLoad";
 import { Avatar, ErrorBanner, FarosMark, Loading } from "./ui";
 
 const GROUPS = [
+  {
+    label: "Track",
+    sections: [
+      { path: "issues", label: "Issues" },
+      { path: "pulls", label: "Pull requests" },
+    ],
+  },
   {
     label: "Review",
     sections: [
@@ -69,6 +77,17 @@ export function AppShell() {
     RAIL_POLL_MS,
   );
   const registered = (runnersLoad.data ?? []).filter((r) => r.status !== "STATUS_PENDING");
+
+  // Pinned views are listed under their page. A failed load only leaves them out.
+  const viewsLoad = useLoad(`rail-views:${activeSlug}`, async () =>
+    activeSlug ? (await api.listSavedViews(activeSlug)).filter((v) => v.pinned) : [],
+  );
+  const reloadViews = viewsLoad.reload;
+  useEffect(() => {
+    const onChange = () => void reloadViews();
+    window.addEventListener(VIEWS_CHANGED, onChange);
+    return () => window.removeEventListener(VIEWS_CHANGED, onChange);
+  }, [reloadViews]);
   const online = registered.filter((r) => r.status === "STATUS_ONLINE").length;
 
   if (me.loading || orgsLoad.loading) {
@@ -119,6 +138,12 @@ export function AppShell() {
 
   const orgPath = currentOrg?.slug ? `/orgs/${encodeURIComponent(currentOrg.slug)}` : undefined;
 
+  const pages: Record<string, string> = { issues: "SAVED_VIEW_PAGE_ISSUES", pulls: "SAVED_VIEW_PAGE_PULL_REQUESTS" };
+  const pinnedFor = (path: string) => (viewsLoad.data ?? []).filter((v) => pages[path] && v.page === pages[path]);
+  const viewActive = (path: string, query: string) =>
+    location.pathname === `${orgPath}/${path}` && location.search.replace(/^\?/, "") === query;
+  const pinnedActive = (path: string) => pinnedFor(path).some((v) => viewActive(path, v.query ?? ""));
+
   return (
     <SessionContext.Provider value={{ user, orgs, reloadOrgs: orgsLoad.reload }}>
       <div className="shell">
@@ -154,14 +179,31 @@ export function AppShell() {
                 </span>
                 {group.sections.map((s) =>
                   orgPath ? (
-                    <NavLink key={s.path} to={`${orgPath}/${s.path}`}>
-                      {s.label}
-                      {s.path === "runners" && registered.length > 0 && (
-                        <span className="nav-count">
-                          {online} of {registered.length} online
-                        </span>
-                      )}
-                    </NavLink>
+                    <div key={s.path} className="nav-item">
+                      <NavLink
+                        to={`${orgPath}/${s.path}`}
+                        // A pinned view of the page is the active link while it is shown.
+                        className={({ isActive }) =>
+                          isActive && !pinnedActive(s.path) ? "active" : undefined
+                        }
+                      >
+                        {s.label}
+                        {s.path === "runners" && registered.length > 0 && (
+                          <span className="nav-count">
+                            {online} of {registered.length} online
+                          </span>
+                        )}
+                      </NavLink>
+                      {pinnedFor(s.path).map((v) => (
+                        <Link
+                          key={v.id}
+                          to={`${orgPath}/${s.path}?${v.query ?? ""}`}
+                          className={`nav-sub${viewActive(s.path, v.query ?? "") ? " active" : ""}`}
+                        >
+                          {v.name}
+                        </Link>
+                      ))}
+                    </div>
                   ) : (
                     <span key={s.path} className="nav-disabled">
                       {s.label}

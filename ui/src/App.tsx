@@ -20,6 +20,7 @@ import { Runs } from "./pages/Runs";
 import { Settings } from "./pages/Settings";
 import { Setup } from "./pages/Setup";
 import { Skills } from "./pages/Skills";
+import { Issues, PullRequests } from "./pages/Tracker";
 
 /** The Pull requests page became Follow-ups; old links still arrive here. */
 function PullRequestsMoved() {
@@ -59,6 +60,8 @@ export function App() {
           <Route path="/orgs/:org/runners" element={<Runners />} />
           <Route path="/orgs/:org/repositories" element={<Repositories />} />
           <Route path="/orgs/:org/github-apps" element={<GitHubApps />} />
+          <Route path="/orgs/:org/issues" element={<Issues />} />
+          <Route path="/orgs/:org/pulls" element={<PullRequests />} />
           <Route path="/orgs/:org/model-credentials" element={<ModelCredentials />} />
           <Route path="/orgs/:org/members" element={<Members />} />
           <Route path="/orgs/:org/settings" element={<Settings />} />
