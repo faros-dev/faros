@@ -5,6 +5,7 @@ import { errorMessage } from "../api/client";
 import { ConfirmButton, ErrorBanner, Loading, PageHeader } from "../components/ui";
 import { DIGEST_KIND_LABEL } from "../lib/runs";
 import { formatDateTime, timeAgo } from "../lib/time";
+import { normalizeRepositoryLine, normalizeRepositoryLines } from "../lib/github";
 import { useLoad } from "../lib/useLoad";
 import { useOrg } from "../lib/useOrg";
 
@@ -51,7 +52,7 @@ function repositoriesText(repos: DigestRepository[] | undefined): string {
 function parseRepositories(text: string): DigestRepository[] {
   const out: DigestRepository[] = [];
   for (const raw of text.split("\n")) {
-    const line = raw.trim();
+    const line = normalizeRepositoryLine(raw).trim();
     if (!line) continue;
     const colon = line.indexOf(":");
     const name = (colon < 0 ? line : line.slice(0, colon)).trim();
@@ -205,13 +206,14 @@ function DigestForm({
         <textarea
           value={repositories}
           onChange={(e) => setRepositories(e.target.value)}
+          onBlur={() => setRepositories((t) => normalizeRepositoryLines(t))}
           rows={4}
           placeholder={"my-org/my-service: new prs, new issues, unreviewed prs\nupstream/project"}
           spellCheck={false}
           required
         />
         <span className="field-hint">
-          One repository per line, as <code>owner/name</code>. Every repository tells you about what involves you: reviews asked of you,
+          One repository per line, as <code>owner/name</code> or its GitHub link. Every repository tells you about what involves you: reviews asked of you,
           mentions, replies in your threads, your own pull requests. After a colon, add what else to hear about: <code>new prs</code> and{" "}
           <code>new issues</code> for everything anyone opens there, <code>unreviewed prs</code> for pull requests that have had no review
           from anyone for the stale period, and are reminded about until someone reviews them.

@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
+    "test": "node --test \"src/**/*.test.ts\"",
     "gen": "swagger-typescript-api generate --path ../api/openapi/faros.swagger.json --output src/api --name schema.ts --no-client --enum-style union"
   },
   "dependencies": {

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api, type FollowUp, type OwnedPullRequest } from "../api";
 import { errorMessage } from "../api/client";
 import { useTableFilter } from "../components/filter";
+import { PullRequestField, usePullRequestField } from "../components/PullRequestField";
 import { ErrorBanner, Loading, PageHeader } from "../components/ui";
 import { shortSha } from "../lib/runs";
 import { formatDateTime, timeAgo } from "../lib/time";
@@ -38,24 +39,21 @@ function StateBadge({ state }: { state: FollowUp["state"] }) {
  */
 function AddForm({ org, onAdded, onCancel }: { org: string; onAdded: () => Promise<void>; onCancel: () => void }) {
   const repos = useLoad(`follow-up-form-repositories:${org}`, () => api.listRepositories(org));
-  const [repositoryId, setRepositoryId] = useState("");
-  const [number, setNumber] = useState("");
+  const pull = usePullRequestField(repos.data ?? []);
   const [task, setTask] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
-  const list = (repos.data ?? []).filter((r) => r.id).sort((a, b) => (a.fullName ?? "").localeCompare(b.fullName ?? ""));
-  const selected = repositoryId || list[0]?.id || "";
-  const prNumber = Number(number);
-  const valid = selected !== "" && Number.isInteger(prNumber) && prNumber > 0 && task.trim() !== "";
+  const target = pull.target;
+  const valid = target !== undefined && task.trim() !== "";
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!valid) return;
+    if (!valid || !target) return;
     setBusy(true);
     setError(undefined);
     try {
-      await api.createFollowUp(org, selected, prNumber, task.trim());
+      await api.createFollowUp(org, target.repositoryId, target.number, task.trim());
       await onAdded();
     } catch (err) {
       setError(errorMessage(err));
@@ -77,32 +75,7 @@ function AddForm({ org, onAdded, onCancel }: { org: string; onAdded: () => Promi
         <Loading label="Loading repositories" />
       ) : (
         <>
-          <div className="form-row">
-            <label className="field">
-              <span className="field-label">Repository</span>
-              <select value={selected} onChange={(e) => setRepositoryId(e.target.value)}>
-                {list.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.fullName}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field field-narrow">
-              <span className="field-label">Pull request number</span>
-              <input
-                type="number"
-                min={1}
-                step={1}
-                inputMode="numeric"
-                value={number}
-                onChange={(e) => setNumber(e.target.value)}
-                placeholder="42"
-                required
-                autoFocus
-              />
-            </label>
-          </div>
+          <PullRequestField field={pull} autoFocus />
           <label className="field">
             <span className="field-label">What to do once it merges, or now if it is closed</span>
             <textarea

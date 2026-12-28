@@ -12,7 +12,9 @@ import {
 import { errorMessage } from "../api/client";
 import { useTableFilter } from "../components/filter";
 import { ConfirmButton, ErrorBanner, Loading, PageHeader } from "../components/ui";
+import { normalizeRepositoryLines, reviewsOff } from "../lib/github";
 import { useLoad } from "../lib/useLoad";
+import { PullRequestField, usePullRequestField } from "../components/PullRequestField";
 import { useOrg } from "../lib/useOrg";
 
 const BUILT_IN = "built-in instructions";
@@ -161,7 +163,7 @@ function RuleForm({
     const body: RuleBody = {
       name: name.trim(),
       enabled,
-      match: { repositories: toLines(repositories), baseBranches: toLines(baseBranches), paths: toLines(paths) },
+      match: { repositories: toLines(normalizeRepositoryLines(repositories)), baseBranches: toLines(baseBranches), paths: toLines(paths) },
       action: skip
         ? {
             skip: true,
@@ -221,10 +223,11 @@ function RuleForm({
             rows={3}
             value={repositories}
             onChange={(e) => setRepositories(e.target.value)}
+            onBlur={() => setRepositories((t) => normalizeRepositoryLines(t))}
             placeholder={"acme/api\nacme/*"}
             spellCheck={false}
           />
-          <span className="field-hint">One owner/name pattern per line. Empty: all.</span>
+          <span className="field-hint">One owner/name pattern per line; a pasted GitHub link becomes owner/name. Empty: all.</span>
         </label>
         <label className="field">
           <span className="field-label">Base branches</span>
@@ -437,27 +440,23 @@ function PreviewResult({ result }: { result: ReviewPreview }) {
 
 function Preview({ org, orgPath }: { org: string; orgPath: string }) {
   const repos = useLoad(`preview-repositories:${org}`, () => api.listRepositories(org));
-  const [repositoryId, setRepositoryId] = useState("");
-  const [number, setNumber] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [result, setResult] = useState<ReviewPreview>();
 
-  const enabled = (repos.data ?? [])
-    .filter((r) => r.enabled && r.id)
-    .sort((a, b) => (a.fullName ?? "").localeCompare(b.fullName ?? ""));
-  const selected = repositoryId || enabled[0]?.id || "";
-  const prNumber = Number(number);
-  const valid = selected !== "" && Number.isInteger(prNumber) && prNumber > 0;
+  const anyEnabled = (repos.data ?? []).some((r) => r.enabled && r.id);
+  const pull = usePullRequestField(repos.data ?? [], reviewsOff);
+  const target = pull.target;
+  const valid = target !== undefined;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!valid) return;
+    if (!target) return;
     setBusy(true);
     setError(undefined);
     setResult(undefined);
     try {
-      setResult(await api.previewReview(org, selected, prNumber));
+      setResult(await api.previewReview(org, target.repositoryId, target.number));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -473,7 +472,7 @@ function Preview({ org, orgPath }: { org: string; orgPath: string }) {
       {repos.error && <ErrorBanner message={repos.error} onRetry={() => void repos.reload()} />}
       {repos.loading ? (
         <Loading label="Loading repositories" />
-      ) : enabled.length === 0 ? (
+      ) : !anyEnabled ? (
         !repos.error && (
           <p className="muted">
             No repository has reviews turned on. Turn them on under <Link to={`${orgPath}/repositories`}>Repositories</Link>{" "}
@@ -481,33 +480,13 @@ function Preview({ org, orgPath }: { org: string; orgPath: string }) {
           </p>
         )
       ) : (
-        <form className="form-row" onSubmit={submit}>
-          <label className="field">
-            <span className="field-label">Repository</span>
-            <select value={selected} onChange={(e) => setRepositoryId(e.target.value)}>
-              {enabled.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.fullName}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field field-narrow">
-            <span className="field-label">Pull request number</span>
-            <input
-              type="number"
-              min={1}
-              step={1}
-              inputMode="numeric"
-              value={number}
-              onChange={(e) => setNumber(e.target.value)}
-              placeholder="42"
-              required
-            />
-          </label>
-          <button type="submit" className="btn" disabled={busy || !valid}>
-            {busy ? "Checking…" : "Preview"}
-          </button>
+        <form className="form form-stack" onSubmit={submit}>
+          <PullRequestField field={pull} />
+          <div className="form-actions">
+            <button type="submit" className="btn" disabled={busy || !valid}>
+              {busy ? "Checking…" : "Preview"}
+            </button>
+          </div>
         </form>
       )}
       {error && <ErrorBanner message={error} />}
