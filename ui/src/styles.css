@@ -664,6 +664,12 @@ input[type="radio"] {
 .form {
   max-width: 560px;
 }
+/* A form inside a panel that is not itself the panel. */
+.form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 .field {
   display: flex;
   flex-direction: column;

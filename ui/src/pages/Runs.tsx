@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api, type Run } from "../api";
 import { errorMessage } from "../api/client";
 import { useTableFilter } from "../components/filter";
+import { PullRequestField, reviewsOff, usePullRequestField } from "../components/PullRequestField";
 import { ConfirmButton, ErrorBanner, Loading, PageHeader } from "../components/ui";
 import { isActive, isDigest, isFollowUp, kindLabel, RUN_KINDS, RUN_STATUSES, runDuration, RunStatusBadge, shortDetail, shortSha, triggerLabel, useNow } from "../lib/runs";
 import { formatDateTime, timeAgo } from "../lib/time";
@@ -13,30 +14,26 @@ function ReviewForm({ org, orgPath, onCancel }: { org: string; orgPath: string; 
   const navigate = useNavigate();
   const repos = useLoad(`run-form-repositories:${org}`, () => api.listRepositories(org));
   const runners = useLoad(`run-form-runners:${org}`, () => api.listRunnersInfo(org));
-  const [repositoryId, setRepositoryId] = useState("");
   // Runners the review is limited to. None means any runner.
   const [picked, setPicked] = useState<string[]>([]);
-  const [number, setNumber] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
-  const enabled = (repos.data ?? [])
-    .filter((r) => r.enabled && r.id)
-    .sort((a, b) => (a.fullName ?? "").localeCompare(b.fullName ?? ""));
-  const selected = repositoryId || enabled[0]?.id || "";
+  const anyEnabled = (repos.data ?? []).some((r) => r.enabled && r.id);
+  const pull = usePullRequestField(repos.data ?? [], reviewsOff);
+  const target = pull.target;
   const runnerList = (runners.data?.runners ?? []).filter((r) => r.id && r.status !== "STATUS_PENDING");
   // A runner removed while the form was open is not asked for.
   const runnerIds = picked.filter((id) => runnerList.some((r) => r.id === id));
-  const prNumber = Number(number);
-  const valid = selected !== "" && Number.isInteger(prNumber) && prNumber > 0;
+  const valid = target !== undefined;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!valid) return;
+    if (!target) return;
     setBusy(true);
     setError(undefined);
     try {
-      const run = await api.createRun(org, selected, prNumber, runnerIds);
+      const run = await api.createRun(org, target.repositoryId, target.number, runnerIds);
       if (!run.id) throw new Error("The server did not return the new run.");
       navigate(`${orgPath}/runs/${encodeURIComponent(run.id)}`);
     } catch (err) {
@@ -52,7 +49,7 @@ function ReviewForm({ org, orgPath, onCancel }: { org: string; orgPath: string; 
       {repos.error && <ErrorBanner message={repos.error} onRetry={() => void repos.reload()} />}
       {repos.loading ? (
         <Loading label="Loading repositories" />
-      ) : enabled.length === 0 ? (
+      ) : !anyEnabled ? (
         !repos.error && (
           <p className="muted">
             No repository has reviews turned on. Turn them on under <Link to={`${orgPath}/repositories`}>Repositories</Link>{" "}
@@ -60,34 +57,9 @@ function ReviewForm({ org, orgPath, onCancel }: { org: string; orgPath: string; 
           </p>
         )
       ) : (
-        <div className="form-row">
-          <label className="field">
-            <span className="field-label">Repository</span>
-            <select value={selected} onChange={(e) => setRepositoryId(e.target.value)}>
-              {enabled.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.fullName}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field field-narrow">
-            <span className="field-label">Pull request number</span>
-            <input
-              type="number"
-              min={1}
-              step={1}
-              inputMode="numeric"
-              value={number}
-              onChange={(e) => setNumber(e.target.value)}
-              placeholder="42"
-              required
-              autoFocus
-            />
-          </label>
-        </div>
+        <PullRequestField field={pull} autoFocus />
       )}
-      {enabled.length > 0 && runnerList.length > 1 && (
+      {anyEnabled && runnerList.length > 1 && (
         <fieldset className="field">
           <legend className="field-label">Runners</legend>
           <div className="choice-row">
