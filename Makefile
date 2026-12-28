@@ -136,6 +136,11 @@ test:
 test-db:
 	hack/with-postgres.sh go test -race ./...
 
+# The UI's unit tests. Node strips their types, so Node 22.18 or newer runs them.
+.PHONY: test-ui
+test-ui:
+	cd ui && npm test
+
 .PHONY: fmt-check
 fmt-check:
 	@out="$$(gofmt -l cmd pkg api/openapi ui/embed.go)"; \
@@ -150,7 +155,7 @@ lint-chart:
 # What CI runs on every pull request, and what to run before opening one.
 # The UI is built first: the Go binary embeds it.
 .PHONY: verify
-verify: ui fmt-check verify-proto lint-chart
+verify: ui test-ui fmt-check verify-proto lint-chart
 	go vet ./...
 	go build ./...
 	$(MAKE) test-db

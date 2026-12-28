@@ -12,9 +12,9 @@ import {
 import { errorMessage } from "../api/client";
 import { useTableFilter } from "../components/filter";
 import { ConfirmButton, ErrorBanner, Loading, PageHeader } from "../components/ui";
-import { normalizeRepositoryLines } from "../lib/github";
+import { normalizeRepositoryLines, reviewsOff } from "../lib/github";
 import { useLoad } from "../lib/useLoad";
-import { PullRequestField, reviewsOff, usePullRequestField } from "../components/PullRequestField";
+import { PullRequestField, usePullRequestField } from "../components/PullRequestField";
 import { useOrg } from "../lib/useOrg";
 
 const BUILT_IN = "built-in instructions";
