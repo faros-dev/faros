@@ -38,9 +38,32 @@ func TestBackportTargets(t *testing.T) {
 		"> backport to release-0.33\n@review-bot no, leave it":                                            nil,
 		"```\nbackport to release-0.33\n```\n@review-bot what does this do":                               nil,
 		"@review-bot backport to release-0.1 release-0.2 release-0.3 release-0.4 release-0.5 release-0.6": {"release-0.1", "release-0.2", "release-0.3", "release-0.4", "release-0.5"},
+		"@review-bot please don't backport this to release-0.33":                                          nil,
+		"@review-bot do not cherry-pick this to release-0.33, it breaks the API":                          nil,
+		"@review-bot do NOT backport to release-0.33. Backport to release-0.34 instead.":                  {"release-0.34"},
+		"@review-bot this was already backported to release-0.33 by hand":                                 nil,
+		"No need to backport to release-0.33, it never had the bug.":                                      nil,
+		"@review-bot no, backport it to release-0.33 as well":                                             {"release-0.33"},
+		"@review-bot this should be backported to release-0.33 and release-0.34":                          {"release-0.33", "release-0.34"},
+		"@review-bot I merged it without a backport. Cherry-pick to release-0.33 now.":                    {"release-0.33"},
 	} {
 		if got := backportTargets(body); !slices.Equal(got, want) {
 			t.Errorf("backportTargets(%q) = %v, want %v", body, got, want)
+		}
+	}
+	// Whether the comment asks for anything besides the backports.
+	for body, want := range map[string]bool{
+		"@review-bot backport this to release-0.33 and release-0.34 please":                              false,
+		"@review-bot backport to `release-0.33`, thanks!":                                                false,
+		"/lgtm\n@review-bot backport release-0.33\nbackport release-0.34":                                false,
+		"Thank you. @review-bot backport this to release-0.33 once it merges.":                           false,
+		"@review-bot backport this to release-0.33 too, and fix the nil check in foo.go first":           true,
+		"@review-bot backport this to release-0.33 and open an issue for release-0.34":                   true,
+		"@review-bot backport to release-0.33. Also, why does the test on line 40 still pass?":           true,
+		"@review-bot backport to release-0.33.\n\nDon't backport to release-0.32, it never had the bug.": true,
+	} {
+		if got := parseBackportAsk(body); got.More != want || len(got.Targets) == 0 {
+			t.Errorf("parseBackportAsk(%q) = %+v, want More %v", body, got, want)
 		}
 	}
 }
@@ -359,12 +382,28 @@ func TestBackport(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Asked on the merged pull request for a branch that is done already:
-	// started at once.
-	f.gh.comments = "[" + comment(5, "alice", "pull", 11, start.Add(5*time.Minute), "@review-bot backport this to release-0.33 again, with the test this time") + "]"
+	// Asked on the merged pull request for a branch that is done already,
+	// along with something else: the backport starts at once, and a run
+	// on main answers the rest, told the backport is taken care of.
+	f.gh.comments = "[" + comment(5, "alice", "pull", 11, start.Add(5*time.Minute), "@review-bot backport this to release-0.33 again, with the test this time. Also, is the nil check in foo.go still needed?") + "]"
 	f.poll(t, store.RepositoryPoll{Cursor: start.Add(270 * time.Second)})
 	runs = followUpRuns()
-	if len(runs) != before+2 || runs[0].BackportTo != "release-0.33" || runs[0].Status != store.RunQueued || runs[0].ThreadCommentID != 5 {
+	if len(runs) != before+3 {
+		t.Fatalf("a backport asked along with a question queued %d run(s), want 2", len(runs)-before)
+	}
+	var onMain *store.Run
+	for _, r := range runs {
+		if r.ThreadCommentID == 5 && r.BackportTo == "" {
+			onMain = r
+		}
+	}
+	if onMain == nil || onMain.HeadSHA != "main-head" || !strings.Contains(onMain.Prompt, "also asks for a backport to release-0.33. That is taken care of separately") {
+		t.Errorf("the rest of a comment that asks for a backport: %+v", onMain)
+	} else if _, err := s.store.CancelRun(ctx, f.org.ID, onMain.ID); err != nil {
+		t.Fatal(err)
+	}
+	runs = slices.DeleteFunc(runs, func(r *store.Run) bool { return r == onMain })
+	if runs[0].BackportTo != "release-0.33" || runs[0].Status != store.RunQueued || runs[0].ThreadCommentID != 5 {
 		t.Fatalf("a backport asked on a merged pull request: %+v", runs[0])
 	}
 	if fu, _ := s.store.FollowUpByRun(ctx, runs[0].ID); fu == nil || fu.State != store.FollowUpWorking || !strings.Contains(fu.Task, "with the test this time") {

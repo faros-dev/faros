@@ -477,12 +477,18 @@ func TestCherryPickIn(t *testing.T) {
 	}
 	check("squash merge without the pull request's head", p, mainBefore, squash)
 
-	// A rebase merge: the last commit alone would miss the first.
+	// A rebase merge: the last commit alone would miss the first. The
+	// rebased commits differ from the pull request's, as GitHub's do;
+	// without -x they would be the same commits when made in the same
+	// second, and the pull request's head would be found on the branch.
 	reset()
 	git("checkout", "--quiet", mainBefore)
 	git("checkout", "--quiet", "-b", "rebased")
-	git("cherry-pick", "--quiet", mainBefore+".."+prHead)
+	git("cherry-pick", "--quiet", "-x", mainBefore+".."+prHead)
 	rebased := git("rev-parse", "HEAD")
+	if rebased == prHead {
+		t.Fatal("the rebase did not make new commits")
+	}
 	reset()
 	if p, err = cherryPickIn(ctx, repo, rebased, prHead); err != nil {
 		t.Fatal(err)

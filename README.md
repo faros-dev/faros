@@ -545,7 +545,11 @@ be backported as it is, it says so instead of opening one.
 A branch that does not exist, or the branch the pull request itself targets,
 is answered with that, and nothing is queued for it. A question about a
 backport ("why did the backport to release-0.33 conflict?") is answered as a
-question. A backport can also be added on the Follow-ups page with **Add**,
+question, and a sentence that says not to ("don't backport this to
+release-0.33"), or that it was done already, asks for nothing. When the
+comment asks for something else as well ("backport to release-0.33, and fix
+the nil check in foo.go first"), the reviewer answers that part as any
+comment, knowing the backport is taken care of. A backport can also be added on the Follow-ups page with **Add**,
 with the same words; one that names several branches adds one per branch.
 Runners need this release or later to backport; an older runner's attempt is
 refused rather than opened.

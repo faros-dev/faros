@@ -37,9 +37,19 @@ import (
 // maxBackportTargets bounds how many branches one comment can ask for.
 const maxBackportTargets = 5
 
-// backportRE finds the verb that asks for a backport. What follows it on
-// the line is read by backportTargets.
-var backportRE = regexp.MustCompile(`(?i)\b(?:back-?port(?:ed|ing|s)?|cherry[- ]?pick(?:ed|ing|s)?)\b([^\n]*)`)
+// backportRE finds the verb that asks for a backport. The words before it
+// in its sentence and the words after it are read by parseBackportAsk.
+var backportRE = regexp.MustCompile(`(?i)\b(?:back-?port(?:ed|ing|s)?|cherry[- ]?pick(?:ed|ing|s)?)\b`)
+
+// sentenceEndRE is where a sentence ends after the verb: punctuation
+// followed by space or the end, so that the dot in "release-0.33" is not
+// one, and the dot after it is.
+var sentenceEndRE = regexp.MustCompile(`[.!?;](?:\s|$)`)
+
+// backportNegationRE finds, in the words before the verb, what makes the
+// sentence not a request: "don't backport this to release-0.33", "no need
+// to cherry-pick it", "this was already backported to release-0.33".
+var backportNegationRE = regexp.MustCompile(`(?i)n't\b|\b(?:not|no need|never|without|instead of|rather than|skip|avoid|already|was|were|been)\b`)
 
 // branchNameRE is what a branch name looks like.
 var branchNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
@@ -52,11 +62,24 @@ var plainBranches = map[string]bool{"main": true, "master": true, "develop": tru
 // branches, or between branches, without saying anything.
 var backportFillers = map[string]bool{
 	"this": true, "it": true, "that": true, "them": true, "these": true, "the": true, "pr": true, "change": true, "changes": true,
-	"fix": true, "commit": true, "commits": true, "patch": true, "please": true, "also": true, "too": true, "pull": true, "request": true,
+	"fix": true, "commit": true, "commits": true, "patch": true, "please": true, "pls": true, "plz": true, "also": true, "too": true, "pull": true, "request": true,
 	"to": true, "onto": true, "into": true, "on": true, "for": true, "against": true, "branch": true, "branches": true,
 	"and": true, "&": true, "+": true, "as": true, "well": true, "a": true, "an": true, "of": true, "one": true, "merged": true,
 	"merges": true, "once": true, "after": true, "when": true, "is": true, "lands": true, "in": true, "now": true,
 }
+
+// backportPleasantries are the words around a request that ask for nothing
+// more: a comment of "@reviewer backport to release-0.33, thanks!" asks for
+// the backport alone.
+var backportPleasantries = map[string]bool{"thanks": true, "thank": true, "you": true, "thx": true, "ty": true, "cheers": true, "hi": true, "hey": true, "hello": true}
+
+// backportSentenceEnd is where the words before the verb start: the
+// sentence, or the clause, the verb is in.
+const backportSentenceEnd = ".!?;,:"
+
+// backportWordSeparator says where one word ends and the next starts in the
+// words after the verb.
+func backportWordSeparator(r rune) bool { return r == ' ' || r == '\t' || r == ',' || r == ';' }
 
 // withoutQuotesKeepingCode is a comment in its own words, with code kept:
 // a branch name is often written in a code span. Quoted lines and fenced
@@ -79,43 +102,109 @@ func branchLike(word string) bool {
 	return strings.ContainsAny(word, "0123456789./-_")
 }
 
+// A backportAsk is what a comment asks about backports.
+type backportAsk struct {
+	// Targets are the branches the comment asks to backport the pull
+	// request to, in the order they are named and without repeats.
+	Targets []string
+	// More says the comment asks for something else as well ("backport
+	// this to release-0.33, and fix the nil check in foo.go first"): what
+	// is left when the backport requests, mentions and pleasantries are
+	// taken out. The harness answers that part.
+	More bool
+}
+
 // backportTargets returns the branches a comment asks to backport the pull
-// request to, in the order they are named and without repeats. Nothing is
-// returned for a comment that only talks about backports: the words after
-// "backport" or "cherry-pick" on the same line have to name a branch, after
-// at most the usual filler ("this", "to", "the branch"), and a sentence
-// that is a question asks for nothing.
+// request to; see parseBackportAsk.
 func backportTargets(body string) []string {
-	var out []string
+	return parseBackportAsk(body).Targets
+}
+
+// parseBackportAsk reads a comment for backport requests. Nothing is a
+// request in a comment that only talks about backports: the words after
+// "backport" or "cherry-pick" on the same line have to name a branch, after
+// at most the usual filler ("this", "to", "the branch"); a sentence that is
+// a question asks for nothing, and so does one that says not to, or that it
+// was done ("don't backport this to release-0.33", "already backported to
+// release-0.33").
+func parseBackportAsk(body string) backportAsk {
+	var ask backportAsk
+	text := withoutQuotesKeepingCode(body)
 	seen := map[string]bool{}
-	for _, m := range backportRE.FindAllStringSubmatch(withoutQuotesKeepingCode(body), -1) {
-		rest := m[1]
-		if strings.Contains(rest, "?") {
+	var rest strings.Builder
+	last := 0
+	for _, m := range backportRE.FindAllStringIndex(text, -1) {
+		sentence := strings.LastIndexByte(text[:m[0]], '\n') + 1
+		if i := strings.LastIndexAny(text[sentence:m[0]], backportSentenceEnd); i >= 0 {
+			sentence += i + 1
+		}
+		// The words after the verb, to the end of the sentence or line.
+		after := text[m[1]:]
+		if i := strings.IndexByte(after, '\n'); i >= 0 {
+			after = after[:i]
+		}
+		if e := sentenceEndRE.FindStringIndex(after); e != nil {
+			after = after[:e[0]+1]
+		}
+		if backportNegationRE.MatchString(text[sentence:m[0]]) || strings.Contains(after, "?") {
 			continue
 		}
-		for _, word := range strings.FieldsFunc(rest, func(r rune) bool { return r == ' ' || r == '\t' || r == ',' || r == ';' }) {
-			word = strings.Trim(word, `"'()[]{}<>*.:!`)
-			if word == "" || word == "#" {
+		branches, consumed := backportBranches(after)
+		if len(branches) == 0 {
+			continue
+		}
+		for _, b := range branches {
+			if !seen[b] && len(ask.Targets) < maxBackportTargets {
+				seen[b] = true
+				ask.Targets = append(ask.Targets, b)
+			}
+		}
+		if sentence > last {
+			rest.WriteString(text[last:sentence])
+		}
+		last = m[1] + consumed
+	}
+	rest.WriteString(text[last:])
+	if len(ask.Targets) > 0 {
+		for _, word := range strings.Fields(rest.String()) {
+			word = strings.Trim(word, `"'()[]{}<>*.:!,;-`)
+			if word == "" || strings.HasPrefix(word, "@") || strings.HasPrefix(word, "/") ||
+				backportFillers[strings.ToLower(word)] || backportPleasantries[strings.ToLower(word)] {
 				continue
 			}
-			switch {
-			case branchLike(word):
-				if !seen[word] && len(out) < maxBackportTargets {
-					seen[word] = true
-					out = append(out, word)
-				}
-				continue
-			case backportFillers[strings.ToLower(word)]:
-				continue
-			case strings.HasPrefix(word, "#") || strings.HasPrefix(word, "@"):
-				// A pull request number, or a mention.
-				continue
-			}
-			// Anything else ends the list, before or after a branch.
+			ask.More = true
 			break
 		}
 	}
-	return out
+	return ask
+}
+
+// backportBranches reads the branches named in the words after the verb:
+// the words up to the first that is neither a branch name nor filler, which
+// starts whatever else the comment asks for. It returns the branches, with
+// repeats, and where that word starts, or len(after) when there is none.
+func backportBranches(after string) (branches []string, end int) {
+	for i := 0; i < len(after); {
+		j := strings.IndexFunc(after[i:], backportWordSeparator)
+		if j < 0 {
+			j = len(after)
+		} else {
+			j += i
+		}
+		word := strings.Trim(after[i:j], `"'()[]{}<>*.:!`)
+		switch lower := strings.ToLower(word); {
+		case word == "" || word == "#":
+		case branchLike(word):
+			branches = append(branches, word)
+		case backportFillers[lower], backportPleasantries[lower]:
+		case strings.HasPrefix(word, "#"), strings.HasPrefix(word, "@"):
+			// A pull request number, or a mention.
+		default:
+			return branches, i
+		}
+		i = j + 1
+	}
+	return branches, len(after)
 }
 
 // askBackports records a backport of pr to each of targets, asked for by
