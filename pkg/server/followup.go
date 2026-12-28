@@ -436,6 +436,18 @@ func (s *Server) queueSaid(ctx context.Context, t *store.RepositoryTarget, in sa
 		n.ThreadCommentID, n.Conversation = c.ID, true
 		parts.Messages = []threadMessage{{Author: author, Body: boundMessage(c.Body)}}
 	}
+	if targets := backportTargets(c.Body); len(targets) > 0 {
+		// A backport is a follow-up of its own kind, one per branch, and
+		// the harness is not asked now: which branches are meant is read
+		// from the words, and the run checks the branch out; see
+		// backport.go.
+		detail, err := s.askBackports(ctx, t, api, pr, targets, author, c.Body, n.ThreadCommentID, n.Conversation)
+		if err != nil {
+			return failed(err)
+		}
+		seen()
+		return true, store.DeliveryProcessed, label + ": " + detail, nil
+	}
 	if !reviewersThread {
 		if review != nil {
 			if parts.Findings, err = s.store.ListFindings(ctx, review.ID); err != nil {
@@ -997,6 +1009,13 @@ func (s *Server) finishFollowUp(ctx context.Context, t *store.RepositoryTarget, 
 	}
 	if still, _ := s.store.RunStillRunning(ctx, run.ID); !still {
 		s.log.Info("run stopped before its reply was posted", "run", run.ID)
+		return
+	}
+	if run.BackportTo != "" && result.GetPickedSha() != run.BaseSHA {
+		// The runner did not cherry-pick the pull request's change in, so
+		// the harness worked on the bare branch and whatever it sent back
+		// is not the backport.
+		fail("the runner did not bring in the pull request's change; it is probably too old to backport, so upgrade it", nil)
 		return
 	}
 	// doing is the follow-up this run does now that a pull request is

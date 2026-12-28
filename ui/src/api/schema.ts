@@ -1101,6 +1101,11 @@ export interface V1FollowUp {
   issueUrl?: string;
   /** Why there is no issue, when one was wanted and could not be opened. */
   issueNote?: string;
+  /**
+   * The branch a backport brings the pull request's change to, once it is
+   * merged; empty for any other follow-up.
+   */
+  backportTo?: string;
 }
 
 export interface V1GitHubApp {
@@ -1883,6 +1888,11 @@ export interface V1Run {
    * carries the same message as plain text.
    */
   digestMessage?: V1DigestMessage;
+  /**
+   * The branch a backport run brings the pull request's change to; empty
+   * for any other run.
+   */
+  backportTo?: string;
 }
 
 export interface V1RunDigestResponse {

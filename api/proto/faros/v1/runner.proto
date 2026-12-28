@@ -86,6 +86,18 @@ message JobAssignment {
   // head_sha is then the head of the base branch and this is the pull
   // request's head. Implies may_change.
   string squash_sha = 18;
+  // A backport. pick_sha is the commit a pull request went in as, whose
+  // change is cherry-picked into the checkout before the harness runs,
+  // without a commit: its changes are left in the files, and where they
+  // conflict with head_sha the files carry git's conflict markers. head_sha
+  // is then the head of the branch the backport goes to. For a merge
+  // commit the change is what it merged; otherwise it is the pull
+  // request's own commits, read up to pick_head_sha, its last commit, when
+  // that is set and reachable (a squash of several commits is the same
+  // change as the commits; a rebase merge's last commit is not). Implies
+  // may_change. Not set together with squash_sha.
+  string pick_sha = 19;
+  string pick_head_sha = 20;
 }
 
 enum JobKind {
@@ -164,6 +176,10 @@ message RunResult {
   // runner that does not know squash_sha leaves it empty, and the server
   // then pushes nothing: the change would lack the pull request's own.
   string squashed_sha = 9;
+  // The job's pick_sha, once the runner cherry-picked its change into the
+  // checkout. A runner that does not know pick_sha leaves it empty, and the
+  // server then opens nothing: the change would not be the pull request's.
+  string picked_sha = 10;
 }
 
 // What a digest's harness chose to say, one line per event it kept.

@@ -107,18 +107,26 @@ type Run struct {
 	BaseSHA       string
 	HeadRef       string
 	BaseRef       string
-	Trigger       string
-	Status        string
-	StatusDetail  string
-	Harness       string
-	Prompt        string
-	RunnerID      *string
-	RunnerName    string
-	Attempts      int32
-	Summary       string
-	ReviewURL     string
-	CheckRunID    string
-	FindingCount  int32
+	// BackportTo is the branch a backport brings a merged pull request's
+	// change to; empty for any other run. HeadSHA is then the head of that
+	// branch, BaseSHA the commit the pull request went in as, which the
+	// runner cherry-picks into the checkout, and PRHeadSHA the pull
+	// request's own last commit, from which the runner reads the change
+	// when the merge was a squash or a rebase.
+	BackportTo   string
+	PRHeadSHA    string
+	Trigger      string
+	Status       string
+	StatusDetail string
+	Harness      string
+	Prompt       string
+	RunnerID     *string
+	RunnerName   string
+	Attempts     int32
+	Summary      string
+	ReviewURL    string
+	CheckRunID   string
+	FindingCount int32
 	// Configuration snapshot taken when the run was queued.
 	RuleName      string
 	PromptName    string
@@ -154,7 +162,7 @@ const runCols = `u.id, u.org_id, coalesce(u.repository_id::text, ''), coalesce(p
 	u.created_at, u.started_at, u.finished_at, u.kind, u.thread_comment_id, u.reply_comment_id,
 	u.conversation, u.owned_pr_id, u.asked_by, u.picked_runner_ids::text[], u.picked_runner_names,
 	u.model_credential_source, u.digest_id, coalesce(d.name, ''), u.digest_events, u.digest_cursor, u.digest_memory,
-	u.digest_message, u.follow_up_id`
+	u.digest_message, u.follow_up_id, u.backport_to, u.pr_head_sha`
 
 const runFrom = ` FROM runs u LEFT JOIN repositories p ON p.id=u.repository_id LEFT JOIN digests d ON d.id=u.digest_id `
 
@@ -168,7 +176,7 @@ func scanRun(row pgx.Row) (*Run, error) {
 		&r.StartedAt, &r.FinishedAt, &r.Kind, &r.ThreadCommentID, &r.ReplyCommentID,
 		&r.Conversation, &r.OwnedPRID, &r.AskedBy, &r.PickedRunnerIDs, &r.PickedRunnerNames,
 		&r.ModelCredentialSource, &r.DigestID, &r.DigestName, &r.DigestEvents, &r.DigestCursor, &r.DigestMemory,
-		&r.DigestMessage, &r.FollowUpID); err != nil {
+		&r.DigestMessage, &r.FollowUpID, &r.BackportTo, &r.PRHeadSHA); err != nil {
 		return nil, mapErr(err)
 	}
 	return &r, nil
@@ -209,9 +217,12 @@ type NewRun struct {
 	BaseSHA      string
 	HeadRef      string
 	BaseRef      string
-	Trigger      string
-	Harness      string
-	Prompt       string
+	// BackportTo and PRHeadSHA mark a backport; see Run.
+	BackportTo string
+	PRHeadSHA  string
+	Trigger    string
+	Harness    string
+	Prompt     string
 	// Configuration snapshot; see Run.
 	RuleName      string
 	PromptName    string
@@ -301,15 +312,16 @@ func (s *Store) QueueRun(ctx context.Context, n NewRun) (run *Run, created bool,
 				trigger, harness, prompt, status_detail, rule_name, prompt_name, prompt_version, skill_names,
 				runner_labels, skills, model_credential_id, model_credential_name, kind, thread_comment_id,
 				reply_comment_id, conversation, owned_pr_id, asked_by, picked_runner_ids, picked_runner_names,
-				model_credential_source, digest_id, digest_events, digest_cursor, digest_memory, follow_up_id)
+				model_credential_source, digest_id, digest_events, digest_cursor, digest_memory, follow_up_id,
+				backport_to, pr_head_sha)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'waiting for a runner',$13,$14,$15,$16,$17,$18,$19,$20,
-				$21,$22,$23,$24,$25,$26,$27::uuid[],$28,$29,$30,$31,$32,$33,$34) RETURNING id`,
+				$21,$22,$23,$24,$25,$26,$27::uuid[],$28,$29,$30,$31,$32,$33,$34,$35,$36) RETURNING id`,
 			n.OrgID, nullableID(n.RepositoryID), n.PRNumber, n.PRTitle, n.PRURL, n.HeadSHA, n.BaseSHA, n.HeadRef, n.BaseRef,
 			n.Trigger, n.Harness, n.Prompt, n.RuleName, n.PromptName, n.PromptVersion, skillNames(n.Skills),
 			nonNil(n.RunnerLabels), nonNilSkills(n.Skills), n.ModelCredentialID, n.ModelCredentialName,
 			n.Kind, n.ThreadCommentID, n.ReplyCommentID, n.Conversation, n.OwnedPRID, n.AskedBy,
 			nonNil(n.PickedRunnerIDs), nonNil(n.PickedRunnerNames), n.ModelCredentialSource, n.DigestID,
-			n.DigestEvents, n.DigestCursor, n.DigestMemory, n.FollowUpID).Scan(&id); err != nil {
+			n.DigestEvents, n.DigestCursor, n.DigestMemory, n.FollowUpID, n.BackportTo, n.PRHeadSHA).Scan(&id); err != nil {
 			return mapErr(err)
 		}
 		created = true

@@ -231,6 +231,8 @@ func (s *service) execute(parent context.Context, job *farosv1.JobAssignment, st
 		res.AfterMerge = scrub(review.AfterMerge)
 		// review squashed it in or failed.
 		res.SquashedSha = job.GetSquashSha()
+		// Likewise: review cherry-picked it in or failed.
+		res.PickedSha = job.GetPickSha()
 		if review.Items != nil {
 			res.Digest = &farosv1.DigestAnswer{Note: scrub(review.Note)}
 			for _, l := range review.Items {
@@ -316,6 +318,17 @@ func (s *service) review(ctx context.Context, job *farosv1.JobAssignment, emit f
 		prompt += squashNote(sq, conflicts)
 		if len(conflicts) > 0 {
 			emit("phase", fmt.Sprintf("%d file(s) conflict", len(conflicts)))
+		}
+	}
+	if pk := job.GetPickSha(); pk != "" {
+		emit("phase", "Cherry-picking "+short(pk)+" onto "+short(job.GetHeadSha()))
+		picked, err := cherryPickIn(ctx, repo, pk, job.GetPickHeadSha())
+		if err != nil {
+			return nil, err
+		}
+		prompt += pickNote(picked)
+		if len(picked.Conflicts) > 0 {
+			emit("phase", fmt.Sprintf("%d file(s) conflict", len(picked.Conflicts)))
 		}
 	}
 	var readDirs []string
@@ -574,6 +587,20 @@ func validateJob(job *farosv1.JobAssignment, allowLocal bool) error {
 			return errors.New("only a job that may change the code squashes a commit in")
 		}
 	}
+	if pk := job.GetPickSha(); pk != "" {
+		switch {
+		case !shaRE.MatchString(pk):
+			return errors.New("the commit to cherry-pick must be a full commit SHA")
+		case job.GetPickHeadSha() != "" && !shaRE.MatchString(job.GetPickHeadSha()):
+			return errors.New("the pull request's head to cherry-pick up to must be a full commit SHA")
+		case job.GetKind() != farosv1.JobKind_JOB_KIND_FOLLOW_UP || !job.GetMayChange():
+			return errors.New("only a job that may change the code cherry-picks a commit")
+		case job.GetSquashSha() != "":
+			return errors.New("a job squashes a commit in or cherry-picks one, not both")
+		}
+	} else if job.GetPickHeadSha() != "" {
+		return errors.New("the pull request's head to cherry-pick up to needs a commit to cherry-pick")
+	}
 	if ref := job.GetHeadRef(); ref != "" && !refRE.MatchString(ref) {
 		return errors.New("head ref is not a valid ref name")
 	}
@@ -638,6 +665,14 @@ func checkout(ctx context.Context, repo string, job *farosv1.JobAssignment) erro
 	if err != nil {
 		return err
 	}
+	if head := job.GetPickHeadSha(); head != "" && ctx.Err() == nil {
+		// A backport reads the change from the pull request's own commits
+		// when it can. The provider keeps them after the branch is gone,
+		// but a server that refuses fetching by SHA has no ref for them:
+		// then the change is read from the commit the pull request went
+		// in as, which is fetched already. So this may fail.
+		_ = git(true, "-C", repo, "fetch", "--quiet", "--no-tags", "origin", head)
+	}
 	if err := git(false, "-C", repo, "cat-file", "-e", job.GetBaseSha()+"^{commit}"); err != nil {
 		return errors.New("the base commit is not available from the remote")
 	}
@@ -677,6 +712,118 @@ func squashIn(ctx context.Context, repo, sha string) ([]string, error) {
 		return nil, err
 	}
 	return conflicts, nil
+}
+
+// picked is what cherryPickIn applied: the change between Base and Tip, and
+// the files where it conflicts with the checkout.
+type picked struct {
+	// Sha is the commit the pull request went in as.
+	Sha string
+	// Base and Tip bound the change: Base^..Tip is what was applied. For a
+	// merge commit they are its first parent and the commit itself; for a
+	// squash or a rebase merge, where the pull request's own commits were
+	// at hand, the commit they grew from and the pull request's head.
+	Base, Tip string
+	Conflicts []string
+}
+
+// cherryPickIn applies the change of a pull request that went in as sha to
+// the files of the checkout, the way "git cherry-pick --no-commit" does,
+// and commits nothing: HEAD stays where it is, so what the harness leaves
+// differs from HEAD by the whole backport. Where the change conflicts the
+// file carries git's conflict markers; those files are returned.
+//
+// Which change that is depends on how the pull request was merged. A merge
+// commit brought the whole pull request: the change is what it merged, as
+// against its first parent. A squash or a rebase merge is a commit of its
+// own, with one parent, and for a rebase only the last of the pull
+// request's commits: then the change is the pull request's own commits,
+// from where they grew out of the base branch up to prHead, when prHead
+// was fetched. Without it the one commit is cherry-picked, which is the
+// whole change for a squash and the last commit for a rebase.
+//
+// Either way the change is applied as one: a commit is made, aside from
+// any branch, with the tip's tree and the base as its parent, and that is
+// cherry-picked, so that one three-way merge resolves it and the conflicts
+// of several commits do not have to be taken one by one.
+func cherryPickIn(ctx context.Context, repo, sha, prHead string) (*picked, error) {
+	out, err := hardenedGit(ctx, repo, "rev-list", "--parents", "-n1", sha)
+	if err != nil {
+		return nil, err
+	}
+	fields := strings.Fields(string(out))
+	if len(fields) < 2 {
+		return nil, fmt.Errorf("commit %s has no parent to take its change against", short(sha))
+	}
+	parents := fields[1:]
+	p := &picked{Sha: sha, Base: parents[0], Tip: sha}
+	if len(parents) == 1 && prHead != "" && prHead != sha {
+		if _, err := hardenedGit(ctx, repo, "cat-file", "-e", prHead+"^{commit}"); err == nil {
+			base, err := hardenedGit(ctx, repo, "merge-base", sha, prHead)
+			if mb := strings.TrimSpace(string(base)); err == nil && mb != "" && mb != prHead {
+				p.Base, p.Tip = mb, prHead
+			}
+		}
+	}
+	// git wants an identity for a commit, even one on no branch.
+	ident := []string{"-c", "user.name=faros", "-c", "user.email=faros@invalid"}
+	commit, err := hardenedGit(ctx, repo, append(ident, "commit-tree", p.Tip+"^{tree}", "-p", p.Base, "-m", "the pull request's change")...)
+	if err != nil {
+		return nil, err
+	}
+	change := strings.TrimSpace(string(commit))
+	_, pickErr := hardenedGit(ctx, repo, append(ident, "cherry-pick", "--no-commit", "--allow-empty", change)...)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	out, err = hardenedGit(ctx, repo, "diff", "--name-only", "--diff-filter=U", "-z")
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range strings.Split(string(out), "\x00") {
+		if f != "" {
+			p.Conflicts = append(p.Conflicts, f)
+		}
+	}
+	if pickErr != nil && len(p.Conflicts) == 0 {
+		return nil, fmt.Errorf("could not cherry-pick %s onto the checkout: %w", short(sha), pickErr)
+	}
+	if len(p.Conflicts) > 0 {
+		// A conflict leaves the cherry-pick in progress. The files keep
+		// their markers; only git's record of the operation goes.
+		if _, err := hardenedGit(ctx, repo, "cherry-pick", "--quit"); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := hardenedGit(ctx, repo, "reset", "--quiet"); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// pickNote tells the harness what cherryPickIn did.
+func pickNote(p *picked) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n\n## The cherry-picked change\n\nBefore you started, the pull request's change was applied to the files of the checkout without a commit, as \"git cherry-pick --no-commit\" does. \"git status\" and \"git diff\" show it. ")
+	if p.Tip == p.Sha {
+		fmt.Fprintf(&b, "It is the change of commit %s against its first parent, %s: \"git diff %s %s\" shows it as it was.", p.Sha, p.Base, p.Base, p.Sha)
+	} else {
+		fmt.Fprintf(&b, "It is the pull request's own commits, %s..%s: \"git log --oneline %s..%s\" lists them and \"git diff %s %s\" shows the change as it was. (The pull request went in as %s, which is only its last commit, or all of them squashed.)",
+			p.Base, p.Tip, p.Base, p.Tip, p.Base, p.Tip, p.Sha)
+	}
+	if len(p.Conflicts) == 0 {
+		b.WriteString(" It applied without a conflict.\n")
+		return b.String()
+	}
+	b.WriteString(" These files conflict and carry git's conflict markers (<<<<<<<, =======, >>>>>>>), which must all be resolved:\n\n")
+	for i, f := range p.Conflicts {
+		if i == 50 {
+			fmt.Fprintf(&b, "- and %d more; search the checkout for <<<<<<<\n", len(p.Conflicts)-i)
+			break
+		}
+		fmt.Fprintf(&b, "- %s\n", f)
+	}
+	return b.String()
 }
 
 // squashNote tells the harness what squashIn did.

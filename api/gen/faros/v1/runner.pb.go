@@ -417,7 +417,19 @@ type JobAssignment struct {
 	// the reviewer brings its own pull request up to date with its base:
 	// head_sha is then the head of the base branch and this is the pull
 	// request's head. Implies may_change.
-	SquashSha     string `protobuf:"bytes,18,opt,name=squash_sha,json=squashSha,proto3" json:"squash_sha,omitempty"`
+	SquashSha string `protobuf:"bytes,18,opt,name=squash_sha,json=squashSha,proto3" json:"squash_sha,omitempty"`
+	// A backport. pick_sha is the commit a pull request went in as, whose
+	// change is cherry-picked into the checkout before the harness runs,
+	// without a commit: its changes are left in the files, and where they
+	// conflict with head_sha the files carry git's conflict markers. head_sha
+	// is then the head of the branch the backport goes to. For a merge
+	// commit the change is what it merged; otherwise it is the pull
+	// request's own commits, read up to pick_head_sha, its last commit, when
+	// that is set and reachable (a squash of several commits is the same
+	// change as the commits; a rebase merge's last commit is not). Implies
+	// may_change. Not set together with squash_sha.
+	PickSha       string `protobuf:"bytes,19,opt,name=pick_sha,json=pickSha,proto3" json:"pick_sha,omitempty"`
+	PickHeadSha   string `protobuf:"bytes,20,opt,name=pick_head_sha,json=pickHeadSha,proto3" json:"pick_head_sha,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -560,6 +572,20 @@ func (x *JobAssignment) GetMayChange() bool {
 func (x *JobAssignment) GetSquashSha() string {
 	if x != nil {
 		return x.SquashSha
+	}
+	return ""
+}
+
+func (x *JobAssignment) GetPickSha() string {
+	if x != nil {
+		return x.PickSha
+	}
+	return ""
+}
+
+func (x *JobAssignment) GetPickHeadSha() string {
+	if x != nil {
+		return x.PickHeadSha
 	}
 	return ""
 }
@@ -924,7 +950,11 @@ type RunResult struct {
 	// The job's squash_sha, once the runner squashed it into the checkout. A
 	// runner that does not know squash_sha leaves it empty, and the server
 	// then pushes nothing: the change would lack the pull request's own.
-	SquashedSha   string `protobuf:"bytes,9,opt,name=squashed_sha,json=squashedSha,proto3" json:"squashed_sha,omitempty"`
+	SquashedSha string `protobuf:"bytes,9,opt,name=squashed_sha,json=squashedSha,proto3" json:"squashed_sha,omitempty"`
+	// The job's pick_sha, once the runner cherry-picked its change into the
+	// checkout. A runner that does not know pick_sha leaves it empty, and the
+	// server then opens nothing: the change would not be the pull request's.
+	PickedSha     string `protobuf:"bytes,10,opt,name=picked_sha,json=pickedSha,proto3" json:"picked_sha,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1018,6 +1048,13 @@ func (x *RunResult) GetAfterMerge() string {
 func (x *RunResult) GetSquashedSha() string {
 	if x != nil {
 		return x.SquashedSha
+	}
+	return ""
+}
+
+func (x *RunResult) GetPickedSha() string {
+	if x != nil {
+		return x.PickedSha
 	}
 	return ""
 }
@@ -1515,7 +1552,7 @@ const file_faros_v1_runner_proto_rawDesc = "" +
 	"\x02os\x18\x04 \x01(\tR\x02os\x12\x12\n" +
 	"\x04arch\x18\x05 \x01(\tR\x04arch\x12\x1f\n" +
 	"\vactive_runs\x18\x06 \x01(\x05R\n" +
-	"activeRuns\"\x91\x04\n" +
+	"activeRuns\"\xd0\x04\n" +
 	"\rJobAssignment\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1b\n" +
 	"\tclone_url\x18\x02 \x01(\tR\bcloneUrl\x12\x19\n" +
@@ -1535,7 +1572,9 @@ const file_faros_v1_runner_proto_rawDesc = "" +
 	"\n" +
 	"may_change\x18\x11 \x01(\bR\tmayChange\x12\x1d\n" +
 	"\n" +
-	"squash_sha\x18\x12 \x01(\tR\tsquashShaJ\x04\b\t\x10\n" +
+	"squash_sha\x18\x12 \x01(\tR\tsquashSha\x12\x19\n" +
+	"\bpick_sha\x18\x13 \x01(\tR\apickSha\x12\"\n" +
+	"\rpick_head_sha\x18\x14 \x01(\tR\vpickHeadShaJ\x04\b\t\x10\n" +
 	"J\x04\b\x0e\x10\x0f\"\x8b\x01\n" +
 	"\vModelAccess\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x19\n" +
@@ -1559,7 +1598,7 @@ const file_faros_v1_runner_proto_rawDesc = "" +
 	"\x03msg\"2\n" +
 	"\bRunEvent\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text\"\xb5\x02\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"\xd4\x02\n" +
 	"\tRunResult\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x12-\n" +
@@ -1570,7 +1609,10 @@ const file_faros_v1_runner_proto_rawDesc = "" +
 	"\x06digest\x18\a \x01(\v2\x16.faros.v1.DigestAnswerR\x06digest\x12\x1f\n" +
 	"\vafter_merge\x18\b \x01(\tR\n" +
 	"afterMerge\x12!\n" +
-	"\fsquashed_sha\x18\t \x01(\tR\vsquashedSha\"N\n" +
+	"\fsquashed_sha\x18\t \x01(\tR\vsquashedSha\x12\x1d\n" +
+	"\n" +
+	"picked_sha\x18\n" +
+	" \x01(\tR\tpickedSha\"N\n" +
 	"\fDigestAnswer\x12*\n" +
 	"\x05items\x18\x01 \x03(\v2\x14.faros.v1.DigestLineR\x05items\x12\x12\n" +
 	"\x04note\x18\x02 \x01(\tR\x04note\"2\n" +

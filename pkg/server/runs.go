@@ -194,6 +194,23 @@ func squashSHA(run *store.Run) string {
 	return ""
 }
 
+// pickSHA is the commit a run has the runner cherry-pick into its checkout:
+// the commit the pull request went in as, when the run backports it. With
+// it goes pickHeadSHA, the pull request's own last commit.
+func pickSHA(run *store.Run) string {
+	if run.BackportTo != "" {
+		return run.BaseSHA
+	}
+	return ""
+}
+
+func pickHeadSHA(run *store.Run) string {
+	if run.BackportTo != "" {
+		return run.PRHeadSHA
+	}
+	return ""
+}
+
 // newRun is a run of a pull request at its current head, configured by cfg.
 func newRun(t *store.RepositoryTarget, pr *gh.PullRequest, cfg *runConfig, trigger string) store.NewRun {
 	return store.NewRun{
@@ -427,6 +444,8 @@ func (s *Server) executeRun(parent context.Context, run *store.Run) {
 		Kind:           kind,
 		MayChange:      kind == farosv1.JobKind_JOB_KIND_FOLLOW_UP,
 		SquashSha:      squashSHA(run),
+		PickSha:        pickSHA(run),
+		PickHeadSha:    pickHeadSHA(run),
 		DeepDive:       deepDive,
 		RunId:          run.ID,
 		CloneUrl:       cloneURL,
@@ -637,6 +656,7 @@ func runPB(r *store.Run) *farosv1.Run {
 		Id:                r.ID,
 		RepositoryId:      r.RepositoryID,
 		Repository:        r.Repository,
+		BackportTo:        r.BackportTo,
 		PullRequestNumber: r.PRNumber,
 		PullRequestTitle:  r.PRTitle,
 		PullRequestUrl:    r.PRURL,
@@ -908,6 +928,8 @@ func (r *runService) rerunFollowUp(ctx context.Context, old *store.Run, picked [
 		BaseSHA:         old.BaseSHA,
 		HeadRef:         old.HeadRef,
 		BaseRef:         old.BaseRef,
+		BackportTo:      old.BackportTo,
+		PRHeadSHA:       old.PRHeadSHA,
 		Trigger:         store.TriggerRetry,
 		Harness:         old.Harness,
 		Prompt:          old.Prompt,

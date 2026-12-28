@@ -49,7 +49,12 @@ type FollowUp struct {
 	// Unmerged marks a follow-up added on a pull request that was closed
 	// without being merged: it does not wait for a merge that will not
 	// come, and is done on the base branch at once.
-	Unmerged    bool
+	Unmerged bool
+	// BackportTo is the branch a backport brings the pull request's change
+	// to, once it is merged; empty for any other follow-up. A backport
+	// checks that branch out instead of the base branch, and its pull
+	// request targets it.
+	BackportTo  string
 	State       string
 	StateDetail string
 	// AskedRunID is the follow-up that recorded it, RunID the run that does
@@ -71,7 +76,7 @@ type FollowUp struct {
 }
 
 const followUpCols = `f.id, f.org_id, f.repository_id, p.full_name, f.pr_number, f.pr_title, f.pr_url, f.asked_by, f.task,
-	f.thread_comment_id, f.conversation, f.unmerged, f.state, f.state_detail, f.asked_run_id, f.run_id, f.owned_pr_id, f.issue_number,
+	f.thread_comment_id, f.conversation, f.unmerged, f.backport_to, f.state, f.state_detail, f.asked_run_id, f.run_id, f.owned_pr_id, f.issue_number,
 	f.issue_url, f.issue_note, f.issue_seen_comment, f.checked_at, f.created_at, f.updated_at`
 
 const followUpFrom = ` FROM follow_ups f JOIN repositories p ON p.id=f.repository_id `
@@ -79,7 +84,7 @@ const followUpFrom = ` FROM follow_ups f JOIN repositories p ON p.id=f.repositor
 func scanFollowUp(row pgx.Row) (*FollowUp, error) {
 	var f FollowUp
 	if err := row.Scan(&f.ID, &f.OrgID, &f.RepositoryID, &f.Repository, &f.PRNumber, &f.PRTitle, &f.PRURL, &f.AskedBy,
-		&f.Task, &f.ThreadCommentID, &f.Conversation, &f.Unmerged, &f.State, &f.StateDetail, &f.AskedRunID, &f.RunID, &f.OwnedPRID,
+		&f.Task, &f.ThreadCommentID, &f.Conversation, &f.Unmerged, &f.BackportTo, &f.State, &f.StateDetail, &f.AskedRunID, &f.RunID, &f.OwnedPRID,
 		&f.IssueNumber, &f.IssueURL, &f.IssueNote, &f.IssueSeenComment, &f.CheckedAt, &f.CreatedAt, &f.UpdatedAt); err != nil {
 		return nil, mapErr(err)
 	}
@@ -104,10 +109,10 @@ func (s *Store) InsertFollowUp(ctx context.Context, f *FollowUp) (*FollowUp, err
 	var id string
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO follow_ups (org_id, repository_id, pr_number, pr_title, pr_url, asked_by, task, thread_comment_id,
-			conversation, asked_run_id, unmerged)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+			conversation, asked_run_id, unmerged, backport_to)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
 		f.OrgID, f.RepositoryID, f.PRNumber, f.PRTitle, f.PRURL, f.AskedBy, f.Task, f.ThreadCommentID, f.Conversation,
-		f.AskedRunID, f.Unmerged).Scan(&id)
+		f.AskedRunID, f.Unmerged, f.BackportTo).Scan(&id)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -295,4 +300,13 @@ func (s *Store) FollowUpByOwnedPR(ctx context.Context, ownedPRID string) (*Follo
 // was read, and the task as it stands after it.
 func (s *Store) SetFollowUpIssueSeen(ctx context.Context, id string, commentID int64, task string) error {
 	return s.updateFollowUp(ctx, id, `issue_seen_comment=$2, task=$3`, commentID, task)
+}
+
+// ActiveBackport finds the backport of a pull request to a branch that is
+// waiting for the merge or being worked on, if there is one: a second
+// request for the same backport is answered with that one.
+func (s *Store) ActiveBackport(ctx context.Context, repositoryID string, prNumber int32, branch string) (*FollowUp, error) {
+	return scanFollowUp(s.pool.QueryRow(ctx, `SELECT `+followUpCols+followUpFrom+
+		`WHERE f.repository_id=$1 AND f.pr_number=$2 AND f.backport_to=$3 AND f.state IN ('waiting','working')
+		ORDER BY f.created_at DESC LIMIT 1`, repositoryID, prNumber, branch))
 }

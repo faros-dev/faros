@@ -194,6 +194,10 @@ func (s *Server) openPullRequest(ctx context.Context, t *store.RepositoryTarget,
 		return nil, err
 	}
 	base, _ := pullRequestBase(source)
+	if run.BackportTo != "" {
+		// A backport goes to the branch it was asked for; see backport.go.
+		base = run.BackportTo
+	}
 	// Where the branch goes: the repository, or the account's fork of it
 	// when the account may not push there.
 	pushTo, headRepo, forkOwner, err := s.pushTarget(ctx, t, api, run.HeadSHA)
@@ -207,6 +211,9 @@ func (s *Server) openPullRequest(ctx context.Context, t *store.RepositoryTarget,
 		return nil, forkProblem(err, t.Connection.Slug, headRepo)
 	}
 	branch := fmt.Sprintf("faros/pr-%d-%s", run.PRNumber, short(run.ID))
+	if run.BackportTo != "" {
+		branch = fmt.Sprintf("faros/backport-%d-%s", run.PRNumber, short(run.ID))
+	}
 	if err := api.CreateBranch(ctx, pushTo, branch, sha); err != nil {
 		return nil, forkProblem(err, t.Connection.Slug, headRepo)
 	}
@@ -223,10 +230,12 @@ func (s *Server) openPullRequest(ctx context.Context, t *store.RepositoryTarget,
 		// The issue that tracked the follow-up closes when this is merged.
 		body += fmt.Sprintf("\n\nFixes #%d", f.IssueNumber)
 	}
-	body += fmt.Sprintf("\n\n---\n"+
-		"Opened by the reviewer, asked for by %s on #%d. It keeps working on this pull request until its checks pass and "+
-		"its own review finds nothing to fix. Comment on a line, or on the conversation starting with a mention of it, to ask for changes.",
-		defang(asker), run.PRNumber)
+	opened := fmt.Sprintf("Opened by the reviewer, asked for by %s on #%d.", defang(asker), run.PRNumber)
+	if run.BackportTo != "" {
+		opened = fmt.Sprintf("Backport of #%d to %s, opened by the reviewer, asked for by %s.", run.PRNumber, run.BackportTo, defang(asker))
+	}
+	body += "\n\n---\n" + opened + " It keeps working on this pull request until its checks pass and " +
+		"its own review finds nothing to fix. Comment on a line, or on the conversation starting with a mention of it, to ask for changes."
 	pr, err := api.CreatePullRequest(ctx, repo, defang(strings.TrimSpace(change.GetPullRequestTitle())), body, head, base)
 	if err != nil {
 		return nil, err

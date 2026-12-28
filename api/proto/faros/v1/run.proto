@@ -175,6 +175,9 @@ message FollowUp {
   string issue_url = 17;
   // Why there is no issue, when one was wanted and could not be opened.
   string issue_note = 18;
+  // The branch a backport brings the pull request's change to, once it is
+  // merged; empty for any other follow-up.
+  string backport_to = 19;
 }
 message ListFollowUpsRequest {
   string org = 1;
@@ -294,6 +297,9 @@ message Run {
   // The message a digest run wrote, line by line. Set by GetRun only; summary
   // carries the same message as plain text.
   DigestMessage digest_message = 32;
+  // The branch a backport run brings the pull request's change to; empty
+  // for any other run.
+  string backport_to = 33;
 }
 
 // A digest's message with what each line is about, for showing it grouped

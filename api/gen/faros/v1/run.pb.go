@@ -741,7 +741,10 @@ type FollowUp struct {
 	IssueNumber int32  `protobuf:"varint,16,opt,name=issue_number,json=issueNumber,proto3" json:"issue_number,omitempty"`
 	IssueUrl    string `protobuf:"bytes,17,opt,name=issue_url,json=issueUrl,proto3" json:"issue_url,omitempty"`
 	// Why there is no issue, when one was wanted and could not be opened.
-	IssueNote     string `protobuf:"bytes,18,opt,name=issue_note,json=issueNote,proto3" json:"issue_note,omitempty"`
+	IssueNote string `protobuf:"bytes,18,opt,name=issue_note,json=issueNote,proto3" json:"issue_note,omitempty"`
+	// The branch a backport brings the pull request's change to, once it is
+	// merged; empty for any other follow-up.
+	BackportTo    string `protobuf:"bytes,19,opt,name=backport_to,json=backportTo,proto3" json:"backport_to,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -898,6 +901,13 @@ func (x *FollowUp) GetIssueUrl() string {
 func (x *FollowUp) GetIssueNote() string {
 	if x != nil {
 		return x.IssueNote
+	}
+	return ""
+}
+
+func (x *FollowUp) GetBackportTo() string {
+	if x != nil {
+		return x.BackportTo
 	}
 	return ""
 }
@@ -1201,6 +1211,9 @@ type Run struct {
 	// The message a digest run wrote, line by line. Set by GetRun only; summary
 	// carries the same message as plain text.
 	DigestMessage *DigestMessage `protobuf:"bytes,32,opt,name=digest_message,json=digestMessage,proto3" json:"digest_message,omitempty"`
+	// The branch a backport run brings the pull request's change to; empty
+	// for any other run.
+	BackportTo    string `protobuf:"bytes,33,opt,name=backport_to,json=backportTo,proto3" json:"backport_to,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1457,6 +1470,13 @@ func (x *Run) GetDigestMessage() *DigestMessage {
 		return x.DigestMessage
 	}
 	return nil
+}
+
+func (x *Run) GetBackportTo() string {
+	if x != nil {
+		return x.BackportTo
+	}
+	return ""
 }
 
 // A digest's message with what each line is about, for showing it grouped
@@ -2369,7 +2389,7 @@ const file_faros_v1_run_proto_rawDesc = "" +
 	"\x1eReleaseOwnedPullRequestRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"!\n" +
-	"\x1fReleaseOwnedPullRequestResponse\"\xa5\x06\n" +
+	"\x1fReleaseOwnedPullRequestResponse\"\xc6\x06\n" +
 	"\bFollowUp\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1e\n" +
@@ -2395,7 +2415,9 @@ const file_faros_v1_run_proto_rawDesc = "" +
 	"\fissue_number\x18\x10 \x01(\x05R\vissueNumber\x12\x1b\n" +
 	"\tissue_url\x18\x11 \x01(\tR\bissueUrl\x12\x1d\n" +
 	"\n" +
-	"issue_note\x18\x12 \x01(\tR\tissueNote\"y\n" +
+	"issue_note\x18\x12 \x01(\tR\tissueNote\x12\x1f\n" +
+	"\vbackport_to\x18\x13 \x01(\tR\n" +
+	"backportTo\"y\n" +
 	"\x05State\x12\x15\n" +
 	"\x11STATE_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rSTATE_WAITING\x10\x01\x12\x11\n" +
@@ -2417,7 +2439,7 @@ const file_faros_v1_run_proto_rawDesc = "" +
 	"\x13DropFollowUpRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"\x16\n" +
-	"\x14DropFollowUpResponse\"\x96\r\n" +
+	"\x14DropFollowUpResponse\"\xb7\r\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1e\n" +
@@ -2461,7 +2483,9 @@ const file_faros_v1_run_proto_rawDesc = "" +
 	"\tdigest_id\x18\x1e \x01(\tR\bdigestId\x12\x1f\n" +
 	"\vdigest_name\x18\x1f \x01(\tR\n" +
 	"digestName\x12>\n" +
-	"\x0edigest_message\x18  \x01(\v2\x17.faros.v1.DigestMessageR\rdigestMessage\"\x9d\x01\n" +
+	"\x0edigest_message\x18  \x01(\v2\x17.faros.v1.DigestMessageR\rdigestMessage\x12\x1f\n" +
+	"\vbackport_to\x18! \x01(\tR\n" +
+	"backportTo\"\x9d\x01\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rSTATUS_QUEUED\x10\x01\x12\x12\n" +
