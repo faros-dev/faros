@@ -520,6 +520,40 @@ base branch as it is now, so a follow-up pull request it opens holds only the
 new change. When the run that does a follow-up fails, the
 page says so; retry the run from the Runs page to have it taken up again.
 
+### Ask for a backport
+
+Ask for the change on another branch, naming the branches:
+
+```
+@faros-dev backport this to release-0.33 and release-0.34
+```
+
+"Cherry-pick to" works too, and the branch names may be in backticks. On a
+pull request that is open, the reviewer replies that it will backport once
+the pull request is merged, and one request per branch goes on the
+**Follow-ups** page, waiting. On a pull request that is merged, it starts
+at once. Either way, when the pull request is merged, the reviewer checks
+out the head of each branch, cherry-picks the pull request's change onto it
+(the whole change, however the pull request was merged: as a merge commit,
+a squash or a rebase), resolves the conflicts and adapts the change to what
+the branch has, and opens a pull request against that branch, titled
+`[release-0.33] ...`. It looks after that pull request as above, and says
+where it was asked what it did and how the backport differs from the
+original. When the change turns out to be on the branch already, or cannot
+be backported as it is, it says so instead of opening one.
+
+A branch that does not exist, or the branch the pull request itself targets,
+is answered with that, and nothing is queued for it. A question about a
+backport ("why did the backport to release-0.33 conflict?") is answered as a
+question, and a sentence that says not to ("don't backport this to
+release-0.33"), or that it was done already, asks for nothing. When the
+comment asks for something else as well ("backport to release-0.33, and fix
+the nil check in foo.go first"), the reviewer answers that part as any
+comment, knowing the backport is taken care of. A backport can also be added on the Follow-ups page with **Add**,
+with the same words; one that names several branches adds one per branch.
+Runners need this release or later to backport; an older runner's attempt is
+refused rather than opened.
+
 #### Track follow-ups as issues
 
 Turn **Follow-up issues** on for a repository on the Repositories page, and

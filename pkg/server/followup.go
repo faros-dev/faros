@@ -436,6 +436,24 @@ func (s *Server) queueSaid(ctx context.Context, t *store.RepositoryTarget, in sa
 		n.ThreadCommentID, n.Conversation = c.ID, true
 		parts.Messages = []threadMessage{{Author: author, Body: boundMessage(c.Body)}}
 	}
+	if ask := parseBackportAsk(c.Body); len(ask.Targets) > 0 {
+		// A backport is a follow-up of its own kind, one per branch, and
+		// the harness is not asked about it: which branches are meant is
+		// read from the words, and the run checks the branch out; see
+		// backport.go. When the comment asks for something else as well,
+		// the harness answers that, told that the backports are taken
+		// care of.
+		detail, err := s.askBackports(ctx, t, api, pr, ask.Targets, author, c.Body, n.ThreadCommentID, n.Conversation)
+		if err != nil {
+			return failed(err)
+		}
+		if !ask.More {
+			seen()
+			return true, store.DeliveryProcessed, label + ": " + detail, nil
+		}
+		parts.Backports = ask.Targets
+		label += ": " + detail + "; the rest"
+	}
 	if !reviewersThread {
 		if review != nil {
 			if parts.Findings, err = s.store.ListFindings(ctx, review.ID); err != nil {
@@ -653,6 +671,10 @@ type followUpParts struct {
 	// take one (see changeMustWait). Any change asked for waits for the
 	// merge.
 	WaitsForMerge bool
+	// Backports are the branches the last message asks to backport the
+	// pull request to, which the server took care of (see backport.go);
+	// the harness answers the rest of the message.
+	Backports []string
 }
 
 // changeMustWait reports whether a change asked for on pr has to wait for
@@ -873,6 +895,9 @@ Your review was of commit %[1]s, and the pull request has changed since. "git di
 		}
 	}
 	writeMessages(p.Messages)
+	if len(p.Backports) > 0 {
+		fmt.Fprintf(&b, "\nThe last message also asks for a backport to %s. That is taken care of separately: a pull request against each branch follows, or a comment saying why not, and that was said on the pull request already where it needed saying. Do not backport anything here, do not promise a backport, and do not bring it up unless the rest of the message needs it: answer the rest of the message.\n", andList(p.Backports))
+	}
 
 	fmt.Fprintf(&b, `
 ## What to do
@@ -997,6 +1022,13 @@ func (s *Server) finishFollowUp(ctx context.Context, t *store.RepositoryTarget, 
 	}
 	if still, _ := s.store.RunStillRunning(ctx, run.ID); !still {
 		s.log.Info("run stopped before its reply was posted", "run", run.ID)
+		return
+	}
+	if run.BackportTo != "" && result.GetPickedSha() != run.BaseSHA {
+		// The runner did not cherry-pick the pull request's change in, so
+		// the harness worked on the bare branch and whatever it sent back
+		// is not the backport.
+		fail("the runner did not bring in the pull request's change; it is probably too old to backport, so upgrade it", nil)
 		return
 	}
 	// doing is the follow-up this run does now that a pull request is

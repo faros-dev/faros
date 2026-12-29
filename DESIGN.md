@@ -583,6 +583,25 @@ the thread, checks the code as it is now, and answers in the thread.
   so a link costs no request of its own and one to a comment on another
   pull request finds nothing. Links in quoted lines or code are not read. A
   link that cannot be read is left out.
+- **Backports.** A comment that names branches after "backport" or
+  "cherry-pick" ("backport this to release-0.33 and release-0.34") asks for
+  the pull request's change on those branches. The server reads the branch
+  names, not the harness: a backport is a different checkout, decided before
+  the run is queued. Each branch is a row in `follow_ups` with `backport_to`
+  set, waiting for the merge or started at once on a merged pull request, and
+  answered without a run when the branch does not exist or is the pull
+  request's own. The run checks out the head of the target branch
+  (`head_ref = refs/heads/<branch>`), with the merge commit as `base_sha` and
+  the pull request's last commit in `pr_head_sha`; the assignment carries them
+  as `pick_sha` and `pick_head_sha`, and the runner cherry-picks the change in
+  before the harness runs, without a commit, leaving conflict markers: for a
+  merge commit, what it merged; for a squash or a rebase merge, the pull
+  request's own commits, so that a rebase merge's earlier commits are not
+  lost. The result reports `picked_sha`, and the server refuses a result from
+  a runner that did not cherry-pick. The pull request is opened against the
+  target branch, on a `faros/backport-<n>-<run>` branch, and is an owned pull
+  request like any other: its rebase squashes it onto the target branch's
+  head, since that is its base.
 
 ## Pull requests the reviewer opens
 

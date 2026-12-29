@@ -178,6 +178,7 @@ link (2026-11-27). No pull request has been opened on real GitHub yet.
 - [~] UI: Follow-ups page (was Pull requests) with phase, attempts and Release
 - [~] Follow-ups for after the merge: recorded from the wording when queued and from the harness's answer, started by the watcher when the pull request is merged, done as a pull request on the base branch with the pull request's comments in the prompt; dropped when it is closed unmerged; failed runs left for a retry (tested against the fake GitHub and the store, 2026-12-10)
 - [~] Follow-ups added by hand from the UI, with what to do; Drop
+- [~] Backports: "backport this to release-0.33 and release-0.34" in a comment, or by hand, records one follow-up per branch, waiting for the merge or started at once; the run checks the target branch out and the runner cherry-picks the pull request's change in (merge commit, squash or rebase merge), leaving conflict markers; the pull request opens against the target branch and is looked after as an owned pull request (tested against the fake GitHub and the store, and the cherry-pick against git, 2026-12-28)
 - [ ] One for real: kcp-dev/kcp#4562 asked for one "once this merged" and the run timed out after 19 minutes trying to make the change right away; with the above it should be recorded at once and opened after the merge
 - [ ] All of it once against real GitHub: open, a failing check fixed, a comment taken up, ready, merged
 - [ ] The existing dev app given the new permissions, and the installation accepting them

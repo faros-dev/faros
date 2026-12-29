@@ -137,10 +137,14 @@ func followUpIssueTitle(f *store.FollowUp) string {
 	if len(title) > maxIssueTitle {
 		title = strings.ToValidUTF8(title[:maxIssueTitle], "") + "…"
 	}
-	if title == "" {
-		return fmt.Sprintf("Follow-up to #%d", f.PRNumber)
+	kind := fmt.Sprintf("Follow-up to #%d", f.PRNumber)
+	if f.BackportTo != "" {
+		kind = fmt.Sprintf("Backport #%d to %s", f.PRNumber, f.BackportTo)
 	}
-	return defang(fmt.Sprintf("Follow-up to #%d: %s", f.PRNumber, title))
+	if title == "" {
+		return kind
+	}
+	return defang(kind + ": " + title)
 }
 
 func followUpIssueBody(f *store.FollowUp, reviewer string) string {
@@ -153,8 +157,13 @@ func followUpIssueBody(f *store.FollowUp, reviewer string) string {
 		task = strings.ToValidUTF8(task[:maxTask], "") + "…"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s asked on #%d for a follow-up once it is merged. When #%d is merged, the reviewer opens a pull request for it, and merging that pull request closes this issue.\n\n",
-		defang(asker), f.PRNumber, f.PRNumber)
+	if f.BackportTo != "" {
+		fmt.Fprintf(&b, "%s asked on #%d for it to be backported to %s once it is merged. When #%d is merged, the reviewer opens a pull request against %s with its change, and merging that pull request closes this issue.\n\n",
+			defang(asker), f.PRNumber, f.BackportTo, f.PRNumber, f.BackportTo)
+	} else {
+		fmt.Fprintf(&b, "%s asked on #%d for a follow-up once it is merged. When #%d is merged, the reviewer opens a pull request for it, and merging that pull request closes this issue.\n\n",
+			defang(asker), f.PRNumber, f.PRNumber)
+	}
 	b.WriteString("## What is to be done\n\n")
 	b.WriteString(defang(task))
 	fmt.Fprintf(&b, "\n\n---\nTracked by the reviewer. While #%d is open, comment here mentioning @%s to add to what is to be done. Close this issue to drop the follow-up.",

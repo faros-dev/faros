@@ -344,3 +344,172 @@ func TestSquashIn(t *testing.T) {
 		t.Errorf("a clean squash: %v, %v", conflicts, err)
 	}
 }
+
+// TestCherryPickIn backports a pull request to a release branch, as merged
+// each of the three ways GitHub merges, and checks what gets applied.
+func TestCherryPickIn(t *testing.T) {
+	ctx := context.Background()
+	repo := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(name string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(repo, name))
+		if err != nil {
+			return ""
+		}
+		return string(b)
+	}
+	// main and release share a base; main moves on next to the lines the
+	// pull request changes, so that the backport conflicts there.
+	git("init", "--quiet", "--initial-branch=main")
+	write("f", "a\nb\nc\n")
+	write("README", "x\n")
+	git("add", ".")
+	git("commit", "--quiet", "-m", "base")
+	git("branch", "release")
+	write("f", "a\nB\nc\n")
+	git("commit", "--quiet", "-am", "main moved on")
+	mainBefore := git("rev-parse", "HEAD")
+	// The pull request: two commits.
+	git("checkout", "--quiet", "-b", "pr")
+	write("f", "a\nB\nC\n")
+	write("new.go", "package x\n")
+	git("add", ".")
+	git("commit", "--quiet", "-m", "first")
+	write("new.go", "package x\n\nfunc f() {}\n")
+	git("commit", "--quiet", "-am", "second")
+	prHead := git("rev-parse", "HEAD")
+
+	reset := func() {
+		t.Helper()
+		git("checkout", "--quiet", "--", ".")
+		git("clean", "--quiet", "-fd")
+		git("checkout", "--quiet", "release")
+	}
+	check := func(name string, p *picked, wantBase, wantTip string) {
+		t.Helper()
+		if !slices.Equal(p.Conflicts, []string{"f"}) {
+			t.Errorf("%s: conflicts = %v", name, p.Conflicts)
+		}
+		if p.Base != wantBase || p.Tip != wantTip {
+			t.Errorf("%s: picked %s..%s, want %s..%s", name, short(p.Base), short(p.Tip), short(wantBase), short(wantTip))
+		}
+		if got := git("rev-parse", "HEAD"); got != git("rev-parse", "release") {
+			t.Errorf("%s: HEAD moved to %s", name, got)
+		}
+		if f := read("f"); !strings.Contains(f, "<<<<<<<") || !strings.Contains(f, "C\n") {
+			t.Errorf("%s: f has no conflict markers with the change:\n%s", name, f)
+		}
+		// Both of the pull request's commits are in.
+		if got := read("new.go"); got != "package x\n\nfunc f() {}\n" {
+			t.Errorf("%s: new.go = %q", name, got)
+		}
+		if status := git("status", "--porcelain"); strings.Contains(status, "U") || strings.Contains(git("status"), "cherry-pick") {
+			t.Errorf("%s: the cherry-pick is still in progress:\n%s", name, git("status"))
+		}
+		if note := pickNote(p); !strings.Contains(note, "- f\n") || !strings.Contains(note, p.Sha) {
+			t.Errorf("%s: note = %q", name, note)
+		}
+	}
+
+	// A merge commit: its first parent bounds the change.
+	git("checkout", "--quiet", "main")
+	git("merge", "--quiet", "--no-ff", "-m", "Merge pull request #1", "pr")
+	merge := git("rev-parse", "HEAD")
+	reset()
+	p, err := cherryPickIn(ctx, repo, merge, prHead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("merge commit", p, mainBefore, merge)
+	// The harness resolves the conflict and the result is the backport.
+	before, err := takeSnapshot(ctx, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("f", "a\nb\nC\n")
+	changed, err := before.changes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, c := range changed {
+		paths = append(paths, c.Path)
+	}
+	slices.Sort(paths)
+	if !slices.Equal(paths, []string{"f", "new.go"}) {
+		t.Errorf("changed = %v", paths)
+	}
+
+	// A squash merge, with the pull request's commits at hand: they bound
+	// the change. Without them, the squash commit alone, which is the same
+	// change.
+	reset()
+	git("checkout", "--quiet", mainBefore)
+	git("checkout", "--quiet", "-b", "squashed")
+	git("merge", "--quiet", "--squash", "pr")
+	git("commit", "--quiet", "-m", "Squashed #1")
+	squash := git("rev-parse", "HEAD")
+	reset()
+	if p, err = cherryPickIn(ctx, repo, squash, prHead); err != nil {
+		t.Fatal(err)
+	}
+	check("squash merge", p, mainBefore, prHead)
+	reset()
+	if p, err = cherryPickIn(ctx, repo, squash, ""); err != nil {
+		t.Fatal(err)
+	}
+	check("squash merge without the pull request's head", p, mainBefore, squash)
+
+	// A rebase merge: the last commit alone would miss the first. The
+	// rebased commits differ from the pull request's, as GitHub's do;
+	// without -x they would be the same commits when made in the same
+	// second, and the pull request's head would be found on the branch.
+	reset()
+	git("checkout", "--quiet", mainBefore)
+	git("checkout", "--quiet", "-b", "rebased")
+	git("cherry-pick", "--quiet", "-x", mainBefore+".."+prHead)
+	rebased := git("rev-parse", "HEAD")
+	if rebased == prHead {
+		t.Fatal("the rebase did not make new commits")
+	}
+	reset()
+	if p, err = cherryPickIn(ctx, repo, rebased, prHead); err != nil {
+		t.Fatal(err)
+	}
+	check("rebase merge", p, mainBefore, prHead)
+
+	// A change the branch has already: nothing to apply, no conflict.
+	reset()
+	git("checkout", "--quiet", "-b", "has-it", "release")
+	write("f", "a\nB\nC\n")
+	write("new.go", "package x\n\nfunc f() {}\n")
+	git("add", ".")
+	git("commit", "--quiet", "-m", "the same change, by hand")
+	if p, err = cherryPickIn(ctx, repo, merge, prHead); err != nil || len(p.Conflicts) != 0 {
+		t.Errorf("a change the branch has: %+v, %v", p, err)
+	}
+	if status := git("status", "--porcelain"); status != "" {
+		t.Errorf("a change the branch has left something behind:\n%s", status)
+	}
+	// A commit with no parent has no change to take.
+	if _, err := cherryPickIn(ctx, repo, git("rev-list", "--max-parents=0", "HEAD"), ""); err == nil {
+		t.Error("a root commit was cherry-picked")
+	}
+}

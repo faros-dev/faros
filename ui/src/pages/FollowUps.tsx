@@ -236,6 +236,7 @@ export function FollowUps() {
                         </th>
                         <td className="wrap">
                           <span className="status-cell">
+                            {f.backportTo && <span className="status-detail">Backport to {f.backportTo}</span>}
                             <span className="status-detail" title={f.task}>
                               {f.task}
                             </span>

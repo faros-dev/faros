@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -197,6 +198,11 @@ func (s *Server) answeredFor(ctx context.Context, f *store.FollowUp) bool {
 // pull request's commits are in it, or for one not merged, are fetched next
 // to it.
 func (s *Server) startFollowUp(ctx context.Context, t *store.RepositoryTarget, api *gh.API, f *store.FollowUp, pr *gh.PullRequest) {
+	if f.BackportTo != "" {
+		// A backport checks the target branch out instead; see backport.go.
+		s.startBackport(ctx, t, api, f, pr, "")
+		return
+	}
 	log := s.log.With("repository", f.Repository, "pr", f.PRNumber, "follow_up", f.ID)
 	// Anything that cannot be read now is read at the next look.
 	head, err := api.BranchHead(ctx, f.Repository, pr.Base.Ref)
@@ -499,7 +505,7 @@ func followUpPB(f *store.FollowUp) *farosv1.FollowUp {
 		PullRequestTitle: f.PRTitle, PullRequestUrl: f.PRURL, AskedBy: f.AskedBy, Task: f.Task,
 		State: followUpStatePB[f.State], StateDetail: f.StateDetail, AskedRunId: deref(f.AskedRunID), RunId: deref(f.RunID),
 		OwnedPullRequestId: deref(f.OwnedPRID), CreatedAt: ts(f.CreatedAt), UpdatedAt: ts(f.UpdatedAt),
-		IssueNumber: f.IssueNumber, IssueUrl: f.IssueURL, IssueNote: issueNote(f),
+		IssueNumber: f.IssueNumber, IssueUrl: f.IssueURL, IssueNote: issueNote(f), BackportTo: f.BackportTo,
 	}
 }
 
@@ -539,14 +545,53 @@ func (r *runService) CreateFollowUp(ctx context.Context, req *farosv1.CreateFoll
 	if u := currentUser(ctx); u != nil {
 		askedBy = "@" + u.Login
 	}
-	f, err := r.s.store.InsertFollowUp(ctx, &store.FollowUp{
-		OrgID: org.ID, RepositoryID: t.Repository.ID, PRNumber: int32(pr.Number), PRTitle: pr.Title, PRURL: pr.HTMLURL,
-		AskedBy: askedBy, Task: task, Conversation: true,
-		// Closed without a merge: there is nothing to wait for.
-		Unmerged: pr.State != "open" && !pr.Merged,
-	})
-	if err != nil {
-		return nil, err
+	// Words that ask for a backport make one, per branch named; see
+	// backport.go. The first is returned.
+	targets := backportTargets(task)
+	if len(targets) > 0 {
+		if pr.State != "open" && !pr.Merged {
+			return nil, status.Error(codes.InvalidArgument, "the pull request was closed without being merged, so there is nothing to backport")
+		}
+		api, err := r.s.repoAPI(ctx, t, watchPermissions)
+		if err != nil {
+			return nil, err
+		}
+		for _, target := range targets {
+			if target == pr.Base.Ref {
+				return nil, status.Errorf(codes.InvalidArgument, "the pull request targets %s itself", target)
+			}
+			_, err := api.BranchHead(ctx, t.Repository.FullName, target)
+			var apiErr *gh.APIError
+			if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
+				return nil, status.Errorf(codes.InvalidArgument, "there is no branch named %s", target)
+			}
+			if err != nil {
+				return nil, err
+			}
+			if _, err := r.s.store.ActiveBackport(ctx, t.Repository.ID, int32(pr.Number), target); err == nil {
+				return nil, status.Errorf(codes.AlreadyExists, "a backport to %s is on the way already", target)
+			} else if !errors.Is(err, store.ErrNotFound) {
+				return nil, err
+			}
+		}
+	}
+	var f *store.FollowUp
+	for _, target := range append(targets, "")[:max(len(targets), 1)] {
+		one, err := r.s.store.InsertFollowUp(ctx, &store.FollowUp{
+			OrgID: org.ID, RepositoryID: t.Repository.ID, PRNumber: int32(pr.Number), PRTitle: pr.Title, PRURL: pr.HTMLURL,
+			AskedBy: askedBy, Task: task, Conversation: true, BackportTo: target,
+			// Closed without a merge: there is nothing to wait for.
+			Unmerged: pr.State != "open" && !pr.Merged,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if f == nil {
+			f = one
+		}
+		if pr.State == "open" && t.Repository.FollowUpIssues && one.ID != f.ID {
+			r.s.openFollowUpIssue(ctx, t, one)
+		}
 	}
 	if pr.State == "open" && t.Repository.FollowUpIssues {
 		r.s.openFollowUpIssue(ctx, t, f)
