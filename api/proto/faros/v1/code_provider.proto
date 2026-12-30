@@ -189,6 +189,10 @@ message GitHubUser {
   // The shortest and longest interval that can be set.
   int32 min_poll_interval_seconds = 8;
   int32 max_poll_interval_seconds = 9;
+  // Labels that ask for a review when one of trigger_logins puts them on a
+  // pull request. Each time the label is applied asks for one review. Empty
+  // when labels are not looked at.
+  repeated string trigger_labels = 10;
 }
 
 message ListConnectionsRequest {
@@ -278,6 +282,9 @@ message ConnectGitHubUserRequest {
   string base_url = 4;
   // How often each repository is polled. 0 means the default, one minute.
   int32 poll_interval_seconds = 5;
+  // Labels that ask for a review when one of trigger_logins puts them on a
+  // pull request. Empty means labels are not looked at.
+  repeated string trigger_labels = 6;
 }
 
 message UpdateGitHubUserRequest {
@@ -292,6 +299,9 @@ message UpdateGitHubUserRequest {
   // even to the value it has, also forgets an earlier rate limit: polling
   // goes back to exactly this interval.
   int32 poll_interval_seconds = 5;
+  // Replaces the list. Empty means labels are not looked at. A label asks
+  // for reviews from when it is set: applied earlier, it does nothing.
+  repeated string trigger_labels = 6;
 }
 
 message CheckConnectionRequest {

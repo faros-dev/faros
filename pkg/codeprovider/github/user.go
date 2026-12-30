@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -13,8 +14,8 @@ import (
 
 // This file is what acting as an ordinary GitHub user needs, with a personal
 // access token instead of an app: reading who the token belongs to, reading a
-// repository by name, and polling a repository's comments, since a user gets
-// no webhooks for repositories they do not own.
+// repository by name, and polling a repository's comments and labels, since a
+// user gets no webhooks for repositories they do not own.
 
 // User is a GitHub account.
 type User struct {
@@ -122,4 +123,65 @@ func (c *API) listCommentsSince(ctx context.Context, repo, kind string, since ti
 		}
 	}
 	return comments, newETag, nil
+}
+
+// IssueEvent is one entry of a repository's issue events: something done to
+// an issue or a pull request, such as labelling it.
+type IssueEvent struct {
+	ID int64 `json:"id"`
+	// Event is what was done, such as "labeled".
+	Event string `json:"event"`
+	// Actor is who did it.
+	Actor     Actor     `json:"actor"`
+	CreatedAt time.Time `json:"created_at"`
+	// Label is set for "labeled" and "unlabeled".
+	Label struct {
+		Name string `json:"name"`
+	} `json:"label"`
+	Issue struct {
+		Number int `json:"number"`
+		// PullRequest is set when the issue is a pull request.
+		PullRequest *struct{} `json:"pull_request"`
+	} `json:"issue"`
+}
+
+// eventPages bounds one poll, at 100 events per page.
+const eventPages = 10
+
+// ListIssueEventsSince lists what was done to a repository's issues and pull
+// requests at or after since, oldest first. GitHub lists them newest first
+// and cannot be asked for a time, so this reads back until it gets there; of
+// more than eventPages pages, only the newest are returned.
+//
+// etag works as for ListCommentsSince, except that it does not depend on
+// since.
+func (c *API) ListIssueEventsSince(ctx context.Context, repo string, since time.Time, etag string) (events []IssueEvent, newETag string, err error) {
+	since = since.Truncate(time.Second) // as exact as GitHub's times are
+pages:
+	for page := 1; page <= eventPages; page++ {
+		target := fmt.Sprintf("%s/repos/%s/issues/events?per_page=100&page=%d", c.APIURL, repoPath(repo), page)
+		var headers map[string]string
+		if page == 1 && etag != "" {
+			headers = map[string]string{"If-None-Match": etag}
+		}
+		var batch []IssueEvent
+		h, err := exchange(ctx, http.MethodGet, target, "Bearer "+c.Token, headers, nil, &batch)
+		if err != nil {
+			return nil, "", err
+		}
+		if page == 1 {
+			newETag = h.Get("ETag")
+		}
+		for _, e := range batch {
+			if e.CreatedAt.Before(since) {
+				break pages
+			}
+			events = append(events, e)
+		}
+		if len(batch) < 100 {
+			break
+		}
+	}
+	slices.Reverse(events)
+	return events, newETag, nil
 }

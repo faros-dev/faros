@@ -357,7 +357,8 @@ ordinary GitHub account instead:
    machine user and allows one per person) is better: its reviews are visibly
    not written by you, and its token reaches nothing else of yours.
 2. Name the GitHub logins that may ask it for reviews. The account itself
-   always may.
+   always may. Optionally name labels, such as `ai-review`, that start a review
+   too.
 3. On **Repositories** add each repository by `owner/name` or by pasting a
    URL, for instance that of a pull request. GitHub does not list what an
    account may review, so there is nothing to sync.
@@ -365,14 +366,20 @@ ordinary GitHub account instead:
 GitHub sends no webhooks for these repositories, so nothing is reviewed on its
 own. A review starts when one of the named people comments `/review` or
 `@<account> review` on a pull request, or from **Review a pull request** on
-the Runs page. The same people can reply to the reviewer's comments, mentioning the
+the Runs page, or when one of them puts one of the labels you named on a pull
+request. Each time the label is applied starts one review; later pushes do not,
+so remove it and apply it again, or comment `/review`, for another. Labels
+applied before you named them do nothing. Where a bot applies labels for people,
+as Prow does on `/label`, GitHub reports the bot: name it among the logins, and
+anyone who can use it can start a review. The same people can reply to the reviewer's comments, mentioning the
 account, to [ask about them](#ask-the-reviewer-about-one-of-its-comments). Reviews are posted as the account, without a status check,
 since only apps can set one.
 
 Comments are read once a minute unless the account's **Edit** form says
 otherwise. Each repository with new comments costs one or two requests per check
 against the token's rate limit, which the account shares with everything else
-that uses it. When GitHub rate limits the token, faros waits until the limit
+that uses it. With labels named, each repository whose issues or pull requests
+changed costs at least one more. When GitHub rate limits the token, faros waits until the limit
 lifts and then checks half as often, each time it happens. The account's card
 says so and offers the interval it arrived at as the new setting.
 

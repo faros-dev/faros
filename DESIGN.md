@@ -249,8 +249,18 @@ What differs from an app:
   `@<account> review`, which does not collide with another bot's `/review`.
   Commands found are recorded like webhook deliveries, with the comment's ID
   as the delivery ID, so each is acted on once.
+- **A label can ask too.** The connection can name labels (`trigger_labels`).
+  While it does, the poll also reads the repository's issue events
+  (`GET /repos/{repo}/issues/events`), which say who applied which label to
+  which pull request. The applier has to be in `trigger_logins`, as for a
+  command; where a bot applies labels for people, that is the bot. The request
+  is the label being applied, not the pull request carrying it, so a push
+  starts nothing and applying it again asks again; the event's ID is the
+  delivery ID. The list is newest first and takes no `since`, so the poll reads
+  back to a cursor of its own (`poll_event_cursor`), which starts at the moment
+  the first label is set.
 - **Nothing starts on its own.** Pull requests are reviewed when asked for, by
-  comment or from the UI. Reviewing every pull request of someone else's
+  comment, by label or from the UI. Reviewing every pull request of someone else's
   repository is not a default worth having.
 - **No status check.** GitHub lets only apps create checks. The review is
   posted as a comment review by the account.

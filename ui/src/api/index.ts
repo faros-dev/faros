@@ -240,16 +240,16 @@ export const api = {
     request<V1Connection>("POST", `/api/v1/orgs/${seg(org)}/code-providers/github:connect`, body),
   updateGitHubApp: (org: string, id: string, body: GitHubAppCredentials) =>
     request<V1Connection>("PATCH", `/api/v1/orgs/${seg(org)}/code-providers/connections/${seg(id)}`, body),
-  connectGitHubUser: (org: string, body: { token: string; triggerLogins: string[]; pollIntervalSeconds: number }) =>
+  connectGitHubUser: (org: string, body: { token: string; triggerLogins: string[]; triggerLabels: string[]; pollIntervalSeconds: number }) =>
     request<V1Connection>("POST", `/api/v1/orgs/${seg(org)}/code-providers/github:connectUser`, body),
   /**
-   * An empty token keeps the stored one; the logins replace the list. A polling interval of 0 keeps the current
+   * An empty token keeps the stored one; the logins and labels replace the lists. A polling interval of 0 keeps the current
    * one; any other value sets it and forgets an earlier rate limit.
    */
   updateGitHubUser: (
     org: string,
     id: string,
-    body: { token: string; triggerLogins: string[]; pollIntervalSeconds: number },
+    body: { token: string; triggerLogins: string[]; triggerLabels: string[]; pollIntervalSeconds: number },
   ) =>
     request<V1Connection>("PATCH", `/api/v1/orgs/${seg(org)}/code-providers/user-connections/${seg(id)}`, body),
   checkConnection: (org: string, id: string) =>

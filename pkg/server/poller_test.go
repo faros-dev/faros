@@ -87,6 +87,10 @@ type fakeGitHub struct {
 	// merged9 serves pull request 9 as merged into main, as merge9. It is
 	// open otherwise, from a fork.
 	merged9 bool
+	// events is the JSON array served for the issue events, newest first;
+	// empty means none.
+	events       string
+	eventsListed int
 	// extend adds routes for what a test needs beyond this.
 	extend func(mux *http.ServeMux)
 }
@@ -192,6 +196,16 @@ func (f *fakeGitHub) handler(t *testing.T) http.Handler {
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusCreated)
 		fmt.Fprint(w, `{"id":1}`)
+	})
+	mux.HandleFunc("GET /repos/upstream/project/issues/events", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.eventsListed++
+		if f.events == "" {
+			fmt.Fprint(w, "[]")
+			return
+		}
+		fmt.Fprint(w, f.events)
 	})
 	if f.extend != nil {
 		f.extend(mux)
@@ -418,5 +432,95 @@ func TestPollRepositoryQueuesReviewCommands(t *testing.T) {
 	gh.etag = `"two"`
 	gh.comments = "[" + comment(6, "review-bot", "pull", 9, at(6), "@review-bot /review") + "]"
 	poll(next)
+	check(2, 4)
+}
+
+func TestPollRepositoryQueuesLabels(t *testing.T) {
+	f := newPolledRepository(t)
+	ctx := store.AsSystem(context.Background())
+	start := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	event := func(id int, event, label, login string, number int, pull bool, minutes int) string {
+		pr := ""
+		if pull {
+			pr = `,"pull_request":{}`
+		}
+		return fmt.Sprintf(`{"id":%d,"event":%q,"label":{"name":%q},"actor":{"login":%q},"created_at":%q,"issue":{"number":%d%s}}`,
+			id, event, label, login, start.Add(time.Duration(minutes)*time.Minute).Format(time.RFC3339), number, pr)
+	}
+	f.gh.comments = "[]"
+	// Newest first, as GitHub lists them.
+	f.gh.events = "[" + strings.Join([]string{
+		event(8, "labeled", "ai-review", "alice", 10, true, 7),
+		event(7, "labeled", "ai-review", "alice", 3, false, 6),
+		event(6, "unlabeled", "ai-review", "alice", 9, true, 5),
+		event(5, "labeled", "bug", "alice", 9, true, 4),
+		event(4, "labeled", "ai-review", "mallory", 9, true, 3),
+		event(3, "labeled", "AI-Review", "alice", 9, true, 2),
+		event(2, "labeled", "ai-review", "alice", 9, true, -5),
+	}, ",") + "]"
+	next := func() store.RepositoryPoll {
+		t.Helper()
+		p, err := f.s.store.RepositoryPollState(ctx, f.repo.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return *p
+	}
+	check := func(wantRuns, wantDeliveries int) map[string]string {
+		t.Helper()
+		runs, err := f.s.store.ListRuns(ctx, f.org.ID, "", 50)
+		if err != nil || len(runs) != wantRuns {
+			t.Fatalf("%d runs (%v), want %d", len(runs), err, wantRuns)
+		}
+		deliveries, err := f.s.store.ListDeliveries(ctx, f.org.ID, 50)
+		if err != nil || len(deliveries) != wantDeliveries {
+			t.Fatalf("%d deliveries (%v), want %d: %+v", len(deliveries), err, wantDeliveries, deliveries)
+		}
+		details := map[string]string{}
+		for _, d := range deliveries {
+			details[d.DeliveryID] = d.Status + ": " + d.Detail
+		}
+		return details
+	}
+
+	// Without labels on the connection, events are not even asked for.
+	f.poll(t, next())
+	check(0, 0)
+	if f.gh.eventsListed != 0 {
+		t.Errorf("events listed %d times without labels", f.gh.eventsListed)
+	}
+
+	f.conn.TriggerLabels = []string{"ai-review"}
+	if _, err := f.s.store.UpdateConnection(ctx, f.conn); err != nil {
+		t.Fatal(err)
+	}
+	from := next()
+	from.EventCursor = start
+	f.poll(t, from)
+	details := check(1, 3)
+	for id, want := range map[string]string{
+		"labeled:3": `processed: pull request #9: review queued, @alice applied the label "AI-Review"`,
+		"labeled:4": `ignored: pull request #9: @mallory applied the label "ai-review" but is not among the people who may ask review-bot for reviews`,
+		"labeled:8": "ignored: pull request #10: the pull request is closed",
+	} {
+		if details[id] != want {
+			t.Errorf("%s = %q, want %q", id, details[id], want)
+		}
+	}
+	runs, _ := f.s.store.ListRuns(ctx, f.org.ID, "", 50)
+	if runs[0].PRNumber != 9 || runs[0].Trigger != store.TriggerLabel || runs[0].HeadSHA != "head9" {
+		t.Errorf("run = %+v", runs[0])
+	}
+
+	// The event at the cursor comes back; nothing is done twice.
+	if got := next().EventCursor; !got.Equal(start.Add(7 * time.Minute)) {
+		t.Errorf("event cursor = %s", got)
+	}
+	f.poll(t, next())
+	check(1, 3)
+
+	// Applying the label again asks again.
+	f.gh.events = "[" + event(9, "labeled", "ai-review", "alice", 9, true, 8) + "]"
+	f.poll(t, next())
 	check(2, 4)
 }

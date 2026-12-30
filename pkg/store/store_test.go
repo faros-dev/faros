@@ -996,11 +996,44 @@ func TestManualRepositoriesAndPolling(t *testing.T) {
 	}
 
 	cursor := due[0].Cursor.Add(5 * time.Second)
-	if err := s.SetRepositoryPoll(ctx, repo.ID, cursor, `"etag"`, `"lines"`, "GitHub could not be reached"); err != nil {
+	if err := s.SetRepositoryPoll(ctx, RepositoryPoll{ID: repo.ID, Cursor: cursor, ETag: `"etag"`, ReviewETag: `"lines"`}, "GitHub could not be reached"); err != nil {
 		t.Fatal(err)
 	}
 	if next, err := s.RepositoryPollState(ctx, repo.ID); err != nil || !next.Cursor.Equal(cursor) || next.ETag != `"etag"` || next.ReviewETag != `"lines"` {
 		t.Errorf("after recording a poll: %+v, %v", next, err)
+	}
+
+	// Labels act from when they are set, and a poll under way does not undo that.
+	long := time.Now().Add(-24 * time.Hour)
+	if _, err := s.pool.Exec(ctx, `UPDATE repositories SET poll_event_cursor=$2, poll_event_etag='"events"' WHERE id=$1`, repo.ID, long); err != nil {
+		t.Fatal(err)
+	}
+	setLabels := func(labels ...string) *RepositoryPoll {
+		t.Helper()
+		conn.TriggerLabels = labels
+		if conn, err = s.UpdateConnection(ctx, conn); err != nil || len(conn.TriggerLabels) != len(labels) {
+			t.Fatalf("setting labels: %+v, %v", conn, err)
+		}
+		next, err := s.RepositoryPollState(ctx, repo.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return next
+	}
+	first := setLabels("ai-review")
+	if time.Since(first.EventCursor) > time.Minute || first.EventETag != "" {
+		t.Errorf("after setting the first label: %+v", first)
+	}
+	stale := *first
+	stale.EventCursor = long
+	if err := s.SetRepositoryPoll(ctx, stale, "GitHub could not be reached"); err != nil {
+		t.Fatal(err)
+	}
+	if same := setLabels("ai-review"); !same.EventCursor.Equal(first.EventCursor) {
+		t.Errorf("the cursor moved to %s without a change, want %s", same.EventCursor, first.EventCursor)
+	}
+	if more := setLabels("ai-review", "second look"); !more.EventCursor.Equal(first.EventCursor.Add(time.Second)) {
+		t.Errorf("another label starts at %s, want a second after %s", more.EventCursor, first.EventCursor)
 	}
 
 	// A rate limit doubles the interval and stops polling until it lifts.

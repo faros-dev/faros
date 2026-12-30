@@ -30,6 +30,8 @@ const (
 	// TriggerComment is a comment on the pull request: "/review" for a review,
 	// one that mentions the reviewer for a follow-up.
 	TriggerComment = "comment"
+	// TriggerLabel is a label put on the pull request to ask for a review.
+	TriggerLabel = "label"
 	// TriggerSchedule is a digest's schedule coming round.
 	TriggerSchedule = "schedule"
 )
