@@ -41,6 +41,7 @@ const TRIGGER: Record<string, string> = {
   TRIGGER_RETRY: "Rerun",
   TRIGGER_COMMENT: "Comment",
   TRIGGER_SCHEDULE: "Schedule",
+  TRIGGER_LABEL: "Label",
 };
 
 /** What a digest's event kinds are called. */

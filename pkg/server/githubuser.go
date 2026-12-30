@@ -6,8 +6,11 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -27,13 +30,21 @@ import (
 //   - GitHub does not list what the account may review, so repositories are
 //     added by hand (ImportRepository).
 //   - GitHub sends no webhooks, so the comments of those repositories are
-//     polled for review commands.
+//     polled for review commands, and their events for labels that ask for
+//     a review.
 //   - The repositories belong to someone else, so who may ask for a review
 //     cannot rest on write access to them: the logins are named on the
 //     connection.
 
 // maxTriggerLogins bounds the list of people who may ask for reviews.
 const maxTriggerLogins = 50
+
+// maxTriggerLabels bounds the list of labels that ask for a review, and
+// maxLabelLength is how long GitHub lets a label's name be.
+const (
+	maxTriggerLabels = 20
+	maxLabelLength   = 50
+)
 
 // Bounds of a connection's polling interval. GitHub asks pollers not to come
 // more often than once a minute; half that is allowed for someone with few
@@ -117,6 +128,31 @@ func mayTrigger(conn *store.Connection, login string) bool {
 	return false
 }
 
+// triggerLabels cleans up the list of labels that ask for a review.
+func triggerLabels(labels []string) ([]string, error) {
+	out := []string{}
+	for _, l := range labels {
+		l = strings.TrimSpace(l)
+		if l == "" || hasLabel(out, l) {
+			continue
+		}
+		if utf8.RuneCountInString(l) > maxLabelLength || strings.ContainsFunc(l, unicode.IsControl) {
+			return nil, status.Errorf(codes.InvalidArgument, "trigger_labels: %q is not a GitHub label", l)
+		}
+		out = append(out, l)
+	}
+	if len(out) > maxTriggerLabels {
+		return nil, status.Errorf(codes.InvalidArgument, "trigger_labels: at most %d labels", maxTriggerLabels)
+	}
+	return out, nil
+}
+
+// hasLabel reports whether a label is on a list. GitHub does not tell labels
+// apart by case.
+func hasLabel(labels []string, name string) bool {
+	return slices.ContainsFunc(labels, func(l string) bool { return strings.EqualFold(l, name) })
+}
+
 var githubRepoNameRE = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
 
 // parseRepositoryRef reads what a person types to name a repository:
@@ -197,6 +233,10 @@ func (c *codeProviderService) ConnectGitHubUser(ctx context.Context, req *farosv
 	if err != nil {
 		return nil, err
 	}
+	labels, err := triggerLabels(req.GetTriggerLabels())
+	if err != nil {
+		return nil, err
+	}
 	interval, err := pollInterval(req.GetPollIntervalSeconds())
 	if err != nil {
 		return nil, err
@@ -220,6 +260,7 @@ func (c *codeProviderService) ConnectGitHubUser(ctx context.Context, req *farosv
 		HTMLURL:       account.HTMLURL,
 		EncToken:      s.box.Seal([]byte(token), secretLabel(id, "token")),
 		TriggerLogins: logins,
+		TriggerLabels: labels,
 		// 0 becomes the default in the store.
 		PollIntervalSeconds: interval,
 		CreatedBy:           &user.ID,
@@ -268,6 +309,9 @@ func (c *codeProviderService) UpdateGitHubUser(ctx context.Context, req *farosv1
 		conn.Name, conn.Slug, conn.OwnerLogin, conn.HTMLURL = account.Login, account.Login, account.Login, account.HTMLURL
 	}
 	if conn.TriggerLogins, err = triggerLogins(conn.Slug, req.GetTriggerLogins()); err != nil {
+		return nil, err
+	}
+	if conn.TriggerLabels, err = triggerLabels(req.GetTriggerLabels()); err != nil {
 		return nil, err
 	}
 	interval, err := pollInterval(req.GetPollIntervalSeconds())

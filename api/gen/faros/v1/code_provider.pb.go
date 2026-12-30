@@ -435,8 +435,12 @@ type GitHubUser struct {
 	// The shortest and longest interval that can be set.
 	MinPollIntervalSeconds int32 `protobuf:"varint,8,opt,name=min_poll_interval_seconds,json=minPollIntervalSeconds,proto3" json:"min_poll_interval_seconds,omitempty"`
 	MaxPollIntervalSeconds int32 `protobuf:"varint,9,opt,name=max_poll_interval_seconds,json=maxPollIntervalSeconds,proto3" json:"max_poll_interval_seconds,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// Labels that ask for a review when one of trigger_logins puts them on a
+	// pull request. Each time the label is applied asks for one review. Empty
+	// when labels are not looked at.
+	TriggerLabels []string `protobuf:"bytes,10,rep,name=trigger_labels,json=triggerLabels,proto3" json:"trigger_labels,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GitHubUser) Reset() {
@@ -530,6 +534,13 @@ func (x *GitHubUser) GetMaxPollIntervalSeconds() int32 {
 		return x.MaxPollIntervalSeconds
 	}
 	return 0
+}
+
+func (x *GitHubUser) GetTriggerLabels() []string {
+	if x != nil {
+		return x.TriggerLabels
+	}
+	return nil
 }
 
 type ListConnectionsRequest struct {
@@ -1069,8 +1080,11 @@ type ConnectGitHubUserRequest struct {
 	BaseUrl string `protobuf:"bytes,4,opt,name=base_url,json=baseUrl,proto3" json:"base_url,omitempty"`
 	// How often each repository is polled. 0 means the default, one minute.
 	PollIntervalSeconds int32 `protobuf:"varint,5,opt,name=poll_interval_seconds,json=pollIntervalSeconds,proto3" json:"poll_interval_seconds,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Labels that ask for a review when one of trigger_logins puts them on a
+	// pull request. Empty means labels are not looked at.
+	TriggerLabels []string `protobuf:"bytes,6,rep,name=trigger_labels,json=triggerLabels,proto3" json:"trigger_labels,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ConnectGitHubUserRequest) Reset() {
@@ -1138,6 +1152,13 @@ func (x *ConnectGitHubUserRequest) GetPollIntervalSeconds() int32 {
 	return 0
 }
 
+func (x *ConnectGitHubUserRequest) GetTriggerLabels() []string {
+	if x != nil {
+		return x.TriggerLabels
+	}
+	return nil
+}
+
 type UpdateGitHubUserRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Org   string                 `protobuf:"bytes,1,opt,name=org,proto3" json:"org,omitempty"`
@@ -1151,8 +1172,11 @@ type UpdateGitHubUserRequest struct {
 	// even to the value it has, also forgets an earlier rate limit: polling
 	// goes back to exactly this interval.
 	PollIntervalSeconds int32 `protobuf:"varint,5,opt,name=poll_interval_seconds,json=pollIntervalSeconds,proto3" json:"poll_interval_seconds,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Replaces the list. Empty means labels are not looked at. A label asks
+	// for reviews from when it is set: applied earlier, it does nothing.
+	TriggerLabels []string `protobuf:"bytes,6,rep,name=trigger_labels,json=triggerLabels,proto3" json:"trigger_labels,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdateGitHubUserRequest) Reset() {
@@ -1218,6 +1242,13 @@ func (x *UpdateGitHubUserRequest) GetPollIntervalSeconds() int32 {
 		return x.PollIntervalSeconds
 	}
 	return 0
+}
+
+func (x *UpdateGitHubUserRequest) GetTriggerLabels() []string {
+	if x != nil {
+		return x.TriggerLabels
+	}
+	return nil
 }
 
 type CheckConnectionRequest struct {
@@ -2930,7 +2961,7 @@ const file_faros_v1_code_provider_proto_rawDesc = "" +
 	"\x04slug\x18\x02 \x01(\tR\x04slug\x12\x19\n" +
 	"\bhtml_url\x18\x03 \x01(\tR\ahtmlUrl\x12\x1f\n" +
 	"\vowner_login\x18\x04 \x01(\tR\n" +
-	"ownerLogin\"\xe7\x03\n" +
+	"ownerLogin\"\x8e\x04\n" +
 	"\n" +
 	"GitHubUser\x12\x14\n" +
 	"\x05login\x18\x01 \x01(\tR\x05login\x12\x19\n" +
@@ -2941,7 +2972,9 @@ const file_faros_v1_code_provider_proto_rawDesc = "" +
 	"\x0frate_limited_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\rrateLimitedAt\x12L\n" +
 	"\x14polling_paused_until\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x12pollingPausedUntil\x129\n" +
 	"\x19min_poll_interval_seconds\x18\b \x01(\x05R\x16minPollIntervalSeconds\x129\n" +
-	"\x19max_poll_interval_seconds\x18\t \x01(\x05R\x16maxPollIntervalSeconds\"*\n" +
+	"\x19max_poll_interval_seconds\x18\t \x01(\x05R\x16maxPollIntervalSeconds\x12%\n" +
+	"\x0etrigger_labels\x18\n" +
+	" \x03(\tR\rtriggerLabels\"*\n" +
 	"\x16ListConnectionsRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\"\xa3\x02\n" +
 	"\x17ListConnectionsResponse\x126\n" +
@@ -2983,19 +3016,21 @@ const file_faros_v1_code_provider_proto_rawDesc = "" +
 	"privateKey\x12\x1b\n" +
 	"\tclient_id\x18\x04 \x01(\tR\bclientId\x12#\n" +
 	"\rclient_secret\x18\x05 \x01(\tR\fclientSecret\x12%\n" +
-	"\x0ewebhook_secret\x18\x06 \x01(\tR\rwebhookSecret\"\xb8\x01\n" +
+	"\x0ewebhook_secret\x18\x06 \x01(\tR\rwebhookSecret\"\xdf\x01\n" +
 	"\x18ConnectGitHubUserRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x14\n" +
 	"\x05token\x18\x02 \x01(\tR\x05token\x12%\n" +
 	"\x0etrigger_logins\x18\x03 \x03(\tR\rtriggerLogins\x12\x19\n" +
 	"\bbase_url\x18\x04 \x01(\tR\abaseUrl\x122\n" +
-	"\x15poll_interval_seconds\x18\x05 \x01(\x05R\x13pollIntervalSeconds\"\xac\x01\n" +
+	"\x15poll_interval_seconds\x18\x05 \x01(\x05R\x13pollIntervalSeconds\x12%\n" +
+	"\x0etrigger_labels\x18\x06 \x03(\tR\rtriggerLabels\"\xd3\x01\n" +
 	"\x17UpdateGitHubUserRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x14\n" +
 	"\x05token\x18\x03 \x01(\tR\x05token\x12%\n" +
 	"\x0etrigger_logins\x18\x04 \x03(\tR\rtriggerLogins\x122\n" +
-	"\x15poll_interval_seconds\x18\x05 \x01(\x05R\x13pollIntervalSeconds\":\n" +
+	"\x15poll_interval_seconds\x18\x05 \x01(\x05R\x13pollIntervalSeconds\x12%\n" +
+	"\x0etrigger_labels\x18\x06 \x03(\tR\rtriggerLabels\":\n" +
 	"\x16CheckConnectionRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"\x85\x01\n" +

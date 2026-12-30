@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"time"
 
@@ -42,6 +43,9 @@ type Connection struct {
 	// TriggerLogins are the provider logins whose review commands a
 	// KindGitHubUser connection acts on.
 	TriggerLogins []string
+	// TriggerLabels are the labels that ask a KindGitHubUser connection for
+	// a review when one of TriggerLogins puts them on a pull request.
+	TriggerLabels []string
 	// PollIntervalSeconds is how often each repository of a KindGitHubUser
 	// is polled, as its owner chose. 0 on insert means the default.
 	PollIntervalSeconds int32
@@ -68,13 +72,13 @@ func (c *Connection) EffectivePollSeconds() int32 {
 
 const connectionCols = `id, org_id, kind, name, base_url, api_url, external_id, slug, owner_login, html_url,
 	client_id, enc_client_secret, enc_private_key, enc_webhook_secret, webhooks_active, enc_token, trigger_logins,
-	poll_interval_seconds, poll_backoff_seconds, poll_limited_at, poll_paused_until, created_by, created_at`
+	trigger_labels, poll_interval_seconds, poll_backoff_seconds, poll_limited_at, poll_paused_until, created_by, created_at`
 
 func scanConnection(row pgx.Row) (*Connection, error) {
 	var c Connection
 	if err := row.Scan(&c.ID, &c.OrgID, &c.Kind, &c.Name, &c.BaseURL, &c.APIURL, &c.ExternalID, &c.Slug, &c.OwnerLogin,
 		&c.HTMLURL, &c.ClientID, &c.EncClientSecret, &c.EncPrivateKey, &c.EncWebhookSecret, &c.WebhooksActive,
-		&c.EncToken, &c.TriggerLogins, &c.PollIntervalSeconds, &c.PollBackoffSeconds, &c.PollLimitedAt,
+		&c.EncToken, &c.TriggerLogins, &c.TriggerLabels, &c.PollIntervalSeconds, &c.PollBackoffSeconds, &c.PollLimitedAt,
 		&c.PollPausedUntil, &c.CreatedBy, &c.CreatedAt); err != nil {
 		return nil, mapErr(err)
 	}
@@ -87,29 +91,65 @@ func (s *Store) InsertConnection(ctx context.Context, c *Connection) (*Connectio
 	return scanConnection(s.pool.QueryRow(ctx, `
 		INSERT INTO code_provider_connections (id, org_id, kind, name, base_url, api_url, external_id, slug, owner_login,
 			html_url, client_id, enc_client_secret, enc_private_key, enc_webhook_secret, webhooks_active, created_by,
-			enc_token, trigger_logins, poll_interval_seconds)
+			enc_token, trigger_logins, poll_interval_seconds, trigger_labels)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,coalesce($18::text[], '{}'),
-			coalesce(nullif($19::integer, 0), `+strconv.Itoa(DefaultPollIntervalSeconds)+`))
+			coalesce(nullif($19::integer, 0), `+strconv.Itoa(DefaultPollIntervalSeconds)+`),
+			coalesce($20::text[], '{}'))
 		RETURNING `+connectionCols,
 		c.ID, c.OrgID, c.Kind, c.Name, c.BaseURL, c.APIURL, c.ExternalID, c.Slug, c.OwnerLogin, c.HTMLURL,
 		c.ClientID, c.EncClientSecret, c.EncPrivateKey, c.EncWebhookSecret, c.WebhooksActive, c.CreatedBy,
-		c.EncToken, c.TriggerLogins, c.PollIntervalSeconds))
+		c.EncToken, c.TriggerLogins, c.PollIntervalSeconds, c.TriggerLabels))
 }
 
 // UpdateConnection stores what can change on a connection after it is made:
 // what the provider calls it, its credentials and its polling. Which provider-side
 // integration it is (kind, base URL, external ID) and who owns it never
 // change.
+//
+// A label asks for a review from the moment it is set here: labelling that
+// happened before is not acted on late.
 func (s *Store) UpdateConnection(ctx context.Context, c *Connection) (*Connection, error) {
-	return scanConnection(s.pool.QueryRow(ctx, `
+	var stored *Connection
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		var before []string
+		if err := tx.QueryRow(ctx, `SELECT trigger_labels FROM code_provider_connections WHERE id=$1 FOR UPDATE`, c.ID).Scan(&before); err != nil {
+			return mapErr(err)
+		}
+		var err error
+		if stored, err = updateConnection(ctx, tx, c); err != nil {
+			return err
+		}
+		if slices.Equal(before, stored.TriggerLabels) {
+			return nil
+		}
+		// With labels set before, events were read up to the cursor, and the
+		// next poll reads those of the cursor's second again. Stepping past
+		// it keeps a label added now from acting on them, without dropping
+		// what happened since the last poll.
+		_, err = tx.Exec(ctx, `
+			UPDATE repositories SET poll_event_etag='',
+				poll_event_cursor = CASE WHEN $2 THEN now() ELSE poll_event_cursor + interval '1 second' END
+			WHERE installation_id IN (SELECT id FROM installations WHERE connection_id=$1)`,
+			c.ID, len(before) == 0)
+		return mapErr(err)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return stored, nil
+}
+
+func updateConnection(ctx context.Context, tx pgx.Tx, c *Connection) (*Connection, error) {
+	return scanConnection(tx.QueryRow(ctx, `
 		UPDATE code_provider_connections SET name=$2, slug=$3, owner_login=$4, html_url=$5, client_id=$6,
 			enc_client_secret=$7, enc_private_key=$8, enc_webhook_secret=$9, webhooks_active=$10,
 			enc_token=$11, trigger_logins=coalesce($12::text[], '{}'),
-			poll_interval_seconds=$13, poll_backoff_seconds=$14, poll_limited_at=$15, poll_paused_until=$16
+			poll_interval_seconds=$13, poll_backoff_seconds=$14, poll_limited_at=$15, poll_paused_until=$16,
+			trigger_labels=coalesce($17::text[], '{}')
 		WHERE id=$1 RETURNING `+connectionCols,
 		c.ID, c.Name, c.Slug, c.OwnerLogin, c.HTMLURL, c.ClientID,
 		c.EncClientSecret, c.EncPrivateKey, c.EncWebhookSecret, c.WebhooksActive, c.EncToken, c.TriggerLogins,
-		c.PollIntervalSeconds, c.PollBackoffSeconds, c.PollLimitedAt, c.PollPausedUntil))
+		c.PollIntervalSeconds, c.PollBackoffSeconds, c.PollLimitedAt, c.PollPausedUntil, c.TriggerLabels))
 }
 
 // SlowConnectionPolling records that the provider rate limited a connection's
@@ -442,10 +482,12 @@ func (s *Store) ListRepositories(ctx context.Context, orgID string) ([]*Reposito
 // SetRepositoryEnabled turns reviews on or off for one repository of an org.
 func (s *Store) SetRepositoryEnabled(ctx context.Context, orgID, id string, enabled bool) (*Repository, error) {
 	// Turning reviews back on starts polling from now, so commands written
-	// while they were off are not acted on late.
+	// and labels applied while they were off are not acted on late.
 	tag, err := s.pool.Exec(ctx, `UPDATE repositories SET
 			poll_cursor = CASE WHEN $3 AND NOT enabled THEN now() ELSE poll_cursor END,
 			poll_etag = CASE WHEN $3 AND NOT enabled THEN '' ELSE poll_etag END,
+			poll_event_cursor = CASE WHEN $3 AND NOT enabled THEN now() ELSE poll_event_cursor END,
+			poll_event_etag = CASE WHEN $3 AND NOT enabled THEN '' ELSE poll_event_etag END,
 			enabled=$3
 		WHERE org_id=$1 AND id=$2`, orgID, id, enabled)
 	if err != nil {
@@ -532,6 +574,10 @@ type RepositoryPoll struct {
 	ETag string
 	// ReviewETag is the same for the comments on lines of the diff.
 	ReviewETag string
+	// EventCursor and EventETag are the same for the repository's issue
+	// events, which are only read while the connection has TriggerLabels.
+	EventCursor time.Time
+	EventETag   string
 }
 
 // ClaimRepositoriesToPoll returns repositories added by hand, with reviews
@@ -578,17 +624,21 @@ func (s *Store) ClaimRepositoriesToPoll(ctx context.Context, limit int) ([]Repos
 func (s *Store) RepositoryPollState(ctx context.Context, id string) (*RepositoryPoll, error) {
 	var p RepositoryPoll
 	err := s.pool.QueryRow(ctx, `
-		SELECT r.id, r.org_id, i.connection_id, coalesce(r.poll_cursor, r.created_at), r.poll_etag, r.poll_review_etag
+		SELECT r.id, r.org_id, i.connection_id, coalesce(r.poll_cursor, r.created_at), r.poll_etag, r.poll_review_etag,
+			r.poll_event_cursor, r.poll_event_etag
 		FROM repositories r JOIN installations i ON i.id=r.installation_id WHERE r.id=$1`, id).
-		Scan(&p.ID, &p.OrgID, &p.ConnectionID, &p.Cursor, &p.ETag, &p.ReviewETag)
+		Scan(&p.ID, &p.OrgID, &p.ConnectionID, &p.Cursor, &p.ETag, &p.ReviewETag, &p.EventCursor, &p.EventETag)
 	return &p, mapErr(err)
 }
 
-// SetRepositoryPoll records the outcome of a poll: how far comments were read,
-// the ETags to ask with next time, and what went wrong, if anything.
-func (s *Store) SetRepositoryPoll(ctx context.Context, id string, cursor time.Time, etag, reviewETag, pollError string) error {
-	_, err := s.pool.Exec(ctx, `UPDATE repositories SET poll_cursor=$2, poll_etag=$3, poll_review_etag=$4, poll_error=$5 WHERE id=$1`,
-		id, cursor, etag, reviewETag, pollError)
+// SetRepositoryPoll records the outcome of a poll: where the next one starts
+// and what went wrong, if anything. The event cursor never moves back, so a
+// poll that was under way when labels were set does not undo their start.
+func (s *Store) SetRepositoryPoll(ctx context.Context, next RepositoryPoll, pollError string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE repositories SET poll_cursor=$2, poll_etag=$3, poll_review_etag=$4, poll_error=$5,
+			poll_event_cursor=greatest(poll_event_cursor, $6), poll_event_etag=$7
+		WHERE id=$1`,
+		next.ID, next.Cursor, next.ETag, next.ReviewETag, pollError, next.EventCursor, next.EventETag)
 	return mapErr(err)
 }
 

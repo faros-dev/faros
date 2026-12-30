@@ -229,6 +229,8 @@ const (
 	Run_TRIGGER_COMMENT Run_Trigger = 4
 	// A digest's schedule came round.
 	Run_TRIGGER_SCHEDULE Run_Trigger = 5
+	// Asked for by putting a label on the pull request.
+	Run_TRIGGER_LABEL Run_Trigger = 6
 )
 
 // Enum value maps for Run_Trigger.
@@ -240,6 +242,7 @@ var (
 		3: "TRIGGER_RETRY",
 		4: "TRIGGER_COMMENT",
 		5: "TRIGGER_SCHEDULE",
+		6: "TRIGGER_LABEL",
 	}
 	Run_Trigger_value = map[string]int32{
 		"TRIGGER_UNSPECIFIED": 0,
@@ -248,6 +251,7 @@ var (
 		"TRIGGER_RETRY":       3,
 		"TRIGGER_COMMENT":     4,
 		"TRIGGER_SCHEDULE":    5,
+		"TRIGGER_LABEL":       6,
 	}
 )
 
@@ -2439,7 +2443,7 @@ const file_faros_v1_run_proto_rawDesc = "" +
 	"\x13DropFollowUpRequest\x12\x10\n" +
 	"\x03org\x18\x01 \x01(\tR\x03org\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"\x16\n" +
-	"\x14DropFollowUpResponse\"\xb7\r\n" +
+	"\x14DropFollowUpResponse\"\xca\r\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1e\n" +
@@ -2493,14 +2497,15 @@ const file_faros_v1_run_proto_rawDesc = "" +
 	"\x10STATUS_SUCCEEDED\x10\x03\x12\x11\n" +
 	"\rSTATUS_FAILED\x10\x04\x12\x14\n" +
 	"\x10STATUS_CANCELLED\x10\x05\x12\x15\n" +
-	"\x11STATUS_SUPERSEDED\x10\x06\"\x89\x01\n" +
+	"\x11STATUS_SUPERSEDED\x10\x06\"\x9c\x01\n" +
 	"\aTrigger\x12\x17\n" +
 	"\x13TRIGGER_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fTRIGGER_WEBHOOK\x10\x01\x12\x12\n" +
 	"\x0eTRIGGER_MANUAL\x10\x02\x12\x11\n" +
 	"\rTRIGGER_RETRY\x10\x03\x12\x13\n" +
 	"\x0fTRIGGER_COMMENT\x10\x04\x12\x14\n" +
-	"\x10TRIGGER_SCHEDULE\x10\x05\"f\n" +
+	"\x10TRIGGER_SCHEDULE\x10\x05\x12\x11\n" +
+	"\rTRIGGER_LABEL\x10\x06\"f\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x0f\n" +
 	"\vKIND_REVIEW\x10\x01\x12\x12\n" +

@@ -3406,6 +3406,13 @@
           "type": "integer",
           "format": "int32",
           "description": "How often each repository is polled. 0 means the default, one minute."
+        },
+        "triggerLabels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Labels that ask for a review when one of trigger_logins puts them on a\npull request. Empty means labels are not looked at."
         }
       }
     },
@@ -3480,6 +3487,13 @@
           "type": "integer",
           "format": "int32",
           "description": "Replaces the polling interval when set and keeps it when 0. Setting it,\neven to the value it has, also forgets an earlier rate limit: polling\ngoes back to exactly this interval."
+        },
+        "triggerLabels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Replaces the list. Empty means labels are not looked at. A label asks\nfor reviews from when it is set: applied earlier, it does nothing."
         }
       }
     },
@@ -3872,10 +3886,11 @@
         "TRIGGER_MANUAL",
         "TRIGGER_RETRY",
         "TRIGGER_COMMENT",
-        "TRIGGER_SCHEDULE"
+        "TRIGGER_SCHEDULE",
+        "TRIGGER_LABEL"
       ],
       "default": "TRIGGER_UNSPECIFIED",
-      "description": " - TRIGGER_WEBHOOK: A pull request was opened or updated.\n - TRIGGER_MANUAL: Started by a person.\n - TRIGGER_COMMENT: Asked for in a comment on the pull request: \"/review\", or for a\nfollow-up a comment that mentions the reviewer.\n - TRIGGER_SCHEDULE: A digest's schedule came round."
+      "description": " - TRIGGER_WEBHOOK: A pull request was opened or updated.\n - TRIGGER_MANUAL: Started by a person.\n - TRIGGER_COMMENT: Asked for in a comment on the pull request: \"/review\", or for a\nfollow-up a comment that mentions the reviewer.\n - TRIGGER_SCHEDULE: A digest's schedule came round.\n - TRIGGER_LABEL: Asked for by putting a label on the pull request."
     },
     "TrackerServiceCreateSavedViewBody": {
       "type": "object",
@@ -4984,6 +4999,13 @@
         "maxPollIntervalSeconds": {
           "type": "integer",
           "format": "int32"
+        },
+        "triggerLabels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Labels that ask for a review when one of trigger_logins puts them on a\npull request. Each time the label is applied asks for one review. Empty\nwhen labels are not looked at."
         }
       },
       "description": "A GitHub account that reviews through a personal access token."

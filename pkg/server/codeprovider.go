@@ -198,6 +198,7 @@ func (c *codeProviderService) connectionPB(conn *store.Connection, org *store.Or
 			Login:                        conn.Slug,
 			HtmlUrl:                      conn.HTMLURL,
 			TriggerLogins:                conn.TriggerLogins,
+			TriggerLabels:                conn.TriggerLabels,
 			PollIntervalSeconds:          conn.PollIntervalSeconds,
 			EffectivePollIntervalSeconds: conn.EffectivePollSeconds(),
 			RateLimitedAt:                tsPtr(conn.PollLimitedAt),

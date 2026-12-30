@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -114,5 +115,25 @@ func TestPollInterval(t *testing.T) {
 		if (err == nil) != ok || (ok && got != seconds) {
 			t.Errorf("pollInterval(%d) = %d, %v; want ok=%v", seconds, got, err, ok)
 		}
+	}
+}
+
+func TestTriggerLabels(t *testing.T) {
+	got, err := triggerLabels([]string{" ai-review ", "AI-Review", "", "needs a look"})
+	if err != nil || len(got) != 2 || got[0] != "ai-review" || got[1] != "needs a look" {
+		t.Errorf("triggerLabels = %q, %v", got, err)
+	}
+	if got, err := triggerLabels(nil); err != nil || got == nil || len(got) != 0 {
+		t.Errorf("no labels = %q, %v", got, err)
+	}
+	if _, err := triggerLabels([]string{strings.Repeat("x", maxLabelLength+1)}); err == nil {
+		t.Error("a label longer than GitHub allows was accepted")
+	}
+	many := make([]string, maxTriggerLabels+1)
+	for i := range many {
+		many[i] = fmt.Sprintf("label-%d", i)
+	}
+	if _, err := triggerLabels(many); err == nil {
+		t.Error("too many labels were accepted")
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -246,5 +247,51 @@ func TestForkAndHasCommit(t *testing.T) {
 	}
 	if _, err := api.HasCommit(ctx, "review-bot/project", "broken"); err == nil {
 		t.Error("a server error was taken for a missing commit")
+	}
+}
+
+func TestListIssueEventsSince(t *testing.T) {
+	since := time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC)
+	var asked []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/acme/app/issues/events", func(w http.ResponseWriter, r *http.Request) {
+		page := r.URL.Query().Get("page")
+		asked = append(asked, page+" "+r.Header.Get("If-None-Match"))
+		if r.Header.Get("If-None-Match") == `"v2"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", `"v`+map[string]string{"1": "2", "2": "x"}[page]+`"`)
+		// Newest first, a full page each: the second reaches past since.
+		n, _ := strconv.Atoi(page)
+		items := make([]string, 100)
+		for i := range items {
+			age := (n-1)*100 + i
+			items[i] = fmt.Sprintf(`{"id":%d,"event":"labeled","label":{"name":"ai-review"},"actor":{"login":"alice"},
+				"created_at":%q,"issue":{"number":9,"pull_request":{"url":"x"}}}`,
+				1000-age, since.Add(time.Duration(149-age)*time.Second).Format(time.RFC3339))
+		}
+		fmt.Fprint(w, "["+strings.Join(items, ",")+"]")
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	api := &API{APIURL: srv.URL, Token: "t"}
+
+	events, etag, err := api.ListIssueEventsSince(context.Background(), "acme/app", since.Add(300*time.Millisecond), `"v1"`)
+	if err != nil || len(events) != 150 || etag != `"v2"` {
+		t.Fatalf("got %d events, etag %q, err %v", len(events), etag, err)
+	}
+	if first := events[0]; !first.CreatedAt.Equal(since) || first.Label.Name != "ai-review" || first.Actor.Login != "alice" ||
+		first.Issue.Number != 9 || first.Issue.PullRequest == nil {
+		t.Errorf("oldest event = %+v", first)
+	}
+	if events[149].ID != 1000 {
+		t.Errorf("the newest event is not last: %+v", events[149])
+	}
+	if len(asked) != 2 || asked[0] != `1 "v1"` || asked[1] != "2 " {
+		t.Errorf("requests = %q", asked)
+	}
+	if _, _, err := api.ListIssueEventsSince(context.Background(), "acme/app", since, etag); !errors.Is(err, ErrNotModified) {
+		t.Errorf("an unchanged repository: %v, want ErrNotModified", err)
 	}
 }

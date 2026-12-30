@@ -852,6 +852,14 @@ function parseLogins(text: string): string[] {
     .filter(Boolean);
 }
 
+/** Label names, comma separated: unlike logins, they can contain spaces. */
+function parseLabels(text: string): string[] {
+  return text
+    .split(",")
+    .map((l) => l.trim())
+    .filter(Boolean);
+}
+
 const DEFAULT_POLL_SECONDS = 60;
 const MIN_POLL_SECONDS = 30;
 const MAX_POLL_SECONDS = 86400;
@@ -870,6 +878,8 @@ function AccountFields({
   onToken,
   logins,
   onLogins,
+  labels,
+  onLabels,
   interval,
   onInterval,
   editing,
@@ -878,6 +888,8 @@ function AccountFields({
   onToken: (v: string) => void;
   logins: string;
   onLogins: (v: string) => void;
+  labels: string;
+  onLabels: (v: string) => void;
   interval: string;
   onInterval: (v: string) => void;
   editing: boolean;
@@ -915,8 +927,22 @@ function AccountFields({
           runner and post under this account, so name people you trust.
         </span>
       </label>
+      <label className="field">
+        <span className="field-label">Labels that start a review</span>
+        <input
+          value={labels}
+          onChange={(e) => onLabels(e.target.value)}
+          spellCheck={false}
+          autoCapitalize="none"
+          placeholder="ai-review"
+        />
+        <span className="field-hint">
+          Comma separated, optional. One review each time someone named above puts the label on a pull request. If a
+          bot applies labels for people, name the bot above; then anyone who can use it can start a review.
+        </span>
+      </label>
       <label className="field field-narrow">
-        <span className="field-label">Check for comments every (seconds)</span>
+        <span className="field-label">Check for requests every (seconds)</span>
         <input
           type="number"
           min={MIN_POLL_SECONDS}
@@ -928,7 +954,7 @@ function AccountFields({
           required
         />
         <span className="field-hint">
-          How long a <code>/review</code> comment can wait. Raise it if GitHub rate limits the token.
+          How long a <code>/review</code> comment or a label can wait. Raise it if GitHub rate limits the token.
         </span>
       </label>
     </>
@@ -946,6 +972,7 @@ function ConnectAccountForm({
 }) {
   const [token, setToken] = useState("");
   const [logins, setLogins] = useState("");
+  const [labels, setLabels] = useState("");
   const [interval, setIntervalText] = useState(String(DEFAULT_POLL_SECONDS));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -958,6 +985,7 @@ function ConnectAccountForm({
       await api.connectGitHubUser(org, {
         token: token.trim(),
         triggerLogins: parseLogins(logins),
+        triggerLabels: parseLabels(labels),
         pollIntervalSeconds: Number(interval),
       });
       await onConnected();
@@ -975,7 +1003,8 @@ function ConnectAccountForm({
         account, so a separate account is better than your own.
       </p>
       <p className="muted">
-        You add repositories by hand. Reviews start on a <code>/review</code> comment or from the Runs page.
+        You add repositories by hand. Reviews start on a <code>/review</code> comment, on a label you choose, or from
+        the Runs page.
       </p>
       {error && <ErrorBanner message={error} />}
       <AccountFields
@@ -983,6 +1012,8 @@ function ConnectAccountForm({
         onToken={setToken}
         logins={logins}
         onLogins={setLogins}
+        labels={labels}
+        onLabels={setLabels}
         interval={interval}
         onInterval={setIntervalText}
         editing={false}
@@ -1020,6 +1051,7 @@ function AccountRow({
   const id = connection.id ?? "";
   const login = connection.githubUser?.login || connection.name || "GitHub account";
   const others = (connection.githubUser?.triggerLogins ?? []).filter((l) => l.toLowerCase() !== login.toLowerCase());
+  const triggerLabels = connection.githubUser?.triggerLabels ?? [];
   const chosen = connection.githubUser?.pollIntervalSeconds || DEFAULT_POLL_SECONDS;
   const inForce = connection.githubUser?.effectivePollIntervalSeconds || chosen;
   const limitedAt = connection.githubUser?.rateLimitedAt;
@@ -1028,6 +1060,7 @@ function AccountRow({
   const [editing, setEditing] = useState(false);
   const [token, setToken] = useState("");
   const [logins, setLogins] = useState("");
+  const [labels, setLabels] = useState("");
   const [interval, setIntervalText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -1043,6 +1076,7 @@ function AccountRow({
   function startEditing() {
     setToken("");
     setLogins(others.join(", "));
+    setLabels(triggerLabels.join(", "));
     // What is in force is the better starting point: after a rate limit, the chosen value was too fast.
     setIntervalText(String(inForce));
     setError(undefined);
@@ -1057,6 +1091,7 @@ function AccountRow({
       await api.updateGitHubUser(org, id, {
         token: token.trim(),
         triggerLogins: parseLogins(logins),
+        triggerLabels: parseLabels(labels),
         pollIntervalSeconds: Number(interval),
       });
       setEditing(false);
@@ -1073,7 +1108,12 @@ function AccountRow({
     setBusy(true);
     onError(undefined);
     try {
-      await api.updateGitHubUser(org, id, { token: "", triggerLogins: others, pollIntervalSeconds: inForce });
+      await api.updateGitHubUser(org, id, {
+        token: "",
+        triggerLogins: others,
+        triggerLabels,
+        pollIntervalSeconds: inForce,
+      });
       await onChanged();
     } catch (err) {
       onError(`Could not change the interval of ${login}: ${errorMessage(err)}`);
@@ -1128,7 +1168,11 @@ function AccountRow({
             <dd>{[login, ...others].join(", ")}</dd>
           </div>
           <div>
-            <dt>Checks comments</dt>
+            <dt>Labels that start a review</dt>
+            <dd>{triggerLabels.length > 0 ? triggerLabels.join(", ") : "None"}</dd>
+          </div>
+          <div>
+            <dt>Checks for requests</dt>
             <dd>Every {formatInterval(inForce)}</dd>
           </div>
         </dl>
@@ -1187,6 +1231,8 @@ function AccountRow({
             onToken={setToken}
             logins={logins}
             onLogins={setLogins}
+            labels={labels}
+            onLabels={setLabels}
             interval={interval}
             onInterval={setIntervalText}
             editing
@@ -1203,7 +1249,8 @@ function AccountRow({
       ) : (
         <p>
           Reviews start when {[login, ...others].join(" or ")} comments <code>/review</code> or{" "}
-          <code>@{login} review</code>.
+          <code>@{login} review</code>
+          {triggerLabels.length > 0 && <>, or puts the label {triggerLabels.join(" or ")} on a pull request</>}.
         </p>
       )}
     </ListRow>

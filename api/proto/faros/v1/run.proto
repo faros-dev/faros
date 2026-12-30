@@ -227,6 +227,8 @@ message Run {
     TRIGGER_COMMENT = 4;
     // A digest's schedule came round.
     TRIGGER_SCHEDULE = 5;
+    // Asked for by putting a label on the pull request.
+    TRIGGER_LABEL = 6;
   }
   enum Kind {
     KIND_UNSPECIFIED = 0;

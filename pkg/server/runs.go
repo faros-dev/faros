@@ -648,6 +648,7 @@ var runTriggerPB = map[string]farosv1.Run_Trigger{
 	store.TriggerManual:   farosv1.Run_TRIGGER_MANUAL,
 	store.TriggerRetry:    farosv1.Run_TRIGGER_RETRY,
 	store.TriggerComment:  farosv1.Run_TRIGGER_COMMENT,
+	store.TriggerLabel:    farosv1.Run_TRIGGER_LABEL,
 	store.TriggerSchedule: farosv1.Run_TRIGGER_SCHEDULE,
 }
 
@@ -1210,8 +1211,8 @@ func (s *Server) queueFromComment(ctx context.Context, inst *store.Installation,
 	})
 }
 
-// reviewCommandRequest is a review asked for in a comment, by someone already
-// found to be allowed to.
+// reviewCommandRequest is a review asked for in a comment or with a label, by
+// someone already found to be allowed to.
 type reviewCommandRequest struct {
 	Number int
 	Note   string
@@ -1221,11 +1222,14 @@ type reviewCommandRequest struct {
 	// ReviewComment says the comment is on a line of the diff rather than on
 	// the conversation.
 	ReviewComment bool
+	// Label is the label that asked, when it was not a comment. CommentID is
+	// then 0.
+	Label string
 }
 
-// queueCommand queues the review a comment asked for and returns the delivery
-// status and detail to record. It is shared by comments that arrive by
-// webhook and comments found by polling.
+// queueCommand queues the review a comment or a label asked for and returns
+// the delivery status and detail to record. It is shared by comments that
+// arrive by webhook and what is found by polling.
 func (s *Server) queueCommand(ctx context.Context, t *store.RepositoryTarget, api *gh.API, req reviewCommandRequest) (string, string, error) {
 	number, note, author := req.Number, req.Note, req.Author
 	label := "pull request #" + strconv.Itoa(number)
@@ -1244,9 +1248,18 @@ func (s *Server) queueCommand(ctx context.Context, t *store.RepositoryTarget, ap
 		return "", "", err
 	}
 	cfg.Note, cfg.NoteAuthor = note, author
-	run, _, err := s.queueRun(ctx, t, pr, cfg, store.TriggerComment)
+	trigger := store.TriggerComment
+	if req.Label != "" {
+		trigger = store.TriggerLabel
+	}
+	run, _, err := s.queueRun(ctx, t, pr, cfg, trigger)
 	if err != nil {
 		return "", "", err
+	}
+	if req.Label != "" {
+		// There is no comment to react to.
+		_ = s.store.AppendRunLog(ctx, run.ID, "phase", fmt.Sprintf("Requested by %s with the label %q", author, req.Label))
+		return store.DeliveryProcessed, fmt.Sprintf("%s: review queued, %s applied the label %q", label, author, req.Label), nil
 	}
 	_ = s.store.AppendRunLog(ctx, run.ID, "phase", "Requested by "+author+" in a comment")
 	// Tells the commenter the command was seen. A courtesy: failing to react

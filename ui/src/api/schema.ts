@@ -178,6 +178,7 @@ export type V1CodeProviderKind =
  *  - TRIGGER_COMMENT: Asked for in a comment on the pull request: "/review", or for a
  * follow-up a comment that mentions the reviewer.
  *  - TRIGGER_SCHEDULE: A digest's schedule came round.
+ *  - TRIGGER_LABEL: Asked for by putting a label on the pull request.
  * @default "TRIGGER_UNSPECIFIED"
  */
 export type RunTrigger =
@@ -186,7 +187,8 @@ export type RunTrigger =
   | "TRIGGER_MANUAL"
   | "TRIGGER_RETRY"
   | "TRIGGER_COMMENT"
-  | "TRIGGER_SCHEDULE";
+  | "TRIGGER_SCHEDULE"
+  | "TRIGGER_LABEL";
 
 /**
  *  - PHASE_WORKING: The reviewer is writing the change or the next iteration.
@@ -288,6 +290,11 @@ export interface CodeProviderServiceConnectGitHubUserBody {
    * @format int32
    */
   pollIntervalSeconds?: number;
+  /**
+   * Labels that ask for a review when one of trigger_logins puts them on a
+   * pull request. Empty means labels are not looked at.
+   */
+  triggerLabels?: string[];
 }
 
 export interface CodeProviderServiceImportRepositoryBody {
@@ -345,6 +352,11 @@ export interface CodeProviderServiceUpdateGitHubUserBody {
    * @format int32
    */
   pollIntervalSeconds?: number;
+  /**
+   * Replaces the list. Empty means labels are not looked at. A label asks
+   * for reviews from when it is set: applied earlier, it does nothing.
+   */
+  triggerLabels?: string[];
 }
 
 /** A field that is not set is left as it is. */
@@ -1176,6 +1188,12 @@ export interface V1GitHubUser {
   minPollIntervalSeconds?: number;
   /** @format int32 */
   maxPollIntervalSeconds?: number;
+  /**
+   * Labels that ask for a review when one of trigger_logins puts them on a
+   * pull request. Each time the label is applied asks for one review. Empty
+   * when labels are not looked at.
+   */
+  triggerLabels?: string[];
 }
 
 /**
@@ -1814,6 +1832,7 @@ export interface V1Run {
    *  - TRIGGER_COMMENT: Asked for in a comment on the pull request: "/review", or for a
    * follow-up a comment that mentions the reviewer.
    *  - TRIGGER_SCHEDULE: A digest's schedule came round.
+   *  - TRIGGER_LABEL: Asked for by putting a label on the pull request.
    */
   trigger?: RunTrigger;
   /**
